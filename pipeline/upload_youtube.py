@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""upload_youtube.py - Upload video.mp4 + metadata.json as a Private YouTube draft.
+
+Requires pipeline/client_secrets.json from Google Cloud Console (YouTube Data API v3).
+
+Usage:
+    python pipeline/upload_youtube.py --video output/video.mp4 --meta output/metadata.json
+"""
+import argparse
+import json
+import os
+import sys
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
+from google_auth_oauthlib.flow import InstalledAppFlow
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload
+
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_SECRETS = os.path.join(HERE, "client_secrets.json")
+TOKEN_PATH = os.path.join(HERE, "token.json")
+
+
+def get_youtube_service(secrets_path):
+    if not os.path.exists(secrets_path):
+        print(
+            f"\nMissing OAuth file: {secrets_path}\n"
+            "To enable automated uploads:\n"
+            "  1. Open Google Cloud Console -> APIs & Services -> Enable 'YouTube Data API v3'.\n"
+            "  2. Create OAuth 2.0 Client ID (Desktop App) and download JSON.\n"
+            f"  3. Save it as: {secrets_path}\n",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    creds = Credentials.from_authorized_user_file(TOKEN_PATH, SCOPES) if os.path.exists(TOKEN_PATH) else None
+    if not creds or not creds.valid:
+        if creds and creds.expired and creds.refresh_token:
+            creds.refresh(Request())
+        else:
+            flow = InstalledAppFlow.from_client_secrets_file(secrets_path, SCOPES)
+            creds = flow.run_local_server(
+                port=8765,
+                open_browser=False,
+                authorization_prompt_message="OPEN THIS URL IN YOUR BROWSER:\n{url}\n",
+            )
+        with open(TOKEN_PATH, "w", encoding="utf-8") as fh:
+            fh.write(creds.to_json())
+    return build("youtube", "v3", credentials=creds)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--video", required=True, help="Path to MP4 file")
+    ap.add_argument("--meta", required=True, help="Path to metadata.json")
+    ap.add_argument("--thumb", default="", help="Optional path to custom thumbnail PNG/JPG")
+    ap.add_argument("--secrets", default=DEFAULT_SECRETS, help="Path to client_secrets.json")
+    ap.add_argument("--cleanup", action="store_true", help="Delete uploaded video & related generated files after upload succeeds")
+    ap.add_argument("--cleanup-files", nargs="*", default=[], help="Extra files to delete when --cleanup is set")
+    args = ap.parse_args()
+
+    meta = json.load(open(args.meta, encoding="utf-8"))
+    youtube = get_youtube_service(args.secrets)
+
+    body = {
+        "snippet": {
+            "title": meta["title"],
+            "description": meta["description"],
+            "tags": meta.get("tags", []),
+            "categoryId": str(meta.get("categoryId", "25")),  # 25 = News & Politics
+        },
+        "status": {
+            "privacyStatus": meta.get("privacyStatus", "private"),
+            "selfDeclaredMadeForKids": False,
+        },
+    }
+
+    media = MediaFileUpload(args.video, chunksize=4 * 1024 * 1024, resumable=True)
+    req = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
+
+    print(f"Uploading {args.video} as {body['status']['privacyStatus']}...")
+    resp = None
+    while resp is None:
+        status, resp = req.next_chunk()
+        if status:
+            print(f"  Progress: {int(status.progress() * 100)}%")
+
+    vid = resp["id"]
+    print(f"Upload complete! Video ID: {vid}")
+    if args.thumb and os.path.exists(args.thumb):
+        try:
+            youtube.thumbnails().set(
+                videoId=vid,
+                media_body=MediaFileUpload(args.thumb)
+            ).execute()
+            print(f"Custom thumbnail set: {args.thumb}")
+        except Exception as e:
+            print(f"Note: Could not set custom thumbnail automatically ({e}). Verify your phone number in YouTube Studio to enable custom thumbnails.")
+    print(f"Studio link: https://studio.youtube.com/video/{vid}/edit")
+
+    if args.cleanup:
+        try:
+            media.stream().close()
+        except Exception:
+            pass
+        del media, req
+        vdir = os.path.dirname(os.path.abspath(args.video))
+        stem = os.path.splitext(os.path.basename(args.video))[0]
+        # Match both "video.mp4" -> "script.txt" and "video3.mp4" -> "video3_script.txt"
+        prefix = "" if stem == "video" else f"{stem}_"
+        candidates = [
+            args.video,
+            args.meta,
+            args.thumb if args.thumb else "",
+            os.path.join(vdir, f"{prefix}voiceover.mp3"),
+            os.path.join(vdir, f"{prefix}transcript.srt"),
+            os.path.join(vdir, f"{prefix}script.txt"),
+            os.path.join(vdir, f"{prefix}slides.json"),
+            *args.cleanup_files,
+        ]
+        removed = []
+        for p in candidates:
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                    removed.append(p)
+                except OSError as e:
+                    print(f"Note: could not remove {p}: {e}")
+        print(f"Cleaned up {len(removed)} uploaded video files.")
+
+
+if __name__ == "__main__":
+    main()

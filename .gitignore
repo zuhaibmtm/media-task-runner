@@ -1,3 +1,10 @@
 __pycache__/
 *.pyc
 .DS_Store
+pipeline/client_secrets.json
+pipeline/token.json
+remotion-studio/node_modules/
+output/*.mp4
+output/*.mp3
+output/*.srt
+output/ref*_transcript.txt

@@ -1,0 +1,604 @@
+#!/usr/bin/env python3
+"""build_video.py - Documentary explainer video with AI scenes, animated charts, live captions & optional 2D animated presenter.
+
+Usage:
+    python pipeline/build_video.py --slides output/slides.json --audio output/voiceover.mp3 --srt output/transcript.srt --out output/video.mp4 --avatar
+    python pipeline/build_video.py --slides output/slides.json --audio output/voiceover.mp3 --srt output/transcript.srt --out output/preview_avatar.mp4 --avatar --max-seconds 15
+"""
+import argparse
+import array
+import json
+import math
+import os
+import re
+import subprocess
+import textwrap
+import imageio_ffmpeg
+from PIL import Image, ImageDraw, ImageFont
+
+FPS = 24
+BG_TOP = (9, 14, 28)
+BG_BOT = (17, 24, 39)
+CARD_BG = (15, 23, 42, 208)
+CARD_BORDER = (71, 85, 105, 180)
+ACCENT = (56, 189, 248)
+AMBER = (251, 191, 36)
+EMERALD = (52, 211, 153)
+ROSE = (251, 113, 133)
+TEXT = (248, 250, 252)
+MUTED = (180, 194, 212)
+PILL_BG = (10, 15, 28, 232)
+
+
+def load_font(size, bold=False):
+    candidates = [
+        r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf",
+        r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
+def parse_ts(s):
+    s = s.strip().replace(",", ".")
+    p = s.split(":")
+    return int(p[0]) * 3600 + int(p[1]) * 60 + float(p[2]) if len(p) == 3 else int(p[0]) * 60 + float(p[1])
+
+
+def load_srt(path, max_words=7):
+    """Load SRT and split long cues into dynamic 6-8 word chunks so 100% of words appear."""
+    if not path or not os.path.exists(path):
+        return []
+    raw = open(path, encoding="utf-8", errors="replace").read()
+    raw_cues, cur = [], None
+    for line in raw.splitlines():
+        m = re.match(r"\s*(\d[\d:.,]+)\s*-->\s*(\d[\d:.,]+)", line)
+        if m:
+            cur = [parse_ts(m.group(1)), parse_ts(m.group(2)), []]
+        elif cur and line.strip() == "":
+            txt = " ".join(cur[2]).strip()
+            if txt:
+                raw_cues.append((cur[0], cur[1], txt))
+            cur = None
+        elif cur and not line.strip().isdigit():
+            cur[2].append(line.strip())
+    if cur and cur[2]:
+        raw_cues.append((cur[0], cur[1], " ".join(cur[2]).strip()))
+
+    # Split each cue proportionally by word count so nothing is ever truncated
+    cues = []
+    for st, en, txt in raw_cues:
+        words = txt.split()
+        if len(words) <= max_words:
+            cues.append((st, en, txt))
+            continue
+        chunks = [" ".join(words[i:i + max_words]) for i in range(0, len(words), max_words)]
+        dur = max(0.2, en - st)
+        total_w = len(words)
+        cur_t = st
+        for ch in chunks:
+            ch_dur = dur * (len(ch.split()) / total_w)
+            cues.append((cur_t, cur_t + ch_dur, ch))
+            cur_t += ch_dur
+    return cues
+
+
+def get_audio_duration(ffmpeg_exe, audio_path):
+    res = subprocess.run(
+        [ffmpeg_exe, "-i", audio_path],
+        capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", res.stderr)
+    if not m:
+        raise RuntimeError(f"Could not read duration from {audio_path}")
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+
+def extract_audio_envelope(ffmpeg_exe, audio_path, fps):
+    """Return normalized per-frame RMS loudness (0.0..1.0) for lip-sync."""
+    sr = 8000
+    cmd = [ffmpeg_exe, "-i", audio_path, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"]
+    res = subprocess.run(cmd, capture_output=True, check=True)
+    samples = array.array("h")
+    samples.frombytes(res.stdout)
+    spf = sr // fps
+    env = []
+    for i in range(0, len(samples), spf):
+        chunk = samples[i:i + spf]
+        if not chunk:
+            break
+        rms = math.sqrt(sum(s * s for s in chunk) / len(chunk))
+        env.append(rms)
+    peak = sorted(env)[int(len(env) * 0.95)] if env else 1.0
+    peak = max(peak, 1.0)
+    return [min(1.0, v / peak) for v in env]
+
+
+def make_fallback_bg(w, h):
+    img = Image.new("RGB", (w, h), BG_TOP)
+    draw = ImageDraw.Draw(img)
+    for y in range(0, h, 4):
+        t = y / h
+        r = int(BG_TOP[0] * (1 - t) + BG_BOT[0] * t)
+        g = int(BG_TOP[1] * (1 - t) + BG_BOT[1] * t)
+        b = int(BG_TOP[2] * (1 - t) + BG_BOT[2] * t)
+        draw.rectangle([0, y, w, y + 4], fill=(r, g, b))
+    return img
+
+
+def load_bg_photo(path, w, h):
+    if not path or not os.path.exists(path):
+        return make_fallback_bg(w, h)
+    im = Image.open(path).convert("RGB")
+    iw, ih = im.size
+    scale = max(w / iw, h / ih)
+    nw, nh = int(iw * scale), int(ih * scale)
+    im = im.resize((nw, nh), Image.LANCZOS)
+    x0 = (nw - w) // 2
+    y0 = (nh - h) // 2
+    return im.crop((x0, y0, x0 + w, y0 + h))
+
+
+def draw_animated_presenter(frame_rgba, t, loudness, w, h):
+    """Draw a sleek flat-vector animated presenter on the bottom-right synced to audio."""
+    # Draw on a 2x supersampled canvas for ultra-smooth anti-aliased edges
+    pw, ph = 520, 620
+    S = 2
+    canv = Image.new("RGBA", (pw * S, ph * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(canv)
+
+    # Subtle breathing & speaking head bob
+    bob = int((math.sin(t * 2.2) * 5 + loudness * 7) * S)
+    nod = int(math.sin(t * 3.1) * 4 * S) if loudness > 0.18 else 0
+    cx = (pw * S) // 2
+
+    # Soft studio halo behind presenter
+    d.ellipse([cx - 380, 140 + bob, cx + 380, 900 + bob], fill=(56, 189, 248, 35))
+
+    # Shoulders / tailored dark navy blazer
+    body_top = 690 + bob // 2
+    d.rounded_rectangle([cx - 340, body_top, cx + 340, ph * S + 80], radius=190, fill=(22, 33, 56, 255), outline=(56, 189, 248, 120), width=4)
+    # Crisp white shirt V-neck + subtle amber/sky tie
+    d.polygon([(cx - 95, body_top), (cx + 95, body_top), (cx, body_top + 230)], fill=(241, 245, 249, 255))
+    d.polygon([(cx - 26, body_top + 45), (cx + 26, body_top + 45), (cx + 16, body_top + 230), (cx - 16, body_top + 230)], fill=(56, 189, 248, 255))
+    # Blazer lapels
+    d.polygon([(cx - 95, body_top), (cx - 160, body_top + 40), (cx - 15, body_top + 240), (cx, body_top + 225)], fill=(30, 45, 76, 255))
+    d.polygon([(cx + 95, body_top), (cx + 160, body_top + 40), (cx + 15, body_top + 240), (cx, body_top + 225)], fill=(30, 45, 76, 255))
+
+    # Neck
+    skin = (229, 181, 146, 255)
+    skin_shadow = (205, 152, 118, 255)
+    d.rounded_rectangle([cx - 64, 560 + bob, cx + 64, 730 + bob], radius=36, fill=skin_shadow)
+
+    # Ears
+    hy = 230 + bob + nod
+    d.ellipse([cx - 208, hy + 165, cx - 154, hy + 255], fill=skin_shadow)
+    d.ellipse([cx + 154, hy + 165, cx + 208, hy + 255], fill=skin_shadow)
+
+    # Head shape
+    d.rounded_rectangle([cx - 180, hy, cx + 180, hy + 385], radius=165, fill=skin)
+
+    # Modern styled hair
+    hair = (28, 34, 48, 255)
+    d.pieslice([cx - 190, hy - 35, cx + 190, hy + 260], start=180, end=360, fill=hair)
+    d.rounded_rectangle([cx - 185, hy + 15, cx + 185, hy + 125], radius=55, fill=hair)
+    # Side hair sweep
+    d.ellipse([cx - 170, hy - 32, cx + 110, hy + 105], fill=(38, 46, 64, 255))
+
+    # Eyebrows (lift slightly when speaking loudly)
+    brow_lift = int(loudness * 14)
+    ey = hy + 185
+    d.rounded_rectangle([cx - 115, ey - 48 - brow_lift, cx - 32, ey - 32 - brow_lift], radius=8, fill=hair)
+    d.rounded_rectangle([cx + 32, ey - 48 - brow_lift, cx + 115, ey - 32 - brow_lift], radius=8, fill=hair)
+
+    # Eyes with periodic natural blink every 3.6s
+    blink_phase = t % 3.6
+    is_blinking = blink_phase > 3.46
+    if is_blinking:
+        d.line([(cx - 102, ey), (cx - 42, ey)], fill=(20, 26, 38, 255), width=8)
+        d.line([(cx + 42, ey), (cx + 102, ey)], fill=(20, 26, 38, 255), width=8)
+    else:
+        for ex in (cx - 72, cx + 72):
+            d.ellipse([ex - 26, ey - 24, ex + 26, ey + 24], fill=(255, 255, 255, 255))
+            d.ellipse([ex - 13, ey - 13, ex + 13, ey + 13], fill=(24, 32, 48, 255))
+            d.ellipse([ex - 5, ey - 9, ex + 3, ey - 1], fill=(255, 255, 255, 255))
+
+    # Sleek modern glasses
+    glass_col = (24, 34, 54, 235)
+    d.rounded_rectangle([cx - 132, ey - 40, cx - 14, ey + 38], radius=20, outline=glass_col, width=9)
+    d.rounded_rectangle([cx + 14, ey - 40, cx + 132, ey + 38], radius=20, outline=glass_col, width=9)
+    d.line([(cx - 14, ey - 6), (cx + 14, ey - 6)], fill=glass_col, width=8)
+
+    # Subtle nose
+    d.line([(cx, ey + 22), (cx - 10, ey + 72), (cx + 10, ey + 76)], fill=skin_shadow, width=6, joint="curve")
+
+    # Audio-reactive lip-sync mouth
+    my = hy + 300
+    if loudness < 0.08:
+        # Calm closed smile
+        d.arc([cx - 48, my - 18, cx + 48, my + 24], start=15, end=165, fill=(135, 65, 60, 255), width=8)
+    else:
+        open_h = int(12 + loudness * 46)
+        open_w = int(38 + loudness * 24)
+        d.rounded_rectangle([cx - open_w, my - open_h // 2, cx + open_w, my + open_h // 2], radius=min(open_w, open_h // 2), fill=(110, 38, 42, 255), outline=(150, 72, 68, 255), width=4)
+        if open_h > 22:
+            # Top teeth highlight
+            d.rounded_rectangle([cx - open_w + 10, my - open_h // 2 + 4, cx + open_w - 10, my - open_h // 2 + 16], radius=5, fill=(248, 250, 252, 235))
+
+    # Subtle pulsing audio-wave ring badge at bottom-right of presenter
+    for i in range(5):
+        bh = int(14 + loudness * (26 + (i % 3) * 18) * (0.7 + 0.3 * math.sin(t * 14 + i)))
+        bx = cx - 44 + i * 22
+        d.rounded_rectangle([bx, ph * S - 54 - bh, bx + 12, ph * S - 54], radius=6, fill=ACCENT + (220,))
+
+    presenter = canv.resize((pw, ph), Image.LANCZOS)
+    px = w - pw - 36
+    py = h - ph - 10
+    frame_rgba.alpha_composite(presenter, dest=(px, py))
+    return frame_rgba
+
+
+def render_static_card_overlay(slide, w, h, has_avatar=False):
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([0, 0, w, h], fill=(8, 12, 24, 140))
+
+    is_vert = h > w
+    pad_l = 60 if is_vert else 90
+    pad_r = 60 if is_vert else (570 if has_avatar else 120)
+    card_top = 160 if is_vert else 80
+    card_bot = h - (340 if is_vert else 200)
+
+    draw.rounded_rectangle([pad_l, card_top, w - pad_r, card_bot], radius=28, fill=CARD_BG, outline=CARD_BORDER, width=2)
+    draw.rounded_rectangle([pad_l + 32, card_top + 34, pad_l + 40, card_top + 104], radius=4, fill=AMBER + (255,))
+
+    font_tag = load_font(22 if has_avatar else 26, bold=True)
+    font_h1 = load_font(44 if has_avatar else 54, bold=True)
+    font_body = load_font(29 if has_avatar else 33, bold=False)
+    font_tbl_h = load_font(22 if has_avatar else 27, bold=True)
+    font_tbl = load_font(21 if has_avatar else 26, bold=False)
+
+    cx = pad_l + 60
+    cy = card_top + 32
+    right = w - pad_r - 40
+
+    tag = slide.get("tag", "")
+    if tag:
+        draw.text((cx, cy), tag.upper(), font=font_tag, fill=AMBER)
+        cy += 38
+
+    wrap_h1 = 24 if is_vert else (32 if has_avatar else 44)
+    for line in textwrap.wrap(slide.get("heading", ""), width=wrap_h1):
+        draw.text((cx, cy), line, font=font_h1, fill=TEXT)
+        cy += 54 if has_avatar else 62
+    cy += 22
+
+    wrap_b = 34 if is_vert else (46 if has_avatar else 66)
+    for b in slide.get("bullets", []):
+        lines = textwrap.wrap(b, width=wrap_b)
+        bh = len(lines) * 40 + 24
+        if cy + bh > card_bot - 24:
+            break
+        draw.rounded_rectangle([cx, cy, right, cy + bh], radius=16, fill=(10, 15, 30, 190), outline=(56, 189, 248, 85), width=1)
+        ty = cy + 12
+        for line in lines:
+            draw.text((cx + 20, ty), line, font=font_body, fill=TEXT)
+            ty += 40
+        cy += bh + 14
+
+    table = slide.get("table")
+    if table:
+        rows = table.get("rows", [])
+        usable_w = right - cx
+        col_w = usable_w // max(1, len(rows[0])) if rows else 260
+        row_h = 66
+        for r_idx, row in enumerate(rows):
+            ry = cy + r_idx * (row_h + 6)
+            if ry + row_h > card_bot - 20:
+                break
+            r_bg = (30, 58, 138, 225) if r_idx == 0 else (10, 15, 30, 195)
+            draw.rounded_rectangle([cx, ry, right, ry + row_h], radius=12, fill=r_bg, outline=(51, 65, 85, 150), width=1)
+            for c_idx, cell in enumerate(row):
+                tx = cx + 16 + c_idx * col_w
+                f = font_tbl_h if r_idx == 0 else font_tbl
+                col = AMBER if r_idx == 0 else TEXT
+                cell_txt = textwrap.shorten(str(cell), width=24 if has_avatar else 38, placeholder="...")
+                draw.text((tx, ry + 20), cell_txt, font=f, fill=col)
+
+    chart_meta = {"cx": cx, "cy": cy, "right": right, "bot": card_bot - 24, "compact": has_avatar}
+    return img, chart_meta
+
+
+def draw_animated_chart(frame_rgba, chart, meta, elapsed):
+    bars = chart.get("bars", [])
+    if not bars:
+        return frame_rgba
+    draw = ImageDraw.Draw(frame_rgba)
+    compact = meta.get("compact", False)
+    font_lbl = load_font(23 if compact else 28, bold=True)
+    font_val = load_font(21 if compact else 26, bold=False)
+
+    p = min(1.0, max(0.0, elapsed / 1.6))
+    ease = 1.0 - (1.0 - p) ** 3
+
+    max_val = max(float(b["value"]) for b in bars) or 1.0
+    cx, cy, right = meta["cx"], meta["cy"], meta["right"]
+    lbl_w = 210 if compact else 270
+    note_w = 240 if compact else 280
+    bar_max_w = max(140, right - cx - lbl_w - note_w)
+    bar_h = 52 if compact else 56
+    gap = 18
+
+    palette = {"emerald": EMERALD, "accent": ACCENT, "amber": AMBER, "rose": ROSE}
+    for idx, b in enumerate(bars):
+        ry = cy + idx * (bar_h + gap)
+        if ry + bar_h > meta["bot"]:
+            break
+        draw.text((cx, ry + 12), b["label"], font=font_lbl, fill=TEXT)
+        bx0 = cx + lbl_w
+        bw = int(bar_max_w * (float(b["value"]) / max_val) * ease)
+        col = palette.get(b.get("color", "accent"), ACCENT)
+        draw.rounded_rectangle([bx0, ry + 6, bx0 + bar_max_w, ry + bar_h - 6], radius=10, fill=(15, 23, 42, 180))
+        if bw > 12:
+            draw.rounded_rectangle([bx0, ry + 6, bx0 + bw, ry + bar_h - 6], radius=10, fill=col + (240,))
+        draw.text((bx0 + bar_max_w + 16, ry + 13), b.get("note", ""), font=font_val, fill=MUTED)
+    return frame_rgba
+
+
+def draw_dynamic_layout(frame_rgba, slide, meta, elapsed):
+    """Render per-frame animated layouts: 'chart', 'stat', 'highlight', or 'timeline'."""
+    if "chart" in slide:
+        frame_rgba = draw_animated_chart(frame_rgba, slide["chart"], meta, elapsed)
+
+    layout = slide.get("layout", "")
+    cx, cy, right, bot = meta["cx"], meta["cy"], meta["right"], meta["bot"]
+    d = ImageDraw.Draw(frame_rgba)
+
+    if layout == "stat" and "stat" in slide:
+        st = slide["stat"]
+        p = min(1.0, max(0.0, elapsed / 1.4))
+        ease = 1.0 - (1.0 - p) ** 3
+        target = float(st.get("number", 0))
+        prefix = st.get("prefix", "")
+        suffix = st.get("suffix", "")
+        val_txt = f"{prefix}{int(round(target * ease)):,}{suffix}"
+        f_hero = load_font(120 if meta.get("compact") else 148, bold=True)
+        f_sub = load_font(34, bold=False)
+        d.text((cx, cy + 20), val_txt, font=f_hero, fill=AMBER)
+        d.rounded_rectangle([cx, cy + 185, cx + int((right - cx) * ease), cy + 197], radius=6, fill=ACCENT + (240,))
+        if st.get("subtitle"):
+            for i, ln in enumerate(textwrap.wrap(st["subtitle"], width=44)):
+                d.text((cx, cy + 225 + i * 44), ln, font=f_sub, fill=TEXT)
+
+    elif layout == "highlight" and "quote" in slide:
+        q_lines = textwrap.wrap(slide["quote"], width=42 if meta.get("compact") else 56)
+        f_q = load_font(34 if meta.get("compact") else 38, bold=True)
+        lh = 56
+        # Paper/doc box
+        box_h = len(q_lines) * lh + 56
+        d.rounded_rectangle([cx, cy + 10, right, min(bot, cy + 10 + box_h)], radius=18, fill=(248, 250, 252, 235))
+        total_prog = min(1.0, max(0.0, elapsed / max(1.0, len(q_lines) * 0.7)))
+        for idx, ln in enumerate(q_lines):
+            ly = cy + 36 + idx * lh
+            if ly + lh > bot:
+                break
+            line_p = min(1.0, max(0.0, total_prog * len(q_lines) - idx))
+            bb = d.textbbox((0, 0), ln, font=f_q)
+            tw = bb[2] - bb[0]
+            if line_p > 0.02:
+                d.rounded_rectangle([cx + 22, ly + 4, cx + 26 + int(tw * line_p), ly + 44], radius=6, fill=(253, 224, 71, 210))
+            d.text((cx + 24, ly), ln, font=f_q, fill=(15, 23, 42, 255))
+
+    elif layout == "timeline" and "steps" in slide:
+        steps = slide["steps"]
+        f_step = load_font(28, bold=True)
+        f_desc = load_font(24, bold=False)
+        gap = min(115, max(82, (bot - cy) // max(1, len(steps))))
+        for idx, step in enumerate(steps):
+            sy = cy + 14 + idx * gap
+            if sy + 64 > bot:
+                break
+            active = elapsed >= idx * 0.75
+            node_col = AMBER if active else (71, 85, 105)
+            if idx < len(steps) - 1:
+                d.line([(cx + 18, sy + 28), (cx + 18, sy + gap + 8)], fill=(71, 85, 105, 180), width=4)
+            d.ellipse([cx + 4, sy + 4, cx + 32, sy + 32], fill=node_col + (255,))
+            d.text((cx + 54, sy), step.get("title", ""), font=f_step, fill=TEXT if active else MUTED)
+            if step.get("detail"):
+                d.text((cx + 54, sy + 36), step["detail"], font=f_desc, fill=MUTED)
+
+    return frame_rgba
+
+
+def render_caption_overlay(text, w, h, has_avatar=False):
+    if not text:
+        return None
+    is_vert = h > w
+    font = load_font(34 if has_avatar else 38, bold=True)
+    lines = textwrap.wrap(text, width=28 if is_vert else (44 if has_avatar else 56))[:2]
+    dummy = Image.new("RGBA", (w, 200), (0, 0, 0, 0))
+    d = ImageDraw.Draw(dummy)
+    line_sizes = [d.textbbox((0, 0), ln, font=font) for ln in lines]
+    max_tw = max((b[2] - b[0]) for b in line_sizes)
+    lh = 46
+    box_w = max_tw + 56
+    box_h = len(lines) * lh + 24
+    center_x = (w - 480) // 2 if (has_avatar and not is_vert) else (w // 2)
+    bx0 = max(40, center_x - box_w // 2)
+    by0 = (h - 260) if is_vert else (h - 158)
+
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    od.rounded_rectangle([bx0, by0, bx0 + box_w, by0 + box_h], radius=18, fill=PILL_BG, outline=ACCENT + (200,), width=2)
+    ty = by0 + 12
+    for ln, b in zip(lines, line_sizes):
+        tw = b[2] - b[0]
+        od.text((bx0 + (box_w - tw) // 2, ty), ln, font=font, fill=TEXT)
+        ty += lh
+    return overlay
+
+
+def apply_zoom_pan(img_rgb, zoom, pan_x=0.0):
+    w, h = img_rgb.size
+    nw, nh = int(w / zoom), int(h / zoom)
+    max_dx = max(0, (w - nw) // 2)
+    x0 = (w - nw) // 2 + int(max_dx * pan_x)
+    y0 = (h - nh) // 2
+    return img_rgb.crop((x0, y0, x0 + nw, y0 + nh)).resize((w, h), Image.BILINEAR)
+
+
+def draw_branding_overlays(frame_rgba, t, total_dur, channel_name, w, h):
+    """Draw persistent top-right channel badge + animated intro/outro Subscribe promo pill."""
+    if not channel_name:
+        return frame_rgba
+    d = ImageDraw.Draw(frame_rgba)
+    font_brand = load_font(22, bold=True)
+    font_sub = load_font(24, bold=True)
+    font_btn = load_font(21, bold=True)
+
+    # 1. Persistent top-right channel badge
+    label = f"  {channel_name.upper()}  "
+    bb = d.textbbox((0, 0), label, font=font_brand)
+    bw = (bb[2] - bb[0]) + 34
+    bx0 = w - bw - 36
+    by0 = 24
+    d.rounded_rectangle([bx0, by0, bx0 + bw, by0 + 42], radius=21, fill=(10, 15, 28, 210), outline=ACCENT + (180,), width=2)
+    d.ellipse([bx0 + 14, by0 + 14, bx0 + 28, by0 + 28], fill=AMBER + (255,))
+    d.text((bx0 + 34, by0 + 7), channel_name.upper(), font=font_brand, fill=TEXT)
+
+    # 2. Animated Subscribe promo pill at start (2.5s..9.5s) and outro (last 12s)
+    show_intro = 2.5 <= t <= 9.5
+    show_outro = total_dur > 15 and t >= (total_dur - 12.0)
+    if show_intro or show_outro:
+        if show_intro:
+            if t < 3.1:
+                ease = (t - 2.5) / 0.6
+            elif t > 8.9:
+                ease = (9.5 - t) / 0.6
+            else:
+                ease = 1.0
+        else:
+            ease = min(1.0, (t - (total_dur - 12.0)) / 0.6)
+        ease = max(0.0, min(1.0, ease))
+        slide_offset = int((1.0 - ease) * 90)
+
+        promo_txt = f"{channel_name}  •  Hit Subscribe for weekly updates"
+        pb = d.textbbox((0, 0), promo_txt, font=font_sub)
+        btn_w = 148
+        pill_w = (pb[2] - pb[0]) + btn_w + 56
+        pill_h = 56
+        px0 = 90
+        py0 = 18 - slide_offset
+
+        d.rounded_rectangle([px0, py0, px0 + pill_w, py0 + pill_h], radius=28, fill=(15, 23, 42, 235), outline=AMBER + (210,), width=2)
+        d.text((px0 + 22, py0 + 13), promo_txt, font=font_sub, fill=TEXT)
+        btn_x0 = px0 + pill_w - btn_w - 10
+        d.rounded_rectangle([btn_x0, py0 + 9, btn_x0 + btn_w, py0 + pill_h - 9], radius=19, fill=(220, 38, 38, 255))
+        d.text((btn_x0 + 20, py0 + 15), "SUBSCRIBE", font=font_btn, fill=TEXT)
+
+    return frame_rgba
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--slides", required=True)
+    ap.add_argument("--audio", required=True)
+    ap.add_argument("--srt", default="")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--aspect", choices=["16:9", "9:16"], default="16:9")
+    ap.add_argument("--avatar", action="store_true", help="Overlay 2D audio-synced animated presenter")
+    ap.add_argument("--channel", default="The One Techie", help="Channel name for watermark & Subscribe promo")
+    ap.add_argument("--max-seconds", type=float, default=0.0, help="Optional trim length for quick previews")
+    args = ap.parse_args()
+
+    w, h = (1080, 1920) if args.aspect == "9:16" else (1920, 1080)
+    slides = json.load(open(args.slides, encoding="utf-8"))
+    cues = load_srt(args.srt)
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    full_dur = get_audio_duration(ffmpeg_exe, args.audio)
+    total_dur = min(full_dur, args.max_seconds) if args.max_seconds > 0 else full_dur
+    env = extract_audio_envelope(ffmpeg_exe, args.audio, FPS) if args.avatar else []
+
+    bg_photos = [load_bg_photo(s.get("bg_image", ""), w, h) for s in slides]
+    card_layers = [render_static_card_overlay(s, w, h, has_avatar=args.avatar) for s in slides]
+    starts = [float(s["start"]) for s in slides]
+
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    cmd = [
+        ffmpeg_exe, "-y",
+        "-f", "rawvideo", "-vcodec", "rawvideo",
+        "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
+        "-i", "-",
+        "-i", args.audio,
+        "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k",
+        "-shortest", args.out,
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+
+    total_frames = int(total_dur * FPS)
+    cue_idx = 0
+    cached_cue_txt = None
+    cached_cap_overlay = None
+
+    for f_idx in range(total_frames):
+        t = f_idx / FPS
+        s_idx = 0
+        for i, st in enumerate(starts):
+            if t >= st:
+                s_idx = i
+        s_start = starts[s_idx]
+        s_end = starts[s_idx + 1] if s_idx + 1 < len(starts) else full_dur
+        elapsed = t - s_start
+        prog_slide = min(1.0, max(0.0, elapsed / max(0.1, s_end - s_start)))
+
+        pan = (-0.5 + prog_slide) if s_idx % 2 == 0 else (0.5 - prog_slide)
+        bg_frame = apply_zoom_pan(bg_photos[s_idx], 1.02 + 0.08 * prog_slide, pan).convert("RGBA")
+
+        card_ov, chart_meta = card_layers[s_idx]
+        bg_frame.alpha_composite(card_ov)
+        bg_frame = draw_dynamic_layout(bg_frame, slides[s_idx], chart_meta, elapsed)
+
+        if s_idx > 0 and elapsed < 0.45:
+            alpha = elapsed / 0.45
+            prev_bg = apply_zoom_pan(bg_photos[s_idx - 1], 1.10, 0.5).convert("RGBA")
+            prev_ov, prev_meta = card_layers[s_idx - 1]
+            prev_bg.alpha_composite(prev_ov)
+            prev_bg = draw_dynamic_layout(prev_bg, slides[s_idx - 1], prev_meta, 5.0)
+            bg_frame = Image.blend(prev_bg, bg_frame, alpha)
+
+        if args.avatar:
+            loud = env[f_idx] if f_idx < len(env) else 0.0
+            bg_frame = draw_animated_presenter(bg_frame, t, loud, w, h)
+
+        if args.channel:
+            bg_frame = draw_branding_overlays(bg_frame, t, total_dur, args.channel, w, h)
+
+        while cue_idx < len(cues) and cues[cue_idx][1] < t:
+            cue_idx += 1
+        active_txt = cues[cue_idx][2] if (cue_idx < len(cues) and cues[cue_idx][0] <= t <= cues[cue_idx][1]) else ""
+        if active_txt != cached_cue_txt:
+            cached_cue_txt = active_txt
+            cached_cap_overlay = render_caption_overlay(active_txt, w, h, has_avatar=args.avatar)
+        if cached_cap_overlay is not None:
+            bg_frame.alpha_composite(cached_cap_overlay)
+
+        frame_rgb = bg_frame.convert("RGB")
+        d = ImageDraw.Draw(frame_rgb)
+        bar_w = int(w * min(1.0, t / max(0.1, total_dur)))
+        d.rectangle([0, h - 8, w, h], fill=(30, 41, 59))
+        d.rectangle([0, h - 8, bar_w, h], fill=ACCENT)
+
+        proc.stdin.write(frame_rgb.tobytes())
+
+    proc.stdin.close()
+    ret = proc.wait()
+    if ret != 0:
+        raise RuntimeError(f"ffmpeg exited with code {ret}")
+    print(f"Rendered {args.out} ({w}x{h}, {total_dur:.1f}s, avatar={args.avatar})")
+
+
+if __name__ == "__main__":
+    main()
