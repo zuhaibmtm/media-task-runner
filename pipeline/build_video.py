@@ -28,6 +28,7 @@ ROSE = (251, 113, 133)
 TEXT = (248, 250, 252)
 MUTED = (180, 194, 212)
 PILL_BG = (10, 15, 28, 232)
+DEFAULT_AVATAR_3D_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "output", "assets", "avatar_3d")
 
 
 def load_font(size, bold=False):
@@ -237,6 +238,59 @@ def draw_animated_presenter(frame_rgba, t, loudness, w, h):
     px = w - pw - 36
     py = h - ph - 10
     frame_rgba.alpha_composite(presenter, dest=(px, py))
+    return frame_rgba
+
+
+def load_avatar_3d(avatar_dir):
+    """Load the 4 aligned 3D expression sprites if present, else return None."""
+    names = ("idle", "talk_mid", "talk_wide", "blink")
+    if not avatar_dir or not os.path.isdir(avatar_dir):
+        return None
+    sprites = {}
+    for name in names:
+        path = os.path.join(avatar_dir, f"{name}.png")
+        if not os.path.exists(path):
+            return None
+        sprites[name] = Image.open(path).convert("RGBA")
+    return sprites
+
+
+def draw_3d_presenter(frame_rgba, t, loudness, w, h, sprites):
+    """Composite audio-synced 3D Pixar-style presenter sprite with subtle motion and equalizer."""
+    is_blinking = (t % 3.6) > 3.46
+    if is_blinking and loudness < 0.25:
+        key = "blink"
+    elif loudness < 0.09:
+        key = "idle"
+    elif loudness < 0.42:
+        key = "talk_mid"
+    else:
+        key = "talk_wide"
+
+    sprite = sprites[key]
+    pw, ph = sprite.size
+    bob = int(math.sin(t * 2.2) * 4 + loudness * 5)
+    angle = math.sin(t * 2.6) * (1.2 if loudness > 0.12 else 0.35)
+    tilted = sprite.rotate(angle, resample=Image.BICUBIC, expand=False)
+
+    px = w - pw - 36
+    py = max(0, min(h - ph, h - ph - 10 + bob))
+
+    # Subtle studio rim glow behind presenter + 5-bar audio equalizer at bottom
+    glow = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    cx = pw // 2
+    gd.ellipse([cx - 210, 60, cx + 210, 480], fill=(56, 189, 248, 38))
+    frame_rgba.alpha_composite(glow, dest=(px, py))
+    frame_rgba.alpha_composite(tilted, dest=(px, py))
+
+    eq = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    ed = ImageDraw.Draw(eq)
+    for i in range(5):
+        bh = int(8 + loudness * (16 + (i % 3) * 10) * (0.7 + 0.3 * math.sin(t * 14 + i)))
+        bx = cx - 26 + i * 12
+        ed.rounded_rectangle([bx, ph - 32 - bh, bx + 7, ph - 32], radius=3, fill=ACCENT + (225,))
+    frame_rgba.alpha_composite(eq, dest=(px, py))
     return frame_rgba
 
 
@@ -568,7 +622,9 @@ def main():
     ap.add_argument("--srt", default="")
     ap.add_argument("--out", required=True)
     ap.add_argument("--aspect", choices=["16:9", "9:16"], default="16:9")
-    ap.add_argument("--avatar", action="store_true", help="Overlay 2D audio-synced animated presenter")
+    ap.add_argument("--avatar", action="store_true", help="Overlay audio-synced animated presenter")
+    ap.add_argument("--avatar-style", choices=["auto", "3d", "2d"], default="auto", help="Presenter style: auto (3d if sprites exist), 3d, or 2d")
+    ap.add_argument("--avatar-dir", default=DEFAULT_AVATAR_3D_DIR, help="Directory with 3D presenter sprites (idle, talk_mid, talk_wide, blink)")
     ap.add_argument("--channel", default="The One Techie", help="Channel name for watermark & Subscribe promo")
     ap.add_argument("--music", default="", help="Optional background music WAV/MP3 mixed softly under voiceover")
     ap.add_argument("--music-vol", type=float, default=0.10, help="Background music volume (default 0.10)")
@@ -583,6 +639,11 @@ def main():
     full_dur = get_audio_duration(ffmpeg_exe, args.audio)
     total_dur = min(full_dur, args.max_seconds) if args.max_seconds > 0 else full_dur
     env = extract_audio_envelope(ffmpeg_exe, args.audio, FPS) if args.avatar else []
+    sprites_3d = None
+    if args.avatar and args.avatar_style in ("auto", "3d"):
+        sprites_3d = load_avatar_3d(args.avatar_dir)
+        if args.avatar_style == "3d" and sprites_3d is None:
+            raise FileNotFoundError(f"3D avatar sprites not found in {args.avatar_dir}")
 
     bg_photos = [load_bg_photo(s.get("bg_image", ""), w, h) for s in slides]
     card_layers = [render_static_card_overlay(s, w, h, has_avatar=args.avatar) for s in slides]
@@ -649,7 +710,10 @@ def main():
 
         if args.avatar:
             loud = env[f_idx] if f_idx < len(env) else 0.0
-            bg_frame = draw_animated_presenter(bg_frame, t, loud, w, h)
+            if sprites_3d is not None:
+                bg_frame = draw_3d_presenter(bg_frame, t, loud, w, h, sprites_3d)
+            else:
+                bg_frame = draw_animated_presenter(bg_frame, t, loud, w, h)
 
         if args.channel:
             bg_frame = draw_branding_overlays(bg_frame, t, total_dur, args.channel, w, h)
