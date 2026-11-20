@@ -409,7 +409,67 @@ def draw_dynamic_layout(frame_rgba, slide, meta, elapsed):
             if step.get("detail"):
                 d.text((cx + 54, sy + 36), step["detail"], font=f_desc, fill=MUTED)
 
+    elif layout == "compare" and "compare" in slide:
+        cmp = slide["compare"]
+        p = min(1.0, max(0.0, elapsed / 0.85))
+        ease = 1.0 - (1.0 - p) ** 3
+        slide_px = int((1.0 - ease) * 140)
+        mid = (cx + right) // 2
+        gap = 28
+        top_y = cy + 16
+        box_b = min(bot - 16, top_y + 390)
+        f_ch = load_font(28, bold=True)
+        f_cb = load_font(24, bold=False)
+
+        l_box = [cx - slide_px, top_y, mid - gap - slide_px, box_b]
+        d.rounded_rectangle(l_box, radius=20, fill=(30, 58, 138, 225), outline=ACCENT + (210,), width=2)
+        d.text((l_box[0] + 24, top_y + 22), cmp.get("left_title", "LEFT"), font=f_ch, fill=AMBER)
+        ly = top_y + 72
+        for item in cmp.get("left_items", []):
+            for ln in textwrap.wrap(f"• {item}", width=24 if meta.get("compact") else 34):
+                if ly + 32 < box_b - 12:
+                    d.text((l_box[0] + 24, ly), ln, font=f_cb, fill=TEXT)
+                    ly += 34
+            ly += 10
+
+        r_box = [mid + gap + slide_px, top_y, right + slide_px, box_b]
+        d.rounded_rectangle(r_box, radius=20, fill=(15, 23, 42, 230), outline=EMERALD + (210,), width=2)
+        d.text((r_box[0] + 24, top_y + 22), cmp.get("right_title", "RIGHT"), font=f_ch, fill=EMERALD)
+        ry = top_y + 72
+        for item in cmp.get("right_items", []):
+            for ln in textwrap.wrap(f"• {item}", width=24 if meta.get("compact") else 34):
+                if ry + 32 < box_b - 12:
+                    d.text((r_box[0] + 24, ry), ln, font=f_cb, fill=TEXT)
+                    ry += 34
+            ry += 10
+
+        vy = (top_y + box_b) // 2
+        d.ellipse([mid - 34, vy - 34, mid + 34, vy + 34], fill=AMBER + (255,), outline=(15, 23, 42, 255), width=4)
+        d.text((mid - 20, vy - 16), "VS", font=load_font(26, bold=True), fill=(15, 23, 42, 255))
+
     return frame_rgba
+
+
+def draw_news_ticker(frame_rgb, t, ticker_text, w, h):
+    """Draw a smooth scrolling editorial news ticker strip above the progress bar."""
+    if not ticker_text:
+        return frame_rgb
+    d = ImageDraw.Draw(frame_rgb)
+    bar_h = 36
+    y0 = h - bar_h - 8
+    d.rectangle([0, y0, w, y0 + bar_h], fill=(10, 15, 30))
+    f_lbl = load_font(20, bold=True)
+    f_tk = load_font(21, bold=False)
+    chunk = f"   {ticker_text}   •   "
+    tw = d.textbbox((0, 0), chunk, font=f_tk)[2]
+    offset = int(t * 115) % max(1, tw)
+    x = 165 - offset
+    while x < w:
+        d.text((x, y0 + 6), chunk, font=f_tk, fill=(226, 232, 240))
+        x += tw
+    d.rectangle([0, y0, 155, y0 + bar_h], fill=(220, 38, 38))
+    d.text((20, y0 + 6), "UK BRIEFING", font=f_lbl, fill=TEXT)
+    return frame_rgb
 
 
 def render_caption_overlay(text, w, h, has_avatar=False):
@@ -510,6 +570,9 @@ def main():
     ap.add_argument("--aspect", choices=["16:9", "9:16"], default="16:9")
     ap.add_argument("--avatar", action="store_true", help="Overlay 2D audio-synced animated presenter")
     ap.add_argument("--channel", default="The One Techie", help="Channel name for watermark & Subscribe promo")
+    ap.add_argument("--music", default="", help="Optional background music WAV/MP3 mixed softly under voiceover")
+    ap.add_argument("--music-vol", type=float, default=0.10, help="Background music volume (default 0.10)")
+    ap.add_argument("--ticker", default="", help="Optional scrolling news ticker text along bottom")
     ap.add_argument("--max-seconds", type=float, default=0.0, help="Optional trim length for quick previews")
     args = ap.parse_args()
 
@@ -526,16 +589,31 @@ def main():
     starts = [float(s["start"]) for s in slides]
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    cmd = [
-        ffmpeg_exe, "-y",
-        "-f", "rawvideo", "-vcodec", "rawvideo",
-        "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
-        "-i", "-",
-        "-i", args.audio,
-        "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "192k",
-        "-shortest", args.out,
-    ]
+    if args.music and os.path.exists(args.music):
+        cmd = [
+            ffmpeg_exe, "-y",
+            "-f", "rawvideo", "-vcodec", "rawvideo",
+            "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
+            "-i", "-",
+            "-i", args.audio,
+            "-stream_loop", "-1", "-i", args.music,
+            "-filter_complex", f"[1:a]volume=1.0[v];[2:a]volume={args.music_vol}[m];[v][m]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+            "-map", "0:v:0", "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k",
+            "-shortest", args.out,
+        ]
+    else:
+        cmd = [
+            ffmpeg_exe, "-y",
+            "-f", "rawvideo", "-vcodec", "rawvideo",
+            "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
+            "-i", "-",
+            "-i", args.audio,
+            "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k",
+            "-shortest", args.out,
+        ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
 
     total_frames = int(total_dur * FPS)
@@ -586,6 +664,8 @@ def main():
             bg_frame.alpha_composite(cached_cap_overlay)
 
         frame_rgb = bg_frame.convert("RGB")
+        if args.ticker:
+            frame_rgb = draw_news_ticker(frame_rgb, t, args.ticker, w, h)
         d = ImageDraw.Draw(frame_rgb)
         bar_w = int(w * min(1.0, t / max(0.1, total_dur)))
         d.rectangle([0, h - 8, w, h], fill=(30, 41, 59))

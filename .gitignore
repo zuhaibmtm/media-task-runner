@@ -7,4 +7,5 @@ remotion-studio/node_modules/
 output/*.mp4
 output/*.mp3
 output/*.srt
+output/assets/*.wav
 output/ref*_transcript.txt
