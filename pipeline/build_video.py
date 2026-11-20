@@ -142,8 +142,8 @@ def load_bg_photo(path, w, h):
     return im.crop((x0, y0, x0 + w, y0 + h))
 
 
-def draw_animated_presenter(frame_rgba, t, loudness, w, h):
-    """Draw a sleek flat-vector animated presenter on the bottom-right synced to audio."""
+def draw_animated_presenter(frame_rgba, t, loudness, w, h, center_mode=False):
+    """Draw a sleek flat-vector animated presenter synced to audio."""
     # Draw on a 2x supersampled canvas for ultra-smooth anti-aliased edges
     pw, ph = 520, 620
     S = 2
@@ -235,8 +235,8 @@ def draw_animated_presenter(frame_rgba, t, loudness, w, h):
         d.rounded_rectangle([bx, ph * S - 54 - bh, bx + 12, ph * S - 54], radius=6, fill=ACCENT + (220,))
 
     presenter = canv.resize((pw, ph), Image.LANCZOS)
-    px = w - pw - 36
-    py = h - ph - 10
+    px = ((w - pw) // 2) if center_mode else (w - pw - 36)
+    py = max(0, h - ph - (44 if center_mode else 10))
     frame_rgba.alpha_composite(presenter, dest=(px, py))
     return frame_rgba
 
@@ -255,7 +255,7 @@ def load_avatar_3d(avatar_dir):
     return sprites
 
 
-def draw_3d_presenter(frame_rgba, t, loudness, w, h, sprites):
+def draw_3d_presenter(frame_rgba, t, loudness, w, h, sprites, center_mode=False):
     """Composite audio-synced 3D Pixar-style presenter sprite with subtle motion and equalizer."""
     is_blinking = (t % 3.6) > 3.46
     if is_blinking and loudness < 0.25:
@@ -268,19 +268,24 @@ def draw_3d_presenter(frame_rgba, t, loudness, w, h, sprites):
         key = "talk_wide"
 
     sprite = sprites[key]
+    if center_mode:
+        target_h = int(round(h * 0.72))
+        target_w = int(round(sprite.size[0] * (target_h / sprite.size[1])))
+        sprite = sprite.resize((target_w, target_h), Image.LANCZOS)
     pw, ph = sprite.size
     bob = int(math.sin(t * 2.2) * 4 + loudness * 5)
     angle = math.sin(t * 2.6) * (1.2 if loudness > 0.12 else 0.35)
     tilted = sprite.rotate(angle, resample=Image.BICUBIC, expand=False)
 
-    px = w - pw - 36
-    py = max(0, min(h - ph, h - ph - 10 + bob))
+    px = ((w - pw) // 2) if center_mode else (w - pw - 36)
+    bottom_pad = 44 if center_mode else 10
+    py = max(0, min(h - ph, h - ph - bottom_pad + bob))
 
     # Subtle studio rim glow behind presenter + 5-bar audio equalizer at bottom
     glow = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
     cx = pw // 2
-    gd.ellipse([cx - 210, 60, cx + 210, 480], fill=(56, 189, 248, 38))
+    gd.ellipse([cx - int(pw * 0.4), 40, cx + int(pw * 0.4), int(ph * 0.78)], fill=(56, 189, 248, 38))
     frame_rgba.alpha_composite(glow, dest=(px, py))
     frame_rgba.alpha_composite(tilted, dest=(px, py))
 
@@ -294,7 +299,191 @@ def draw_3d_presenter(frame_rgba, t, loudness, w, h, sprites):
     return frame_rgba
 
 
-def render_static_card_overlay(slide, w, h, has_avatar=False):
+def probe_video_size(ffmpeg_exe, path):
+    """Return (width, height) of an external presenter video via ffmpeg stderr."""
+    res = subprocess.run(
+        [ffmpeg_exe, "-i", path],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    m = re.search(r"Stream #\d+:\d+.*?Video:.*?(\d{2,5})x(\d{2,5})", res.stderr)
+    if not m:
+        m = re.search(r"\b(\d{3,5})x(\d{3,5})\b", res.stderr)
+    if not m:
+        raise RuntimeError(f"Could not read video dimensions from {path}")
+    return int(m.group(1)), int(m.group(2))
+
+
+def open_presenter_stream(ffmpeg_exe, path, pw, ph, fps, chroma_key, similarity, blend):
+    """Stream RGBA frames (pw x ph) from a green-screen MP4 or native-alpha WebM."""
+    in_opts = []
+    if chroma_key.lower() == "none":
+        if path.lower().endswith(".webm"):
+            in_opts = ["-c:v", "libvpx-vp9"]
+        vf = f"fps={fps},scale={pw}:{ph},format=rgba"
+    else:
+        vf = f"fps={fps},scale={pw}:{ph},colorkey={chroma_key}:{similarity}:{blend},despill=green,format=rgba"
+
+    cmd = [
+        ffmpeg_exe, "-v", "error",
+        *in_opts,
+        "-i", path,
+        "-vf", vf,
+        "-f", "rawvideo", "-pix_fmt", "rgba", "-",
+    ]
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE)
+
+
+def composite_center_video_presenter(frame_rgba, presenter_rgba, w, h):
+    """Composite a decoded full-motion RGBA presenter dead-center with studio rim glow."""
+    pw, ph = presenter_rgba.size
+    px = (w - pw) // 2
+    py = max(0, h - ph - 44)
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    cx = w // 2
+    gd.ellipse([cx - 260, py + 20, cx + 260, min(h, py + ph - 40)], fill=(56, 189, 248, 36))
+    frame_rgba.alpha_composite(glow)
+    frame_rgba.alpha_composite(presenter_rgba, dest=(px, py))
+    return frame_rgba
+
+
+def render_center_wing_overlay(slide, w, h):
+    """Render left/right dual-wing studio cards around a centered presenter."""
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([0, 0, w, h], fill=(8, 12, 24, 130))
+
+    top_y, bot_y = 105, h - 205
+    # Left wing: x=44..580 (536px); Right wing: x=1340..1876 (536px)
+    lx0, lx1 = 44, 580
+    rx0, rx1 = 1340, 1876
+
+    draw.rounded_rectangle([lx0, top_y, lx1, bot_y], radius=24, fill=CARD_BG, outline=CARD_BORDER, width=2)
+    draw.rounded_rectangle([lx0 + 24, top_y + 28, lx0 + 31, top_y + 88], radius=4, fill=AMBER + (255,))
+
+    font_tag = load_font(20, bold=True)
+    font_h1 = load_font(36, bold=True)
+    font_body = load_font(24, bold=False)
+
+    lcx = lx0 + 44
+    lcy = top_y + 26
+    lright = lx1 - 24
+
+    tag = slide.get("tag", "")
+    if tag:
+        draw.text((lcx, lcy), tag.upper(), font=font_tag, fill=AMBER)
+        lcy += 32
+
+    for line in textwrap.wrap(slide.get("heading", ""), width=23):
+        draw.text((lcx, lcy), line, font=font_h1, fill=TEXT)
+        lcy += 44
+    lcy += 18
+
+    is_compare = slide.get("layout") == "compare" and "compare" in slide
+    if is_compare:
+        cmp = slide["compare"]
+        draw.text((lcx, lcy), cmp.get("left_title", "SIDE A"), font=load_font(26, bold=True), fill=ACCENT)
+        lcy += 42
+        for item in cmp.get("left_items", []):
+            lines = textwrap.wrap(item, width=32)
+            bh = len(lines) * 32 + 20
+            if lcy + bh > bot_y - 20:
+                break
+            draw.rounded_rectangle([lcx, lcy, lright, lcy + bh], radius=14, fill=(10, 15, 30, 195), outline=ACCENT + (110,), width=1)
+            ty = lcy + 10
+            for ln in lines:
+                draw.text((lcx + 14, ty), ln, font=font_body, fill=TEXT)
+                ty += 32
+            lcy += bh + 12
+    else:
+        for b in slide.get("bullets", []):
+            lines = textwrap.wrap(b, width=33)
+            bh = len(lines) * 32 + 20
+            if lcy + bh > bot_y - 20:
+                break
+            draw.rounded_rectangle([lcx, lcy, lright, lcy + bh], radius=14, fill=(10, 15, 30, 195), outline=(56, 189, 248, 85), width=1)
+            ty = lcy + 10
+            for ln in lines:
+                draw.text((lcx + 14, ty), ln, font=font_body, fill=TEXT)
+                ty += 32
+            lcy += bh + 12
+
+    has_right = (
+        is_compare
+        or "chart" in slide
+        or "steps" in slide
+        or "table" in slide
+        or "right_panel" in slide
+    )
+    rcx, rcy, rright = rx0 + 30, top_y + 28, rx1 - 24
+    if has_right:
+        draw.rounded_rectangle([rx0, top_y, rx1, bot_y], radius=24, fill=CARD_BG, outline=CARD_BORDER, width=2)
+        draw.rounded_rectangle([rx0 + 24, top_y + 28, rx0 + 31, top_y + 88], radius=4, fill=EMERALD + (255,))
+        rcx = rx0 + 44
+        if is_compare:
+            cmp = slide["compare"]
+            draw.text((rcx, top_y + 26), "COMPARISON  •  VS", font=font_tag, fill=AMBER)
+            draw.text((rcx, top_y + 58), cmp.get("right_title", "SIDE B"), font=load_font(34, bold=True), fill=EMERALD)
+            rcy = top_y + 114
+            for item in cmp.get("right_items", []):
+                lines = textwrap.wrap(item, width=32)
+                bh = len(lines) * 32 + 20
+                if rcy + bh > bot_y - 20:
+                    break
+                draw.rounded_rectangle([rcx, rcy, rright, rcy + bh], radius=14, fill=(10, 15, 30, 195), outline=EMERALD + (110,), width=1)
+                ty = rcy + 10
+                for ln in lines:
+                    draw.text((rcx + 14, ty), ln, font=font_body, fill=TEXT)
+                    ty += 32
+                rcy += bh + 12
+        else:
+            rp = slide.get("right_panel", {})
+            r_tag = rp.get("tag") or ("TIMELINE" if "steps" in slide else ("DATA" if "chart" in slide else "KEY DETAILS"))
+            r_head = rp.get("heading") or ("Next Milestones" if "steps" in slide else ("Breakdown" if "chart" in slide else "Comparison"))
+            draw.text((rcx, top_y + 26), r_tag.upper(), font=font_tag, fill=EMERALD)
+            rcy = top_y + 58
+            for line in textwrap.wrap(r_head, width=23):
+                draw.text((rcx, rcy), line, font=font_h1, fill=TEXT)
+                rcy += 44
+            rcy += 18
+            for b in rp.get("bullets", []):
+                lines = textwrap.wrap(b, width=33)
+                bh = len(lines) * 32 + 20
+                if rcy + bh > bot_y - 20:
+                    break
+                draw.rounded_rectangle([rcx, rcy, rright, rcy + bh], radius=14, fill=(10, 15, 30, 195), outline=EMERALD + (90,), width=1)
+                ty = rcy + 10
+                for ln in lines:
+                    draw.text((rcx + 14, ty), ln, font=font_body, fill=TEXT)
+                    ty += 32
+                rcy += bh + 12
+
+            if "table" in slide:
+                rows = slide["table"].get("rows", [])
+                col_w = (rright - rcx) // max(1, len(rows[0])) if rows else 150
+                row_h = 62
+                for r_idx, row in enumerate(rows):
+                    ry = rcy + r_idx * (row_h + 6)
+                    if ry + row_h > bot_y - 20:
+                        break
+                    r_bg = (30, 58, 138, 225) if r_idx == 0 else (10, 15, 30, 195)
+                    draw.rounded_rectangle([rcx, ry, rright, ry + row_h], radius=12, fill=r_bg, outline=(51, 65, 85, 150), width=1)
+                    for c_idx, cell in enumerate(row):
+                        tx = rcx + 10 + c_idx * col_w
+                        f = load_font(18 if r_idx == 0 else 17, bold=(r_idx == 0))
+                        col = AMBER if r_idx == 0 else TEXT
+                        draw.text((tx, ry + 20), textwrap.shorten(str(cell), width=16, placeholder=".."), font=f, fill=col)
+
+    wing_meta = {
+        "cx": lcx, "cy": lcy, "right": lright, "bot": bot_y - 20, "compact": True, "wing": True,
+        "rcx": rcx, "rcy": rcy, "rright": rright, "rbot": bot_y - 20,
+    }
+    return img, wing_meta
+
+
+def render_static_card_overlay(slide, w, h, has_avatar=False, center_mode=False):
+    if center_mode and w >= h:
+        return render_center_wing_overlay(slide, w, h)
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     draw.rectangle([0, 0, w, h], fill=(8, 12, 24, 140))
@@ -370,25 +559,47 @@ def draw_animated_chart(frame_rgba, chart, meta, elapsed):
     if not bars:
         return frame_rgba
     draw = ImageDraw.Draw(frame_rgba)
+    is_wing = meta.get("wing", False)
     compact = meta.get("compact", False)
-    font_lbl = load_font(23 if compact else 28, bold=True)
-    font_val = load_font(21 if compact else 26, bold=False)
+    font_lbl = load_font(20 if is_wing else (23 if compact else 28), bold=True)
+    font_val = load_font(18 if is_wing else (21 if compact else 26), bold=False)
 
     p = min(1.0, max(0.0, elapsed / 1.6))
     ease = 1.0 - (1.0 - p) ** 3
 
     max_val = max(float(b["value"]) for b in bars) or 1.0
-    cx, cy, right = meta["cx"], meta["cy"], meta["right"]
+    cx = meta["rcx"] if is_wing else meta["cx"]
+    cy = meta["rcy"] if is_wing else meta["cy"]
+    right = meta["rright"] if is_wing else meta["right"]
+    bot = meta["rbot"] if is_wing else meta["bot"]
+
+    palette = {"emerald": EMERALD, "accent": ACCENT, "amber": AMBER, "rose": ROSE}
+    if is_wing:
+        # Stacked bar rows fit cleanly inside a 468px right wing
+        for idx, b in enumerate(bars):
+            ry = cy + idx * 86
+            if ry + 70 > bot:
+                break
+            draw.text((cx, ry), b["label"], font=font_lbl, fill=TEXT)
+            if b.get("note"):
+                draw.text((cx + 210, ry + 2), b["note"], font=font_val, fill=MUTED)
+            bar_w = max(120, right - cx)
+            bw = int(bar_w * (float(b["value"]) / max_val) * ease)
+            col = palette.get(b.get("color", "accent"), ACCENT)
+            draw.rounded_rectangle([cx, ry + 32, cx + bar_w, ry + 62], radius=10, fill=(15, 23, 42, 185))
+            if bw > 10:
+                draw.rounded_rectangle([cx, ry + 32, cx + bw, ry + 62], radius=10, fill=col + (240,))
+        return frame_rgba
+
     lbl_w = 210 if compact else 270
     note_w = 240 if compact else 280
     bar_max_w = max(140, right - cx - lbl_w - note_w)
     bar_h = 52 if compact else 56
     gap = 18
 
-    palette = {"emerald": EMERALD, "accent": ACCENT, "amber": AMBER, "rose": ROSE}
     for idx, b in enumerate(bars):
         ry = cy + idx * (bar_h + gap)
-        if ry + bar_h > meta["bot"]:
+        if ry + bar_h > bot:
             break
         draw.text((cx, ry + 12), b["label"], font=font_lbl, fill=TEXT)
         bx0 = cx + lbl_w
@@ -402,15 +613,16 @@ def draw_animated_chart(frame_rgba, chart, meta, elapsed):
 
 
 def draw_dynamic_layout(frame_rgba, slide, meta, elapsed):
-    """Render per-frame animated layouts: 'chart', 'stat', 'highlight', or 'timeline'."""
+    """Render per-frame animated layouts: 'chart', 'stat', 'highlight', 'timeline', or 'compare'."""
     if "chart" in slide:
         frame_rgba = draw_animated_chart(frame_rgba, slide["chart"], meta, elapsed)
 
     layout = slide.get("layout", "")
+    is_wing = meta.get("wing", False)
     cx, cy, right, bot = meta["cx"], meta["cy"], meta["right"], meta["bot"]
     d = ImageDraw.Draw(frame_rgba)
 
-    if layout == "stat" and "stat" in slide:
+    if (layout == "stat" or "stat" in slide) and "stat" in slide:
         st = slide["stat"]
         p = min(1.0, max(0.0, elapsed / 1.4))
         ease = 1.0 - (1.0 - p) ** 3
@@ -418,52 +630,60 @@ def draw_dynamic_layout(frame_rgba, slide, meta, elapsed):
         prefix = st.get("prefix", "")
         suffix = st.get("suffix", "")
         val_txt = f"{prefix}{int(round(target * ease)):,}{suffix}"
-        f_hero = load_font(120 if meta.get("compact") else 148, bold=True)
-        f_sub = load_font(34, bold=False)
-        d.text((cx, cy + 20), val_txt, font=f_hero, fill=AMBER)
-        d.rounded_rectangle([cx, cy + 185, cx + int((right - cx) * ease), cy + 197], radius=6, fill=ACCENT + (240,))
+        f_hero = load_font(84 if is_wing else (120 if meta.get("compact") else 148), bold=True)
+        f_sub = load_font(25 if is_wing else 34, bold=False)
+        d.text((cx, cy + 16), val_txt, font=f_hero, fill=AMBER)
+        bar_y = cy + (126 if is_wing else 185)
+        d.rounded_rectangle([cx, bar_y, cx + int((right - cx) * ease), bar_y + 10], radius=5, fill=ACCENT + (240,))
         if st.get("subtitle"):
-            for i, ln in enumerate(textwrap.wrap(st["subtitle"], width=44)):
-                d.text((cx, cy + 225 + i * 44), ln, font=f_sub, fill=TEXT)
+            for i, ln in enumerate(textwrap.wrap(st["subtitle"], width=32 if is_wing else 44)):
+                d.text((cx, bar_y + 28 + i * 36), ln, font=f_sub, fill=TEXT)
 
-    elif layout == "highlight" and "quote" in slide:
-        q_lines = textwrap.wrap(slide["quote"], width=42 if meta.get("compact") else 56)
-        f_q = load_font(34 if meta.get("compact") else 38, bold=True)
-        lh = 56
-        # Paper/doc box
-        box_h = len(q_lines) * lh + 56
-        d.rounded_rectangle([cx, cy + 10, right, min(bot, cy + 10 + box_h)], radius=18, fill=(248, 250, 252, 235))
+    if (layout == "highlight" or "quote" in slide) and "quote" in slide:
+        q_lines = textwrap.wrap(slide["quote"], width=30 if is_wing else (42 if meta.get("compact") else 56))
+        f_q = load_font(24 if is_wing else (34 if meta.get("compact") else 38), bold=True)
+        lh = 38 if is_wing else 56
+        box_h = len(q_lines) * lh + 44
+        d.rounded_rectangle([cx, cy + 8, right, min(bot, cy + 8 + box_h)], radius=16, fill=(248, 250, 252, 235))
         total_prog = min(1.0, max(0.0, elapsed / max(1.0, len(q_lines) * 0.7)))
         for idx, ln in enumerate(q_lines):
-            ly = cy + 36 + idx * lh
+            ly = cy + 28 + idx * lh
             if ly + lh > bot:
                 break
             line_p = min(1.0, max(0.0, total_prog * len(q_lines) - idx))
             bb = d.textbbox((0, 0), ln, font=f_q)
             tw = bb[2] - bb[0]
             if line_p > 0.02:
-                d.rounded_rectangle([cx + 22, ly + 4, cx + 26 + int(tw * line_p), ly + 44], radius=6, fill=(253, 224, 71, 210))
-            d.text((cx + 24, ly), ln, font=f_q, fill=(15, 23, 42, 255))
+                d.rounded_rectangle([cx + 16, ly + 2, cx + 20 + int(tw * line_p), ly + lh - 6], radius=5, fill=(253, 224, 71, 210))
+            d.text((cx + 18, ly), ln, font=f_q, fill=(15, 23, 42, 255))
 
-    elif layout == "timeline" and "steps" in slide:
+    if (layout == "timeline" or "steps" in slide) and "steps" in slide:
         steps = slide["steps"]
-        f_step = load_font(28, bold=True)
-        f_desc = load_font(24, bold=False)
-        gap = min(115, max(82, (bot - cy) // max(1, len(steps))))
+        tcx = meta["rcx"] if is_wing else cx
+        tcy = meta["rcy"] if is_wing else cy
+        tright = meta["rright"] if is_wing else right
+        tbot = meta["rbot"] if is_wing else bot
+        f_step = load_font(23 if is_wing else 28, bold=True)
+        f_desc = load_font(20 if is_wing else 24, bold=False)
+        gap = min(120, max(78, (tbot - tcy) // max(1, len(steps))))
         for idx, step in enumerate(steps):
-            sy = cy + 14 + idx * gap
-            if sy + 64 > bot:
+            sy = tcy + 10 + idx * gap
+            if sy + 64 > tbot:
                 break
             active = elapsed >= idx * 0.75
             node_col = AMBER if active else (71, 85, 105)
             if idx < len(steps) - 1:
-                d.line([(cx + 18, sy + 28), (cx + 18, sy + gap + 8)], fill=(71, 85, 105, 180), width=4)
-            d.ellipse([cx + 4, sy + 4, cx + 32, sy + 32], fill=node_col + (255,))
-            d.text((cx + 54, sy), step.get("title", ""), font=f_step, fill=TEXT if active else MUTED)
+                d.line([(tcx + 15, sy + 24), (tcx + 15, sy + gap + 6)], fill=(71, 85, 105, 180), width=4)
+            d.ellipse([tcx + 3, sy + 4, tcx + 27, sy + 28], fill=node_col + (255,))
+            d.text((tcx + 42, sy), step.get("title", ""), font=f_step, fill=TEXT if active else MUTED)
             if step.get("detail"):
-                d.text((cx + 54, sy + 36), step["detail"], font=f_desc, fill=MUTED)
+                dy = sy + 32
+                for ln in textwrap.wrap(step["detail"], width=32 if is_wing else 55):
+                    if dy + 24 <= sy + gap:
+                        d.text((tcx + 42, dy), ln, font=f_desc, fill=MUTED)
+                        dy += 26
 
-    elif layout == "compare" and "compare" in slide:
+    if layout == "compare" and "compare" in slide and not is_wing:
         cmp = slide["compare"]
         p = min(1.0, max(0.0, elapsed / 0.85))
         ease = 1.0 - (1.0 - p) ** 3
@@ -526,12 +746,12 @@ def draw_news_ticker(frame_rgb, t, ticker_text, w, h):
     return frame_rgb
 
 
-def render_caption_overlay(text, w, h, has_avatar=False):
+def render_caption_overlay(text, w, h, has_avatar=False, center_mode=False):
     if not text:
         return None
     is_vert = h > w
-    font = load_font(34 if has_avatar else 38, bold=True)
-    lines = textwrap.wrap(text, width=28 if is_vert else (44 if has_avatar else 56))[:2]
+    font = load_font(36 if center_mode else (34 if has_avatar else 38), bold=True)
+    lines = textwrap.wrap(text, width=28 if is_vert else (52 if center_mode else (44 if has_avatar else 56)))[:2]
     dummy = Image.new("RGBA", (w, 200), (0, 0, 0, 0))
     d = ImageDraw.Draw(dummy)
     line_sizes = [d.textbbox((0, 0), ln, font=font) for ln in lines]
@@ -539,9 +759,9 @@ def render_caption_overlay(text, w, h, has_avatar=False):
     lh = 46
     box_w = max_tw + 56
     box_h = len(lines) * lh + 24
-    center_x = (w - 480) // 2 if (has_avatar and not is_vert) else (w // 2)
+    center_x = (w // 2) if (center_mode or is_vert or not has_avatar) else ((w - 480) // 2)
     bx0 = max(40, center_x - box_w // 2)
-    by0 = (h - 260) if is_vert else (h - 158)
+    by0 = (h - 260) if is_vert else (h - (165 if center_mode else 158))
 
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
@@ -625,6 +845,12 @@ def main():
     ap.add_argument("--avatar", action="store_true", help="Overlay audio-synced animated presenter")
     ap.add_argument("--avatar-style", choices=["auto", "3d", "2d"], default="auto", help="Presenter style: auto (3d if sprites exist), 3d, or 2d")
     ap.add_argument("--avatar-dir", default=DEFAULT_AVATAR_3D_DIR, help="Directory with 3D presenter sprites (idle, talk_mid, talk_wide, blink)")
+    ap.add_argument("--presenter-center", default="", help="Path to full-motion presenter video (MP4 green screen or alpha WebM) cast dead-center")
+    ap.add_argument("--chroma-key", default="0x00FF00", help="Hex key color for FFmpeg colorkey (or 'none' for native alpha WebM)")
+    ap.add_argument("--chroma-similarity", type=float, default=0.18, help="FFmpeg colorkey similarity")
+    ap.add_argument("--chroma-blend", type=float, default=0.08, help="FFmpeg colorkey blend")
+    ap.add_argument("--presenter-scale", type=float, default=0.78, help="Centered presenter height as fraction of frame height")
+    ap.add_argument("--center-stage", action="store_true", help="Cast built-in --avatar presenter dead-center with dual-wing studio layout")
     ap.add_argument("--channel", default="The One Techie", help="Channel name for watermark & Subscribe promo")
     ap.add_argument("--music", default="", help="Optional background music WAV/MP3 mixed softly under voiceover")
     ap.add_argument("--music-vol", type=float, default=0.10, help="Background music volume (default 0.10)")
@@ -638,15 +864,30 @@ def main():
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     full_dur = get_audio_duration(ffmpeg_exe, args.audio)
     total_dur = min(full_dur, args.max_seconds) if args.max_seconds > 0 else full_dur
-    env = extract_audio_envelope(ffmpeg_exe, args.audio, FPS) if args.avatar else []
+    center_mode = bool(args.presenter_center) or args.center_stage
+    use_builtin_avatar = args.avatar and not args.presenter_center
+    env = extract_audio_envelope(ffmpeg_exe, args.audio, FPS) if use_builtin_avatar else []
     sprites_3d = None
-    if args.avatar and args.avatar_style in ("auto", "3d"):
+    if use_builtin_avatar and args.avatar_style in ("auto", "3d"):
         sprites_3d = load_avatar_3d(args.avatar_dir)
         if args.avatar_style == "3d" and sprites_3d is None:
             raise FileNotFoundError(f"3D avatar sprites not found in {args.avatar_dir}")
 
+    presenter_proc = None
+    p_w = p_h = 0
+    if args.presenter_center:
+        if not os.path.exists(args.presenter_center):
+            raise FileNotFoundError(f"Presenter video not found: {args.presenter_center}")
+        vw, vh = probe_video_size(ffmpeg_exe, args.presenter_center)
+        p_h = max(2, int(round(h * args.presenter_scale)) & ~1)
+        p_w = max(2, min(w, int(round(p_h * vw / max(1, vh))) & ~1))
+        presenter_proc = open_presenter_stream(
+            ffmpeg_exe, args.presenter_center, p_w, p_h, FPS,
+            args.chroma_key, args.chroma_similarity, args.chroma_blend,
+        )
+
     bg_photos = [load_bg_photo(s.get("bg_image", ""), w, h) for s in slides]
-    card_layers = [render_static_card_overlay(s, w, h, has_avatar=args.avatar) for s in slides]
+    card_layers = [render_static_card_overlay(s, w, h, has_avatar=use_builtin_avatar, center_mode=center_mode) for s in slides]
     starts = [float(s["start"]) for s in slides]
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
@@ -681,67 +922,85 @@ def main():
     cue_idx = 0
     cached_cue_txt = None
     cached_cap_overlay = None
+    last_presenter_frame = None
+    p_frame_bytes = p_w * p_h * 4
 
-    for f_idx in range(total_frames):
-        t = f_idx / FPS
-        s_idx = 0
-        for i, st in enumerate(starts):
-            if t >= st:
-                s_idx = i
-        s_start = starts[s_idx]
-        s_end = starts[s_idx + 1] if s_idx + 1 < len(starts) else full_dur
-        elapsed = t - s_start
-        prog_slide = min(1.0, max(0.0, elapsed / max(0.1, s_end - s_start)))
+    try:
+        for f_idx in range(total_frames):
+            t = f_idx / FPS
+            s_idx = 0
+            for i, st in enumerate(starts):
+                if t >= st:
+                    s_idx = i
+            s_start = starts[s_idx]
+            s_end = starts[s_idx + 1] if s_idx + 1 < len(starts) else full_dur
+            elapsed = t - s_start
+            prog_slide = min(1.0, max(0.0, elapsed / max(0.1, s_end - s_start)))
 
-        pan = (-0.5 + prog_slide) if s_idx % 2 == 0 else (0.5 - prog_slide)
-        bg_frame = apply_zoom_pan(bg_photos[s_idx], 1.02 + 0.08 * prog_slide, pan).convert("RGBA")
+            pan = (-0.5 + prog_slide) if s_idx % 2 == 0 else (0.5 - prog_slide)
+            bg_frame = apply_zoom_pan(bg_photos[s_idx], 1.02 + 0.08 * prog_slide, pan).convert("RGBA")
 
-        card_ov, chart_meta = card_layers[s_idx]
-        bg_frame.alpha_composite(card_ov)
-        bg_frame = draw_dynamic_layout(bg_frame, slides[s_idx], chart_meta, elapsed)
+            card_ov, chart_meta = card_layers[s_idx]
+            bg_frame.alpha_composite(card_ov)
+            bg_frame = draw_dynamic_layout(bg_frame, slides[s_idx], chart_meta, elapsed)
 
-        if s_idx > 0 and elapsed < 0.45:
-            alpha = elapsed / 0.45
-            prev_bg = apply_zoom_pan(bg_photos[s_idx - 1], 1.10, 0.5).convert("RGBA")
-            prev_ov, prev_meta = card_layers[s_idx - 1]
-            prev_bg.alpha_composite(prev_ov)
-            prev_bg = draw_dynamic_layout(prev_bg, slides[s_idx - 1], prev_meta, 5.0)
-            bg_frame = Image.blend(prev_bg, bg_frame, alpha)
+            if s_idx > 0 and elapsed < 0.45:
+                alpha = elapsed / 0.45
+                prev_bg = apply_zoom_pan(bg_photos[s_idx - 1], 1.10, 0.5).convert("RGBA")
+                prev_ov, prev_meta = card_layers[s_idx - 1]
+                prev_bg.alpha_composite(prev_ov)
+                prev_bg = draw_dynamic_layout(prev_bg, slides[s_idx - 1], prev_meta, 5.0)
+                bg_frame = Image.blend(prev_bg, bg_frame, alpha)
 
-        if args.avatar:
-            loud = env[f_idx] if f_idx < len(env) else 0.0
-            if sprites_3d is not None:
-                bg_frame = draw_3d_presenter(bg_frame, t, loud, w, h, sprites_3d)
-            else:
-                bg_frame = draw_animated_presenter(bg_frame, t, loud, w, h)
+            if presenter_proc is not None:
+                raw = presenter_proc.stdout.read(p_frame_bytes)
+                if raw and len(raw) == p_frame_bytes:
+                    last_presenter_frame = Image.frombytes("RGBA", (p_w, p_h), raw)
+                if last_presenter_frame is not None:
+                    bg_frame = composite_center_video_presenter(bg_frame, last_presenter_frame, w, h)
+            elif use_builtin_avatar:
+                loud = env[f_idx] if f_idx < len(env) else 0.0
+                if sprites_3d is not None:
+                    bg_frame = draw_3d_presenter(bg_frame, t, loud, w, h, sprites_3d, center_mode=center_mode)
+                else:
+                    bg_frame = draw_animated_presenter(bg_frame, t, loud, w, h, center_mode=center_mode)
 
-        if args.channel:
-            bg_frame = draw_branding_overlays(bg_frame, t, total_dur, args.channel, w, h)
+            if args.channel:
+                bg_frame = draw_branding_overlays(bg_frame, t, total_dur, args.channel, w, h)
 
-        while cue_idx < len(cues) and cues[cue_idx][1] < t:
-            cue_idx += 1
-        active_txt = cues[cue_idx][2] if (cue_idx < len(cues) and cues[cue_idx][0] <= t <= cues[cue_idx][1]) else ""
-        if active_txt != cached_cue_txt:
-            cached_cue_txt = active_txt
-            cached_cap_overlay = render_caption_overlay(active_txt, w, h, has_avatar=args.avatar)
-        if cached_cap_overlay is not None:
-            bg_frame.alpha_composite(cached_cap_overlay)
+            while cue_idx < len(cues) and cues[cue_idx][1] < t:
+                cue_idx += 1
+            active_txt = cues[cue_idx][2] if (cue_idx < len(cues) and cues[cue_idx][0] <= t <= cues[cue_idx][1]) else ""
+            if active_txt != cached_cue_txt:
+                cached_cue_txt = active_txt
+                cached_cap_overlay = render_caption_overlay(active_txt, w, h, has_avatar=use_builtin_avatar, center_mode=center_mode)
+            if cached_cap_overlay is not None:
+                bg_frame.alpha_composite(cached_cap_overlay)
 
-        frame_rgb = bg_frame.convert("RGB")
-        if args.ticker:
-            frame_rgb = draw_news_ticker(frame_rgb, t, args.ticker, w, h)
-        d = ImageDraw.Draw(frame_rgb)
-        bar_w = int(w * min(1.0, t / max(0.1, total_dur)))
-        d.rectangle([0, h - 8, w, h], fill=(30, 41, 59))
-        d.rectangle([0, h - 8, bar_w, h], fill=ACCENT)
+            frame_rgb = bg_frame.convert("RGB")
+            if args.ticker:
+                frame_rgb = draw_news_ticker(frame_rgb, t, args.ticker, w, h)
+            d = ImageDraw.Draw(frame_rgb)
+            bar_w = int(w * min(1.0, t / max(0.1, total_dur)))
+            d.rectangle([0, h - 8, w, h], fill=(30, 41, 59))
+            d.rectangle([0, h - 8, bar_w, h], fill=ACCENT)
 
-        proc.stdin.write(frame_rgb.tobytes())
+            proc.stdin.write(frame_rgb.tobytes())
+    finally:
+        if presenter_proc is not None:
+            try:
+                presenter_proc.stdout.close()
+            except Exception:
+                pass
+            if presenter_proc.poll() is None:
+                presenter_proc.terminate()
+            presenter_proc.wait()
 
     proc.stdin.close()
     ret = proc.wait()
     if ret != 0:
         raise RuntimeError(f"ffmpeg exited with code {ret}")
-    print(f"Rendered {args.out} ({w}x{h}, {total_dur:.1f}s, avatar={args.avatar})")
+    print(f"Rendered {args.out} ({w}x{h}, {total_dur:.1f}s, center={center_mode}, avatar={args.avatar})")
 
 
 if __name__ == "__main__":
