@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""build_story_video.py - Full-screen illustrated cartoon documentary/thriller video engine.
+
+Features:
+- Full-screen 16:9 illustrated scenes (no PowerPoint cards)
+- Smooth cinematic Ken Burns camera moves (zoom_in, zoom_out, pan_left, pan_right, drama_push)
+- Crisp crossfade / dip-to-black cuts + subtle cinematic vignette
+- Bold movie-style dynamic 6-7 word subtitles with dark outline shadow
+- Optional dark thriller ambient music mixed cleanly under voiceover
+- Minimal channel badge + intro/outro Subscribe promo pill
+
+Usage:
+    python pipeline/build_story_video.py --scenes output/story_scenes.json --audio output/voiceover.mp3 --srt output/transcript.srt --music output/assets/bg_music_thriller.wav --out output/story.mp4
+"""
+import argparse
+import json
+import math
+import os
+import re
+import subprocess
+import textwrap
+import imageio_ffmpeg
+from PIL import Image, ImageDraw, ImageFont
+
+FPS = 24
+TEXT = (248, 250, 252)
+AMBER = (251, 191, 36)
+ACCENT = (56, 189, 248)
+RED = (220, 38, 38)
+
+
+def load_font(size, bold=True):
+    candidates = [
+        r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf",
+        r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
+def parse_ts(s):
+    s = s.strip().replace(",", ".")
+    p = s.split(":")
+    return int(p[0]) * 3600 + int(p[1]) * 60 + float(p[2]) if len(p) == 3 else int(p[0]) * 60 + float(p[1])
+
+
+def load_srt(path, max_words=7):
+    """Load SRT and split long cues into dynamic 6-7 word movie captions."""
+    if not path or not os.path.exists(path):
+        return []
+    raw = open(path, encoding="utf-8", errors="replace").read()
+    raw_cues, cur = [], None
+    for line in raw.splitlines():
+        m = re.match(r"\s*(\d[\d:.,]+)\s*-->\s*(\d[\d:.,]+)", line)
+        if m:
+            cur = [parse_ts(m.group(1)), parse_ts(m.group(2)), []]
+        elif cur and line.strip() == "":
+            txt = " ".join(cur[2]).strip()
+            if txt:
+                raw_cues.append((cur[0], cur[1], txt))
+            cur = None
+        elif cur and not line.strip().isdigit():
+            cur[2].append(line.strip())
+    if cur and cur[2]:
+        raw_cues.append((cur[0], cur[1], " ".join(cur[2]).strip()))
+
+    cues = []
+    for st, en, txt in raw_cues:
+        words = txt.split()
+        if len(words) <= max_words:
+            cues.append((st, en, txt))
+            continue
+        chunks = [" ".join(words[i:i + max_words]) for i in range(0, len(words), max_words)]
+        dur = max(0.2, en - st)
+        total_w = len(words)
+        cur_t = st
+        for ch in chunks:
+            ch_dur = dur * (len(ch.split()) / total_w)
+            cues.append((cur_t, cur_t + ch_dur, ch))
+            cur_t += ch_dur
+    return cues
+
+
+def get_audio_duration(ffmpeg_exe, audio_path):
+    res = subprocess.run(
+        [ffmpeg_exe, "-i", audio_path],
+        capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", res.stderr)
+    if not m:
+        raise RuntimeError(f"Could not read duration from {audio_path}")
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+
+def load_scene_image(path, w, h):
+    """Load and cover-scale scene image with extra headroom for Ken Burns motion."""
+    im = Image.open(path).convert("RGB")
+    tw, th = int(w * 1.18), int(h * 1.18)
+    iw, ih = im.size
+    scale = max(tw / iw, th / ih)
+    nw, nh = int(iw * scale), int(ih * scale)
+    im = im.resize((nw, nh), Image.LANCZOS)
+    x0 = (nw - tw) // 2
+    y0 = (nh - th) // 2
+    return im.crop((x0, y0, x0 + tw, y0 + th))
+
+
+def camera_frame(img_hi, motion, prog, w, h):
+    """Apply smooth Ken Burns camera move from pre-scaled 1.18x image to (w, h)."""
+    # Ease in-out sine
+    e = 0.5 - 0.5 * math.cos(math.pi * prog)
+    bw, bh = img_hi.size
+    if motion == "zoom_in":
+        zoom = 1.0 + 0.14 * e
+        pan_x, pan_y = 0.0, -0.02 * e
+    elif motion == "zoom_out":
+        zoom = 1.14 - 0.14 * e
+        pan_x, pan_y = 0.0, 0.02 * (1.0 - e)
+    elif motion == "pan_left":
+        zoom = 1.08
+        pan_x, pan_y = 0.6 - 1.2 * e, 0.0
+    elif motion == "pan_right":
+        zoom = 1.08
+        pan_x, pan_y = -0.6 + 1.2 * e, 0.0
+    else:  # drama_push
+        zoom = 1.02 + 0.16 * (prog ** 0.75)
+        pan_x, pan_y = 0.0, -0.03 * e
+
+    cw = int(bw / zoom)
+    ch = int(bh / zoom)
+    max_dx = max(0, (bw - cw) // 2)
+    max_dy = max(0, (bh - ch) // 2)
+    x0 = max(0, min(bw - cw, (bw - cw) // 2 + int(max_dx * pan_x)))
+    y0 = max(0, min(bh - ch, (bh - ch) // 2 + int(max_dy * pan_y)))
+    return img_hi.crop((x0, y0, x0 + cw, y0 + ch)).resize((w, h), Image.BILINEAR)
+
+
+def make_vignette_overlay(w, h):
+    """Subtle bottom gradient for readable movie captions + cinematic frame depth."""
+    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    # Bottom dark gradient for subtitles
+    grad_h = 220
+    for i in range(grad_h):
+        alpha = int(195 * ((i / grad_h) ** 1.5))
+        d.line([(0, h - grad_h + i), (w, h - grad_h + i)], fill=(5, 8, 16, alpha))
+    # Subtle top gradient for badge legibility
+    top_h = 100
+    for i in range(top_h):
+        alpha = int(115 * ((1.0 - i / top_h) ** 1.6))
+        d.line([(0, i), (w, i)], fill=(5, 8, 16, alpha))
+    return ov
+
+
+def render_movie_caption(text, w, h):
+    """Bold movie-style bottom captions with crisp stroke outline (no bulky box)."""
+    if not text:
+        return None
+    font = load_font(46, bold=True)
+    lines = textwrap.wrap(text, width=48)[:2]
+    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    lh = 58
+    total_h = len(lines) * lh
+    y = h - total_h - 46
+    for ln in lines:
+        bb = d.textbbox((0, 0), ln, font=font, stroke_width=4)
+        tw = bb[2] - bb[0]
+        x = (w - tw) // 2
+        d.text((x, y), ln, font=font, fill=TEXT, stroke_width=5, stroke_fill=(8, 12, 22, 245))
+        y += lh
+    return ov
+
+
+def draw_story_branding(frame_rgba, t, total_dur, channel_name, chapter_title, elapsed, w, h):
+    d = ImageDraw.Draw(frame_rgba)
+    if channel_name:
+        f_ch = load_font(20, bold=True)
+        lbl = f"  {channel_name.upper()}  "
+        bw = d.textbbox((0, 0), lbl, font=f_ch)[2] + 30
+        bx0, by0 = w - bw - 34, 24
+        d.rounded_rectangle([bx0, by0, bx0 + bw, by0 + 38], radius=19, fill=(8, 12, 22, 185), outline=AMBER + (180,), width=2)
+        d.ellipse([bx0 + 13, by0 + 13, bx0 + 25, by0 + 25], fill=RED + (255,))
+        d.text((bx0 + 32, by0 + 6), channel_name.upper(), font=f_ch, fill=TEXT)
+
+    # Subtle chapter/location stamp fades in for first 3.5s of a new scene
+    if chapter_title and elapsed < 3.8:
+        if elapsed < 0.4:
+            a = elapsed / 0.4
+        elif elapsed > 3.2:
+            a = (3.8 - elapsed) / 0.6
+        else:
+            a = 1.0
+        alpha_bg = int(200 * max(0.0, min(1.0, a)))
+        alpha_txt = int(255 * max(0.0, min(1.0, a)))
+        f_loc = load_font(24, bold=True)
+        tw = d.textbbox((0, 0), chapter_title.upper(), font=f_loc)[2]
+        d.rounded_rectangle([40, 24, 40 + tw + 44, 68], radius=10, fill=(8, 12, 22, alpha_bg), outline=(251, 191, 36, alpha_bg), width=2)
+        d.text((62, 32), chapter_title.upper(), font=f_loc, fill=(251, 191, 36, alpha_txt))
+
+    # Subscribe promo pill near end (last 10s)
+    if total_dur > 20 and t >= (total_dur - 10.0):
+        ease = min(1.0, (t - (total_dur - 10.0)) / 0.5)
+        offset = int((1.0 - ease) * 80)
+        f_sub = load_font(24, bold=True)
+        f_btn = load_font(20, bold=True)
+        txt = f"Subscribe to {channel_name} for more tech thrillers"
+        tw = d.textbbox((0, 0), txt, font=f_sub)[2]
+        pw = tw + 190
+        px0, py0 = (w - pw) // 2, 24 - offset
+        d.rounded_rectangle([px0, py0, px0 + pw, py0 + 52], radius=26, fill=(10, 15, 28, 230), outline=AMBER + (220,), width=2)
+        d.text((px0 + 22, py0 + 11), txt, font=f_sub, fill=TEXT)
+        d.rounded_rectangle([px0 + pw - 152, py0 + 8, px0 + pw - 10, py0 + 44], radius=18, fill=RED + (255,))
+        d.text((px0 + pw - 134, py0 + 13), "SUBSCRIBE", font=f_btn, fill=TEXT)
+
+    return frame_rgba
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scenes", required=True, help="JSON list of scenes: start, image, motion, stamp")
+    ap.add_argument("--audio", required=True, help="Voiceover MP3/WAV")
+    ap.add_argument("--srt", default="", help="SRT subtitles")
+    ap.add_argument("--music", default="", help="Background thriller music WAV/MP3")
+    ap.add_argument("--music-vol", type=float, default=0.14)
+    ap.add_argument("--channel", default="The One Techie")
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args()
+
+    w, h = 1920, 1080
+    scenes = json.load(open(args.scenes, encoding="utf-8"))
+    cues = load_srt(args.srt)
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    total_dur = get_audio_duration(ffmpeg_exe, args.audio)
+
+    imgs = [load_scene_image(s["image"], w, h) for s in scenes]
+    starts = [float(s["start"]) for s in scenes]
+    vignette = make_vignette_overlay(w, h)
+
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    if args.music and os.path.exists(args.music):
+        cmd = [
+            ffmpeg_exe, "-y",
+            "-f", "rawvideo", "-vcodec", "rawvideo",
+            "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
+            "-i", "-",
+            "-i", args.audio,
+            "-stream_loop", "-1", "-i", args.music,
+            "-filter_complex", f"[1:a]volume=1.0[v];[2:a]volume={args.music_vol}[m];[v][m]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+            "-map", "0:v:0", "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k",
+            "-shortest", args.out,
+        ]
+    else:
+        cmd = [
+            ffmpeg_exe, "-y",
+            "-f", "rawvideo", "-vcodec", "rawvideo",
+            "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
+            "-i", "-",
+            "-i", args.audio,
+            "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k",
+            "-shortest", args.out,
+        ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+
+    total_frames = int(total_dur * FPS)
+    cue_idx = 0
+    cached_txt = None
+    cached_cap = None
+
+    for f_idx in range(total_frames):
+        t = f_idx / FPS
+        s_idx = 0
+        for i, st in enumerate(starts):
+            if t >= st:
+                s_idx = i
+        s_start = starts[s_idx]
+        s_end = starts[s_idx + 1] if s_idx + 1 < len(starts) else total_dur
+        elapsed = t - s_start
+        prog = min(1.0, max(0.0, elapsed / max(0.1, s_end - s_start)))
+
+        frame = camera_frame(imgs[s_idx], scenes[s_idx].get("motion", "zoom_in"), prog, w, h)
+
+        # Smooth 0.45s crossfade between cartoon scenes
+        if s_idx > 0 and elapsed < 0.45:
+            prev_frame = camera_frame(imgs[s_idx - 1], scenes[s_idx - 1].get("motion", "zoom_in"), 1.0, w, h)
+            frame = Image.blend(prev_frame, frame, elapsed / 0.45)
+
+        frame_rgba = frame.convert("RGBA")
+        frame_rgba.alpha_composite(vignette)
+        frame_rgba = draw_story_branding(frame_rgba, t, total_dur, args.channel, scenes[s_idx].get("stamp", ""), elapsed, w, h)
+
+        while cue_idx < len(cues) and cues[cue_idx][1] < t:
+            cue_idx += 1
+        active_txt = cues[cue_idx][2] if (cue_idx < len(cues) and cues[cue_idx][0] <= t <= cues[cue_idx][1]) else ""
+        if active_txt != cached_txt:
+            cached_txt = active_txt
+            cached_cap = render_movie_caption(active_txt, w, h)
+        if cached_cap is not None:
+            frame_rgba.alpha_composite(cached_cap)
+
+        frame_rgb = frame_rgba.convert("RGB")
+        # Thin sleek bottom progress line
+        d = ImageDraw.Draw(frame_rgb)
+        bar_w = int(w * min(1.0, t / max(0.1, total_dur)))
+        d.rectangle([0, h - 6, w, h], fill=(15, 23, 42))
+        d.rectangle([0, h - 6, bar_w, h], fill=AMBER)
+
+        proc.stdin.write(frame_rgb.tobytes())
+
+    proc.stdin.close()
+    ret = proc.wait()
+    if ret != 0:
+        raise RuntimeError(f"ffmpeg exited with code {ret}")
+    print(f"Rendered storybook thriller {args.out} ({w}x{h}, {total_dur:.1f}s, {len(scenes)} scenes)")
+
+
+if __name__ == "__main__":
+    main()
