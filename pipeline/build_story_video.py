@@ -174,7 +174,7 @@ def render_movie_caption(text, w, h):
     return ov
 
 
-def draw_story_branding(frame_rgba, t, total_dur, channel_name, chapter_title, elapsed, w, h):
+def draw_story_branding(frame_rgba, t, total_dur, channel_name, chapter_title, elapsed, w, h, mid_sub_t=0.0):
     d = ImageDraw.Draw(frame_rgba)
     if channel_name:
         f_ch = load_font(20, bold=True)
@@ -200,17 +200,29 @@ def draw_story_branding(frame_rgba, t, total_dur, channel_name, chapter_title, e
         d.rounded_rectangle([40, 24, 40 + tw + 44, 68], radius=10, fill=(8, 12, 22, alpha_bg), outline=(251, 191, 36, alpha_bg), width=2)
         d.text((62, 32), chapter_title.upper(), font=f_loc, fill=(251, 191, 36, alpha_txt))
 
-    # Subscribe promo pill near end (last 10s)
-    if total_dur > 20 and t >= (total_dur - 10.0):
-        ease = min(1.0, (t - (total_dur - 10.0)) / 0.5)
+    # Subscribe promo pill: IN BETWEEN (mid-video for 8.5s) AND near end (last 10s)
+    mid_start = mid_sub_t if mid_sub_t > 0 else (total_dur * 0.45)
+    show_mid = total_dur > 30 and (mid_start <= t <= mid_start + 8.5)
+    show_outro = total_dur > 20 and t >= (total_dur - 10.0)
+    if show_mid or show_outro:
+        if show_mid:
+            if t < mid_start + 0.5:
+                ease = (t - mid_start) / 0.5
+            elif t > mid_start + 8.0:
+                ease = (mid_start + 8.5 - t) / 0.5
+            else:
+                ease = 1.0
+        else:
+            ease = min(1.0, (t - (total_dur - 10.0)) / 0.5)
+        ease = max(0.0, min(1.0, ease))
         offset = int((1.0 - ease) * 80)
         f_sub = load_font(24, bold=True)
         f_btn = load_font(20, bold=True)
-        txt = f"Subscribe to {channel_name} for more tech thrillers"
+        txt = f"Enjoying this story? Subscribe to {channel_name}"
         tw = d.textbbox((0, 0), txt, font=f_sub)[2]
         pw = tw + 190
         px0, py0 = (w - pw) // 2, 24 - offset
-        d.rounded_rectangle([px0, py0, px0 + pw, py0 + 52], radius=26, fill=(10, 15, 28, 230), outline=AMBER + (220,), width=2)
+        d.rounded_rectangle([px0, py0, px0 + pw, py0 + 52], radius=26, fill=(10, 15, 28, 238), outline=AMBER + (235,), width=2)
         d.text((px0 + 22, py0 + 11), txt, font=f_sub, fill=TEXT)
         d.rounded_rectangle([px0 + pw - 152, py0 + 8, px0 + pw - 10, py0 + 44], radius=18, fill=RED + (255,))
         d.text((px0 + pw - 134, py0 + 13), "SUBSCRIBE", font=f_btn, fill=TEXT)
@@ -226,6 +238,7 @@ def main():
     ap.add_argument("--music", default="", help="Background thriller music WAV/MP3")
     ap.add_argument("--music-vol", type=float, default=0.14)
     ap.add_argument("--channel", default="The One Techie")
+    ap.add_argument("--mid-sub-time", type=float, default=0.0, help="Exact second for mid-video Subscribe popup (0 = auto 45%%)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -292,7 +305,7 @@ def main():
 
         frame_rgba = frame.convert("RGBA")
         frame_rgba.alpha_composite(vignette)
-        frame_rgba = draw_story_branding(frame_rgba, t, total_dur, args.channel, scenes[s_idx].get("stamp", ""), elapsed, w, h)
+        frame_rgba = draw_story_branding(frame_rgba, t, total_dur, args.channel, scenes[s_idx].get("stamp", ""), elapsed, w, h, mid_sub_t=args.mid_sub_time)
 
         while cue_idx < len(cues) and cues[cue_idx][1] < t:
             cue_idx += 1
