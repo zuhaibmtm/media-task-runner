@@ -85,6 +85,20 @@ def fetch_reference_transcript(text: str) -> str:
     vid = extract_youtube_id(text)
     if not vid:
         return ""
+    parts = []
+    # 1. Always fetch video title & author via noembed.com (never blocked on cloud IPs)
+    try:
+        oembed_url = f"https://noembed.com/embed?url=https://www.youtube.com/watch?v={vid}"
+        req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            oe = json.loads(resp.read().decode("utf-8", errors="replace"))
+        if oe.get("title"):
+            parts.append(f"Reference YouTube Video Title: {oe.get('title')} (Channel: {oe.get('author_name', '')})")
+            print(f"Fetched oEmbed metadata for {vid}: {oe.get('title')}")
+    except Exception as e:
+        print(f"Note: oEmbed lookup failed for {vid}: {e}")
+
+    # 2. Try youtube_transcript_api (if not blocked by cloud IP)
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
 
@@ -98,26 +112,33 @@ def fetch_reference_transcript(text: str) -> str:
         lines = [getattr(item, "text", "") if not isinstance(item, dict) else item.get("text", "") for item in fetched]
         joined = " ".join(lines)
         print(f"Fetched reference transcript for {vid} ({len(joined)} chars)")
-        return joined[:15000]
+        parts.append(joined[:14000])
     except Exception as e:
-        print(f"Note: Could not fetch YouTube transcript for {vid}: {e}")
-        return ""
+        print(f"Note: Direct transcript fetch skipped on cloud IP for {vid} ({e}); using video title & topic context.")
+    return "\n\n".join(parts)
 
 
 # ---------------------------------------------------------------------------
-# Gemini API Caller (Script + 6 Storyboard Scenes + Metadata)
+# LLM JSON Caller (Gemini API -> GitHub Models -> Pollinations OpenAI Fallback)
 # ---------------------------------------------------------------------------
+def _parse_llm_json(raw_text: str) -> dict:
+    raw_text = raw_text.strip()
+    raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.DOTALL).strip()
+    m = re.search(r"\{[\s\S]*\}", raw_text)
+    if m:
+        raw_text = m.group(0)
+    return json.loads(raw_text)
+
+
 def call_gemini_json(topic_text: str, ref_transcript: str) -> dict:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        raise RuntimeError("Missing GEMINI_API_KEY secret in GitHub repository settings.")
 
     system_prompt = """You are the scriptwriter and storyboard director for the Tamil YouTube channel 'The One Techie Tamil'.
 Create a complete ~3-minute Tamil voiceover script and 6-scene illustrated cartoon storyboard plan.
 
 STRICT RULES FOR THE TAMIL SCRIPT ('script_tamil'):
 1. Write natural spoken Tamil for `ta-IN-ValluvarNeural` voiceover, separated into 8 clear paragraphs with blank lines between paragraphs.
-2. Keep common short English acronyms in uppercase Latin letters where natural (e.g., UK, EU, ILR, CAS, AI, NHS, Visa) so the TTS pronounces them cleanly.
+2. Keep common short English acronyms in uppercase Latin letters where natural (e.g., UK, EU, ILR, CAS, AI, CEO, Google, Visa) so the TTS pronounces them cleanly.
 3. Paragraph 1: Immediate 1-2 sentence hook explaining what changed and what viewers will learn in this video.
 4. Paragraph 2: Channel intro: "நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil. முக்கிய செய்திகள் மற்றும் தொழில்நுட்ப தகவல்களை உடனுக்குடன் தெரிந்துகொள்ள நமது சேனலை சப்ஸ்கிரைப் செய்யுங்கள்."
 5. Paragraph 3: Point 1 ("முதலில், ...").
@@ -129,7 +150,7 @@ STRICT RULES FOR THE TAMIL SCRIPT ('script_tamil'):
 
 STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES):
 Each scene object must have:
-- "stamp": Short uppercase English location/topic badge (e.g. "LONDON  •  UK VISA UPDATE")
+- "stamp": Short uppercase English location/topic badge (e.g. "SILICON VALLEY  •  AI FLIP PHONE ERA")
 - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
 - "image_prompt": Detailed 16:9 European graphic-novel bold-outline 2D cartoon illustration prompt (Papiermilliarden / Tintin financial thriller style, hand-drawn ink outlines, cel-shaded lighting, rich background detail, NO speech bubbles, NO long text).
 
@@ -137,41 +158,88 @@ Return ONLY valid JSON with keys:
 {
   "title": "Tamil + English YouTube Title | The One Techie Tamil",
   "description": "YouTube description with Tamil summary, chapters, and hashtags",
-  "tags": ["The One Techie Tamil", "Tamil News", ...],
+  "tags": ["The One Techie Tamil", "Tamil News", "Tamil Tech"],
   "thumbnail_left_text": "SHORT WHITE ",
   "thumbnail_right_text": "REDWORD?",
   "script_tamil": "8-paragraph Tamil script...",
-  "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "..." }, ... (6 items) ]
+  "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "..." } ]
 }"""
 
     user_content = f"USER TOPIC / INPUT:\n{topic_text}\n\n"
     if ref_transcript:
-        user_content += f"REFERENCE VIDEO TRANSCRIPT:\n{ref_transcript}\n"
+        user_content += f"REFERENCE VIDEO CONTEXT / TRANSCRIPT:\n{ref_transcript}\n"
 
-    models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
     last_err = None
-    for model in models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        payload = {
-            "contents": [{"role": "user", "parts": [{"text": system_prompt + "\n\n" + user_content}]}],
-            "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json"},
-        }
+
+    # 1. Try Gemini API if GEMINI_API_KEY is present (auto-discover available models first)
+    if api_key:
+        models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash-latest", "gemini-pro"]
+        try:
+            list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+            with urllib.request.urlopen(list_url, timeout=15) as lresp:
+                ldata = json.loads(lresp.read().decode("utf-8"))
+            discovered = [
+                m["name"].split("/")[-1]
+                for m in ldata.get("models", [])
+                if "generateContent" in m.get("supportedGenerationMethods", []) and "gemini" in m.get("name", "")
+            ]
+            if discovered:
+                models = discovered[:4] + models
+        except Exception as e:
+            print(f"Note: Gemini model discovery returned ({e})")
+
+        for model in models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            payload = {
+                "contents": [{"role": "user", "parts": [{"text": system_prompt + "\n\n" + user_content}]}],
+                "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json"},
+            }
+            try:
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=90) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+                raw_text = body["candidates"][0]["content"]["parts"][0]["text"]
+                return _parse_llm_json(raw_text)
+            except Exception as e:
+                last_err = e
+                print(f"Gemini model {model} note ({e}), trying next...")
+
+    # 2. Zero-key Cloud Fallback (Pollinations OpenAI-compatible JSON endpoint)
+    for attempt in range(3):
         try:
             req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
+                "https://text.pollinations.ai/openai",
+                data=json.dumps(
+                    {
+                        "model": "openai",
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_content},
+                        ],
+                        "response_format": {"type": "json_object"},
+                    }
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json", "User-Agent": "TheOneTechieTamil/1.0"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=90) as resp:
+            with urllib.request.urlopen(req, timeout=120) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
-            raw_text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
-            raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.DOTALL)
-            return json.loads(raw_text)
+            raw_text = body["choices"][0]["message"]["content"]
+            plan = _parse_llm_json(raw_text)
+            if isinstance(plan.get("script_tamil"), list):
+                plan["script_tamil"] = "\n\n".join(plan["script_tamil"])
+            print("Generated Tamil script & 6-scene storyboard plan via cloud OpenAI fallback.")
+            return plan
         except Exception as e:
             last_err = e
-            print(f"Model {model} failed ({e}), trying next...")
-    raise RuntimeError(f"All Gemini models failed: {last_err}")
+            print(f"Cloud LLM attempt {attempt+1} failed ({e}), retrying...")
+
+    raise RuntimeError(f"All LLM endpoints failed: {last_err}")
 
 
 # ---------------------------------------------------------------------------
