@@ -1,0 +1,593 @@
+#!/usr/bin/env python3
+"""cloud_mobile_pipeline.py - Two-stage Mobile-to-YouTube Cloud Pipeline (GitHub Issues + Actions).
+
+Stage 1 (--mode draft):
+  Triggered when you create a GitHub Issue from the GitHub Mobile app with a topic or YouTube URL.
+  Fetches reference transcript (if URL given), drafts the Tamil script ("The One Techie Tamil")
+  + 6 storyboard scene prompts via Gemini API, and posts the script as an editable Issue comment.
+
+Stage 2 (--mode render):
+  Triggered when you reply "/approve" on the Issue from your phone (after optionally editing the script).
+  Generates ta-IN-ValluvarNeural MP3 + 5-word Tamil SRT, generates 6 16:9 bold-outline cartoon scenes
+  + thumbnail, renders the 1080p storyboard video, uploads to YouTube as Public, and replies with the link.
+"""
+import argparse
+import asyncio
+import base64
+import io
+import json
+import math
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import wave
+
+import edge_tts
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+OUT_DIR = os.path.join(ROOT, "output")
+
+
+# ---------------------------------------------------------------------------
+# GitHub Issue Comment Helpers
+# ---------------------------------------------------------------------------
+def gh_request(method: str, path: str, payload=None):
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if not token or not repo:
+        raise RuntimeError("Missing GITHUB_TOKEN or GITHUB_REPOSITORY environment variable.")
+    url = f"https://api.github.com/repos/{repo}{path}"
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method=method,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "User-Agent": "TheOneTechieTamil-Pipeline",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def post_issue_comment(issue_number: int, body: str):
+    return gh_request("POST", f"/issues/{issue_number}/comments", {"body": body})
+
+
+def list_issue_comments(issue_number: int):
+    return gh_request("GET", f"/issues/{issue_number}/comments?per_page=100")
+
+
+def close_issue(issue_number: int):
+    return gh_request("PATCH", f"/issues/{issue_number}", {"state": "closed"})
+
+
+# ---------------------------------------------------------------------------
+# Reference YouTube Transcript Fetcher
+# ---------------------------------------------------------------------------
+def extract_youtube_id(text: str) -> str:
+    m = re.search(r"(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})", text or "")
+    return m.group(1) if m else ""
+
+
+def fetch_reference_transcript(text: str) -> str:
+    vid = extract_youtube_id(text)
+    if not vid:
+        return ""
+    try:
+        from youtube_transcript_api import YouTubeTranscriptApi
+
+        ytt = YouTubeTranscriptApi()
+        try:
+            fetched = ytt.fetch(vid, languages=["ta", "en", "en-GB", "en-US"])
+        except Exception:
+            tlist = ytt.list(vid)
+            first_tr = next(iter(tlist))
+            fetched = first_tr.fetch()
+        lines = [getattr(item, "text", "") if not isinstance(item, dict) else item.get("text", "") for item in fetched]
+        joined = " ".join(lines)
+        print(f"Fetched reference transcript for {vid} ({len(joined)} chars)")
+        return joined[:15000]
+    except Exception as e:
+        print(f"Note: Could not fetch YouTube transcript for {vid}: {e}")
+        return ""
+
+
+# ---------------------------------------------------------------------------
+# Gemini API Caller (Script + 6 Storyboard Scenes + Metadata)
+# ---------------------------------------------------------------------------
+def call_gemini_json(topic_text: str, ref_transcript: str) -> dict:
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("Missing GEMINI_API_KEY secret in GitHub repository settings.")
+
+    system_prompt = """You are the scriptwriter and storyboard director for the Tamil YouTube channel 'The One Techie Tamil'.
+Create a complete ~3-minute Tamil voiceover script and 6-scene illustrated cartoon storyboard plan.
+
+STRICT RULES FOR THE TAMIL SCRIPT ('script_tamil'):
+1. Write natural spoken Tamil for `ta-IN-ValluvarNeural` voiceover, separated into 8 clear paragraphs with blank lines between paragraphs.
+2. Keep common short English acronyms in uppercase Latin letters where natural (e.g., UK, EU, ILR, CAS, AI, NHS, Visa) so the TTS pronounces them cleanly.
+3. Paragraph 1: Immediate 1-2 sentence hook explaining what changed and what viewers will learn in this video.
+4. Paragraph 2: Channel intro: "நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil. முக்கிய செய்திகள் மற்றும் தொழில்நுட்ப தகவல்களை உடனுக்குடன் தெரிந்துகொள்ள நமது சேனலை சப்ஸ்கிரைப் செய்யுங்கள்."
+5. Paragraph 3: Point 1 ("முதலில், ...").
+6. Paragraph 4: Point 2 ("இரண்டாவதாக, ...").
+7. Paragraph 5 (Mandatory Mid-Video Subscribe Callout): "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள்."
+8. Paragraph 6: Point 3 ("மூன்றாவதாக, ...").
+9. Paragraph 7: Point 4 ("நான்காவதாக, ...").
+10. Paragraph 8: Factual disclaimer + comment prompt + closing: "... மறக்காமல் The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள். நன்றி, வணக்கம்."
+
+STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES):
+Each scene object must have:
+- "stamp": Short uppercase English location/topic badge (e.g. "LONDON  •  UK VISA UPDATE")
+- "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
+- "image_prompt": Detailed 16:9 European graphic-novel bold-outline 2D cartoon illustration prompt (Papiermilliarden / Tintin financial thriller style, hand-drawn ink outlines, cel-shaded lighting, rich background detail, NO speech bubbles, NO long text).
+
+Return ONLY valid JSON with keys:
+{
+  "title": "Tamil + English YouTube Title | The One Techie Tamil",
+  "description": "YouTube description with Tamil summary, chapters, and hashtags",
+  "tags": ["The One Techie Tamil", "Tamil News", ...],
+  "thumbnail_left_text": "SHORT WHITE ",
+  "thumbnail_right_text": "REDWORD?",
+  "script_tamil": "8-paragraph Tamil script...",
+  "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "..." }, ... (6 items) ]
+}"""
+
+    user_content = f"USER TOPIC / INPUT:\n{topic_text}\n\n"
+    if ref_transcript:
+        user_content += f"REFERENCE VIDEO TRANSCRIPT:\n{ref_transcript}\n"
+
+    models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    last_err = None
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": system_prompt + "\n\n" + user_content}]}],
+            "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json"},
+        }
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            raw_text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
+            raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.DOTALL)
+            return json.loads(raw_text)
+        except Exception as e:
+            last_err = e
+            print(f"Model {model} failed ({e}), trying next...")
+    raise RuntimeError(f"All Gemini models failed: {last_err}")
+
+
+# ---------------------------------------------------------------------------
+# Audio & Subtitle Generation (ta-IN-ValluvarNeural)
+# ---------------------------------------------------------------------------
+def fmt_srt_time(sec: float) -> str:
+    ms = int(round(sec * 1000))
+    h = ms // 3600000
+    ms %= 3600000
+    m = ms // 60000
+    ms %= 60000
+    s = ms // 1000
+    ms %= 1000
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
+    communicate = edge_tts.Communicate(script_text.strip(), "ta-IN-ValluvarNeural")
+    submaker = edge_tts.SubMaker()
+    with open(mp3_path, "wb") as f:
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                f.write(chunk["data"])
+            elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
+                submaker.feed(chunk)
+
+    raw_srt = submaker.get_srt()
+    pattern = re.compile(
+        r"(\d+)\s+(\d{2}:\d{2}:\d{2},\d{3})\s+-->\s+(\d{2}:\d{2}:\d{2},\d{3})\s+([\s\S]*?)(?=\n\n|\Z)"
+    )
+
+    def to_sec(t_str: str) -> float:
+        hh, mm, rest = t_str.split(":")
+        ss, mss = rest.split(",")
+        return int(hh) * 3600 + int(mm) * 60 + int(ss) + int(mss) / 1000.0
+
+    chunks = []
+    for m in pattern.finditer(raw_srt.replace("\r\n", "\n")):
+        st = to_sec(m.group(2))
+        et = to_sec(m.group(3))
+        line_text = " ".join(m.group(4).strip().split())
+        words = line_text.split()
+        if not words:
+            continue
+        step = 5
+        groups = [words[i : i + step] for i in range(0, len(words), step)]
+        total_w = len(words)
+        cur = st
+        for g in groups:
+            dur = (et - st) * (len(g) / total_w)
+            chunks.append((cur, cur + dur, " ".join(g)))
+            cur += dur
+
+    out_lines = [
+        f"{idx}\n{fmt_srt_time(st)} --> {fmt_srt_time(et)}\n{txt}\n"
+        for idx, (st, et, txt) in enumerate(chunks, 1)
+    ]
+    with open(srt_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(out_lines))
+
+    total_dur = chunks[-1][1] if chunks else 180.0
+    mid_sub_time = total_dur * 0.46
+    for st, _, txt in chunks:
+        if "பயனுள்ளதாக" in txt or "இரண்டு வினாடிகள்" in txt:
+            mid_sub_time = st
+            break
+
+    return total_dur, mid_sub_time
+
+
+# ---------------------------------------------------------------------------
+# 16:9 Cartoon Scene Generator (Gemini Image API -> Pollinations Flux -> Pillow)
+# ---------------------------------------------------------------------------
+def generate_cartoon_scene(prompt: str, out_path: str, idx: int, stamp: str):
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    full_prompt = (
+        "16:9 widescreen European graphic-novel style 2D cartoon illustration, bold hand-drawn black ink outlines, "
+        "dramatic cel-shaded thriller lighting, rich architectural background, no speech bubbles: " + prompt
+    )
+
+    # 1. Try Gemini Image Generation if enabled on the key
+    if api_key:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent?key={api_key}"
+            payload = {
+                "contents": [{"parts": [{"text": full_prompt}]}],
+                "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+            }
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            for part in data["candidates"][0]["content"]["parts"]:
+                if "inlineData" in part:
+                    raw_bytes = base64.b64decode(part["inlineData"]["data"])
+                    Image.open(io.BytesIO(raw_bytes)).convert("RGB").resize((1920, 1080), Image.LANCZOS).save(out_path)
+                    print(f"Scene {idx} generated via Gemini Image API -> {out_path}")
+                    return
+        except Exception as e:
+            print(f"Gemini image model note for scene {idx} ({e}), trying Flux cartoon generator...")
+
+    # 2. Try Pollinations Flux 16:9 cartoon endpoint
+    try:
+        encoded = urllib.parse.quote(full_prompt)
+        url = f"https://image.pollinations.ai/prompt/{encoded}?width=1280&height=720&seed={100 + idx}&nologo=true&model=flux"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            raw_bytes = resp.read()
+        Image.open(io.BytesIO(raw_bytes)).convert("RGB").resize((1920, 1080), Image.LANCZOS).save(out_path)
+        print(f"Scene {idx} generated via Pollinations Flux -> {out_path}")
+        return
+    except Exception as e:
+        print(f"Flux endpoint note for scene {idx} ({e}), rendering procedural graphic-novel scene...")
+
+    # 3. Fallback procedural nocturnal graphic-novel skyline illustration
+    im = Image.new("RGB", (1920, 1080), (12, 18, 34))
+    d = ImageDraw.Draw(im)
+    for y in range(1080):
+        r = int(12 + 24 * (y / 1080))
+        g = int(18 + 32 * (y / 1080))
+        b = int(38 + 52 * (y / 1080))
+        d.line([(0, y), (1920, y)], fill=(r, g, b))
+    # Stylized city buildings with illuminated windows
+    for bx in range(60, 1860, 180):
+        bh = 360 + ((bx * 37 + idx * 91) % 380)
+        by = 1080 - bh
+        d.rectangle([bx, by, bx + 140, 1080], fill=(20, 28, 48), outline=(8, 10, 16), width=5)
+        for wy in range(by + 30, 1040, 55):
+            for wx in range(bx + 20, bx + 115, 40):
+                if (wx + wy + idx) % 3 != 0:
+                    d.rectangle([wx, wy, wx + 22, wy + 30], fill=(251, 191, 36))
+    im.save(out_path)
+
+
+def ensure_thriller_music(wav_path: str, duration_sec: int = 210):
+    if os.path.exists(wav_path):
+        return
+    os.makedirs(os.path.dirname(wav_path), exist_ok=True)
+    sr = 24000
+    n_samples = sr * duration_sec
+    with wave.open(wav_path, "w") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        buf = bytearray()
+        for i in range(n_samples):
+            t = i / sr
+            drone = 0.35 * math.sin(2 * math.pi * 55.0 * t) + 0.20 * math.sin(2 * math.pi * 110.0 * t)
+            pulse = (0.5 + 0.5 * math.sin(2 * math.pi * 1.2 * t)) ** 3
+            tick = 0.15 * math.sin(2 * math.pi * 440.0 * t) * math.exp(-((t % 0.5) * 14))
+            val = max(-0.95, min(0.95, (drone * (0.6 + 0.4 * pulse) + tick) * 0.35))
+            buf.extend(struct.pack("<h", int(val * 32767)))
+        wf.writeframes(bytes(buf))
+
+
+def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out_path: str):
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    th = Image.open(scene1_path).resize((1280, 720), Image.LANCZOS).convert("RGBA")
+    td = ImageDraw.Draw(th)
+    for i in range(180):
+        a = int(210 * (1.0 - i / 180))
+        td.line([(0, i), (1280, i)], fill=(0, 0, 0, a))
+    font_candidates = [
+        r"C:\Windows\Fonts\segoeuib.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+    ]
+    f_th = ImageFont.load_default()
+    for fp in font_candidates:
+        if os.path.exists(fp):
+            f_th = ImageFont.truetype(fp, 102)
+            break
+    p1 = (left_txt or "UK UPDATE ").upper()
+    if not p1.endswith(" "):
+        p1 += " "
+    p2 = (right_txt or "EXPLAINED").upper()
+    w1 = td.textbbox((0, 0), p1, font=f_th, stroke_width=6)[2]
+    w2 = td.textbbox((0, 0), p2, font=f_th, stroke_width=6)[2]
+    x0 = max(24, (1280 - (w1 + w2)) // 2)
+    td.text((x0, 22), p1, font=f_th, fill=(255, 255, 255, 255), stroke_width=7, stroke_fill=(0, 0, 0, 255))
+    td.text((x0 + w1, 22), p2, font=f_th, fill=(239, 68, 68, 255), stroke_width=7, stroke_fill=(0, 0, 0, 255))
+    th.convert("RGB").save(out_path)
+
+
+# ---------------------------------------------------------------------------
+# Stage 1 & Stage 2 Entrypoints
+# ---------------------------------------------------------------------------
+def run_draft_stage(issue_number: int):
+    title = os.environ.get("ISSUE_TITLE", "").strip()
+    body = os.environ.get("ISSUE_BODY", "").strip()
+    topic_input = f"{title}\n{body}".strip()
+
+    ref_transcript = fetch_reference_transcript(topic_input)
+    plan = call_gemini_json(topic_input, ref_transcript)
+
+    script_tamil = plan["script_tamil"].strip()
+    meta_payload = {
+        "title": plan.get("title", "UK & Tech Update in Tamil | The One Techie Tamil"),
+        "description": plan.get("description", ""),
+        "tags": plan.get("tags", ["The One Techie Tamil", "Tamil", "UK Tamil"]),
+        "thumbnail_left_text": plan.get("thumbnail_left_text", "NEW "),
+        "thumbnail_right_text": plan.get("thumbnail_right_text", "UPDATE?"),
+        "scenes": plan.get("scenes", []),
+    }
+
+    comment_md = f"""### 📝 Tamil Script Ready for Review (`The One Techie Tamil`)
+
+**Proposed Title:** `{meta_payload['title']}`
+
+---
+
+#### ✏️ How to Edit or Confirm from Mobile:
+1. **To edit any words in the script:** Tap **`⋯` (three dots) → Edit** on **this comment**, modify the Tamil script between `SCRIPT_START` and `SCRIPT_END`, tap **Update comment**, and then reply with **`/approve`**.
+2. **To approve as-is:** Simply reply with a new comment saying **`/approve`**.
+
+---
+
+<!-- SCRIPT_START -->
+{script_tamil}
+<!-- SCRIPT_END -->
+
+<details>
+<summary>🎬 Storyboard Scenes & YouTube Metadata (Auto-used on /approve)</summary>
+
+```json
+<!-- META_JSON_START -->
+{json.dumps(meta_payload, ensure_ascii=False, indent=2)}
+<!-- META_JSON_END -->
+```
+</details>
+"""
+    post_issue_comment(issue_number, comment_md)
+    print(f"Posted draft Tamil script to Issue #{issue_number}")
+
+
+def run_render_stage(issue_number: int):
+    comments = list_issue_comments(issue_number)
+    script_tamil = ""
+    meta_payload = None
+
+    for c in comments:
+        body = c.get("body", "")
+        sm = re.search(r"<!-- SCRIPT_START -->\s*([\s\S]*?)\s*<!-- SCRIPT_END -->", body)
+        mm = re.search(r"<!-- META_JSON_START -->\s*([\s\S]*?)\s*<!-- META_JSON_END -->", body)
+        if sm:
+            script_tamil = sm.group(1).strip()
+        if mm:
+            meta_payload = json.loads(mm.group(1).strip())
+
+    # Check if the user pasted a custom script directly inside their "/approve" comment
+    latest_comment = os.environ.get("COMMENT_BODY", "").strip()
+    if latest_comment.lower().startswith("/approve"):
+        extra = latest_comment[len("/approve") :].strip()
+        if len(extra) > 80:
+            script_tamil = extra
+
+    if not script_tamil or not meta_payload:
+        raise RuntimeError("Could not find draft Tamil script or metadata in Issue comments.")
+
+    post_issue_comment(
+        issue_number,
+        "⏳ **Confirmed!** Generating `ta-IN-ValluvarNeural` MP3, 6 illustrated cartoon scenes, rendering `1920×1080` storyboard video, and uploading to **The One Techie Tamil**...",
+    )
+
+    os.makedirs(OUT_DIR, exist_ok=True)
+    scenes_dir = os.path.join(OUT_DIR, "cloud_story_scenes")
+    os.makedirs(scenes_dir, exist_ok=True)
+
+    script_path = os.path.join(OUT_DIR, "cloud_script.txt")
+    mp3_path = os.path.join(OUT_DIR, "cloud_voiceover.mp3")
+    srt_path = os.path.join(OUT_DIR, "cloud_transcript.srt")
+    scenes_json_path = os.path.join(OUT_DIR, "cloud_scenes.json")
+    meta_json_path = os.path.join(OUT_DIR, "cloud_metadata.json")
+    thumb_path = os.path.join(OUT_DIR, "branding", "cloud_thumbnail.png")
+    music_path = os.path.join(OUT_DIR, "assets", "bg_music_thriller.wav")
+    raw_mp4 = os.path.join(OUT_DIR, "cloud_raw.mp4")
+    final_mp4 = os.path.join(OUT_DIR, "cloud.mp4")
+
+    with open(script_path, "w", encoding="utf-8") as f:
+        f.write(script_tamil)
+
+    total_dur, mid_sub_time = asyncio.run(generate_tamil_tts(script_tamil, mp3_path, srt_path))
+    print(f"Generated voiceover ({total_dur:.1f}s), mid-sub at {mid_sub_time:.1f}s")
+
+    raw_scenes = meta_payload.get("scenes", [])[:6]
+    while len(raw_scenes) < 6:
+        raw_scenes.append(
+            {
+                "stamp": "THE ONE TECHIE TAMIL",
+                "motion": "zoom_in",
+                "image_prompt": "London skyline at twilight with Big Ben and illuminated financial district in graphic novel cartoon style",
+            }
+        )
+
+    scene_entries = []
+    n_scenes = len(raw_scenes)
+    for i, sc in enumerate(raw_scenes):
+        img_rel = f"output/cloud_story_scenes/scene_{i+1:02d}.png"
+        img_abs = os.path.join(ROOT, img_rel)
+        generate_cartoon_scene(sc.get("image_prompt", ""), img_abs, i + 1, sc.get("stamp", ""))
+        scene_entries.append(
+            {
+                "start": round((total_dur / n_scenes) * i, 1),
+                "image": img_rel,
+                "motion": sc.get("motion", "zoom_in"),
+                "stamp": sc.get("stamp", "THE ONE TECHIE TAMIL"),
+            }
+        )
+
+    with open(scenes_json_path, "w", encoding="utf-8") as f:
+        json.dump(scene_entries, f, ensure_ascii=False, indent=2)
+
+    build_cartoon_thumbnail(
+        os.path.join(ROOT, scene_entries[0]["image"]),
+        meta_payload.get("thumbnail_left_text", "NEW "),
+        meta_payload.get("thumbnail_right_text", "UPDATE?"),
+        thumb_path,
+    )
+
+    yt_meta = {
+        "title": meta_payload["title"],
+        "description": meta_payload["description"],
+        "tags": meta_payload.get("tags", ["The One Techie Tamil"]),
+        "categoryId": "25",
+        "privacyStatus": "public",
+    }
+    with open(meta_json_path, "w", encoding="utf-8") as f:
+        json.dump(yt_meta, f, ensure_ascii=False, indent=2)
+
+    ensure_thriller_music(music_path)
+
+    # Render storyboard video
+    subprocess.run(
+        [
+            sys.executable,
+            os.path.join(HERE, "build_story_video.py"),
+            "--scenes", scenes_json_path,
+            "--audio", mp3_path,
+            "--music", music_path,
+            "--music-vol", "0.14",
+            "--channel", "The One Techie Tamil",
+            "--mid-sub-time", f"{mid_sub_time:.1f}",
+            "--out", raw_mp4,
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+
+    # Burn HarfBuzz-shaped Tamil subtitles (Noto Sans Tamil on Linux, Nirmala UI on Windows)
+    font_name = "Nirmala UI" if os.name == "nt" else "Noto Sans Tamil"
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        import imageio_ffmpeg
+        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+
+    vf = f"subtitles=output/cloud_transcript.srt:force_style='FontName={font_name},FontSize=20,Bold=1,PrimaryColour=&H00F8FAFC,OutlineColour=&H00080C14,BorderStyle=1,Outline=3,Shadow=1,Alignment=2,MarginV=24'"
+    subprocess.run(
+        [
+            ffmpeg_bin, "-y",
+            "-i", raw_mp4,
+            "-vf", vf,
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+            "-c:a", "copy",
+            final_mp4,
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+    if os.path.exists(raw_mp4):
+        os.remove(raw_mp4)
+
+    # Upload to YouTube as Public & Clean Up
+    up = subprocess.run(
+        [
+            sys.executable,
+            os.path.join(HERE, "upload_youtube.py"),
+            "--video", final_mp4,
+            "--meta", meta_json_path,
+            "--thumb", thumb_path,
+            "--cleanup",
+            "--cleanup-files", scenes_json_path,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    print(up.stdout)
+    shutil.rmtree(scenes_dir, ignore_errors=True)
+
+    m_vid = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up.stdout)
+    vid = m_vid.group(1) if m_vid else ""
+    yt_url = f"https://www.youtube.com/watch?v={vid}" if vid else "(check workflow logs)"
+
+    post_issue_comment(
+        issue_number,
+        f"🎉 **Uploaded to YouTube (Public)!**\n\n- **Watch Live:** {yt_url}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
+    )
+    close_issue(issue_number)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", choices=["draft", "render"], required=True)
+    ap.add_argument("--issue", type=int, required=True)
+    args = ap.parse_args()
+
+    if args.mode == "draft":
+        run_draft_stage(args.issue)
+    else:
+        run_render_stage(args.issue)
+
+
+if __name__ == "__main__":
+    main()

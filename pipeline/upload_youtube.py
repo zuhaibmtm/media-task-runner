@@ -23,22 +23,26 @@ TOKEN_PATH = os.path.join(HERE, "token.json")
 
 
 def get_youtube_service(secrets_path):
-    if not os.path.exists(secrets_path):
-        print(
-            f"\nMissing OAuth file: {secrets_path}\n"
-            "To enable automated uploads:\n"
-            "  1. Open Google Cloud Console -> APIs & Services -> Enable 'YouTube Data API v3'.\n"
-            "  2. Create OAuth 2.0 Client ID (Desktop App) and download JSON.\n"
-            f"  3. Save it as: {secrets_path}\n",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+    env_token = os.environ.get("YOUTUBE_TOKEN_JSON", "").strip()
+    if env_token and not os.path.exists(TOKEN_PATH):
+        with open(TOKEN_PATH, "w", encoding="utf-8") as fh:
+            fh.write(env_token)
 
     creds = Credentials.from_authorized_user_file(TOKEN_PATH, SCOPES) if os.path.exists(TOKEN_PATH) else None
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
         else:
+            if not os.path.exists(secrets_path):
+                print(
+                    f"\nMissing OAuth file: {secrets_path}\n"
+                    "To enable automated uploads:\n"
+                    "  1. Open Google Cloud Console -> APIs & Services -> Enable 'YouTube Data API v3'.\n"
+                    "  2. Create OAuth 2.0 Client ID (Desktop App) and download JSON.\n"
+                    f"  3. Save it as: {secrets_path}\n",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
             flow = InstalledAppFlow.from_client_secrets_file(secrets_path, SCOPES)
             creds = flow.run_local_server(
                 port=8765,
