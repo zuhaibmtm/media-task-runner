@@ -232,6 +232,13 @@ def draw_story_branding(frame_rgba, t, total_dur, channel_name, chapter_title, e
     return frame_rgba
 
 
+def has_audio_stream(ffmpeg_exe, path):
+    if not path or not os.path.exists(path):
+        return False
+    res = subprocess.run([ffmpeg_exe, "-i", path], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return "Audio:" in res.stderr
+
+
 def load_bumper_frames(ffmpeg_exe, bumper_path, w, h, fps=FPS):
     """Pre-decode a short MP4 channel intro / subscribe bumper into RGB PIL frames."""
     if not bumper_path or not os.path.exists(bumper_path):
@@ -293,31 +300,45 @@ def main():
         bumper_times = [args.mid_sub_time]
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    if args.music and os.path.exists(args.music):
-        cmd = [
-            ffmpeg_exe, "-y",
-            "-f", "rawvideo", "-vcodec", "rawvideo",
-            "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
-            "-i", "-",
-            "-i", args.audio,
-            "-stream_loop", "-1", "-i", args.music,
-            "-filter_complex", f"[1:a]volume=1.0[v];[2:a]volume={args.music_vol}[m];[v][m]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-            "-map", "0:v:0", "-map", "[aout]",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k",
-            "-shortest", args.out,
-        ]
+    bumper_has_audio = bool(bumper_frames and bumper_times and has_audio_stream(ffmpeg_exe, args.bumper))
+    has_music = bool(args.music and os.path.exists(args.music))
+
+    cmd = [
+        ffmpeg_exe, "-y",
+        "-f", "rawvideo", "-vcodec", "rawvideo",
+        "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
+        "-i", "-",
+        "-i", args.audio,
+    ]
+    filter_parts = ["[1:a]volume=1.0[v]"]
+    mix_labels = ["[v]"]
+    next_idx = 2
+
+    if has_music:
+        cmd.extend(["-stream_loop", "-1", "-i", args.music])
+        filter_parts.append(f"[{next_idx}:a]volume={args.music_vol}[m]")
+        mix_labels.append("[m]")
+        next_idx += 1
+
+    if bumper_has_audio:
+        for bi, bt in enumerate(bumper_times):
+            cmd.extend(["-i", args.bumper])
+            delay_ms = int(round(bt * 1000))
+            filter_parts.append(f"[{next_idx}:a]volume=0.38,adelay={delay_ms}|{delay_ms}[b{bi}]")
+            mix_labels.append(f"[b{bi}]")
+            next_idx += 1
+
+    if len(mix_labels) > 1:
+        filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=2:normalize=0[aout]")
+        cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "0:v:0", "-map", "[aout]"])
     else:
-        cmd = [
-            ffmpeg_exe, "-y",
-            "-f", "rawvideo", "-vcodec", "rawvideo",
-            "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
-            "-i", "-",
-            "-i", args.audio,
-            "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k",
-            "-shortest", args.out,
-        ]
+        cmd.extend(["-map", "0:v:0", "-map", "1:a:0"])
+
+    cmd.extend([
+        "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k",
+        "-shortest", args.out,
+    ])
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
 
     total_frames = int(total_dur * FPS)
