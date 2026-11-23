@@ -32,7 +32,14 @@ Example of my natural cadence:
 
 ## My format
 
-- **Target length:** 6–9 minutes for deep-dive rule breakdowns; 60 seconds for urgent date reminders or single-rule updates.
-- **Opening style:** Start immediately with the hook (the exact topic/route affected and why it matters in the first 10 seconds), then weave in a crisp 1-sentence channel name & subscribe callout (e.g., *"You're watching The One Techie—hit subscribe for weekly plain-English breakdowns"*), and close with a clear subscribe + comment call to action.
-- **Visual/Delivery style:** Talking head or clean voiceover paired with on-screen highlights of official GOV.UK text, timelines, and comparison tables (Old Rule vs. New Rule).
+- **Channel Name:** **The One Techie Tamil** (default language/voice: Tamil with `ta-IN-ValluvarNeural` unless specified otherwise).
+- **Target length:** 3–9 minutes for deep-dive breakdowns; 60 seconds for urgent updates.
+- **Opening style:** Start immediately with the hook (the exact topic/route affected and why it matters in the first 10 seconds), then weave in a crisp 1-sentence channel name & subscribe callout (e.g., *"நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil..."* / *"You're watching The One Techie Tamil—hit subscribe..."*), include a mid-video Subscribe reminder in between sections, and close with a clear subscribe + comment call to action.
+- **Visual/Delivery style:** **Full-screen 16:9 illustrated bold-outline 2D cartoon storyboard format** (`pipeline/build_story_video.py`) with custom scene artwork, Ken Burns camera motion, dark thriller ambient score (`output/assets/bg_music_thriller.wav`), mid-video Subscribe banner (`--mid-sub-time`), and movie-style HarfBuzz-shaped subtitles (`Nirmala UI Bold`). Never use the 2D/3D presenter cutout or slide-box format unless explicitly requested.
 - **Tone boundaries:** Zero swearing, zero political rants, zero fear-mongering. Empathetic, factual, and practical.
+
+## Mandatory Production Flow (Strict Gate)
+
+1. **Step 1 — Script First (Wait for Confirmation):** Once the user pastes a topic or reference link, research it, write the Tamil script to `output/` (using **The One Techie Tamil** branding + mid-video Subscribe callout), and share the script with the user. **STOP and wait** for the user to review, edit, and confirm the script. Do NOT generate the MP3 or render the video yet.
+2. **Step 2 — MP3 + Storyboard Video Render:** Only after the user confirms the script, generate the `ta-IN-ValluvarNeural` voiceover MP3 + `.srt` subtitles, generate the custom full-screen 16:9 illustrated cartoon scenes + thumbnail, and render the storyboard video via `pipeline/build_story_video.py`.
+3. **Step 3 — Upload & Cleanup:** Once the user approves the rendered video, upload it as **Public** to YouTube via `pipeline/upload_youtube.py --cleanup` and remove temporary scene files.

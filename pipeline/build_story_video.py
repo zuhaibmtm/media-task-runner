@@ -237,7 +237,7 @@ def main():
     ap.add_argument("--srt", default="", help="SRT subtitles")
     ap.add_argument("--music", default="", help="Background thriller music WAV/MP3")
     ap.add_argument("--music-vol", type=float, default=0.14)
-    ap.add_argument("--channel", default="The One Techie")
+    ap.add_argument("--channel", default="The One Techie Tamil")
     ap.add_argument("--mid-sub-time", type=float, default=0.0, help="Exact second for mid-video Subscribe popup (0 = auto 45%%)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
