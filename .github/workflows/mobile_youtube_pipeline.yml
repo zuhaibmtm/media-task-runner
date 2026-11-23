@@ -2,7 +2,7 @@ name: Mobile Tamil YouTube Pipeline (The One Techie Tamil)
 
 on:
   issues:
-    types: [opened]
+    types: [opened, reopened]
   issue_comment:
     types: [created]
 
@@ -11,9 +11,11 @@ permissions:
   contents: read
 
 jobs:
-  # STAGE 1: When you create an Issue from GitHub Mobile -> Draft Tamil Script & Reply
+  # STAGE 1: When you create an Issue (or comment "/draft") from GitHub Mobile -> Draft Tamil Script & Reply
   draft_script:
-    if: github.event_name == 'issues'
+    if: >-
+      github.event_name == 'issues' ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/draft'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -40,12 +42,7 @@ jobs:
 
   # STAGE 2: When you comment "/approve" on the Issue from GitHub Mobile -> Render MP3 + Storyboard Video & Upload to YouTube
   render_and_upload:
-    if: >-
-      github.event_name == 'issue_comment' &&
-      startsWith(
-         toLower(trim(github.event.comment.body)),
-        '/approve'
-      )
+    if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '/approve')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
