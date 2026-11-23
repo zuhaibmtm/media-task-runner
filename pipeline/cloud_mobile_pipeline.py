@@ -657,19 +657,21 @@ def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out
         p1 += " "
     p2 = (right_txt or "UPDATE?").upper()
 
-    # Auto-fit main headline inside 1200px width
+    # Auto-fit combined main headline safely inside 1180px width (never clip right edge)
     f_th = ImageFont.load_default()
-    for sz in (110, 98, 86, 74):
+    w1, w2, total_w = 0, 0, 0
+    for sz in (110, 96, 84, 72, 62, 54):
         for fp in font_candidates:
             if os.path.exists(fp):
                 f_th = ImageFont.truetype(fp, sz)
                 break
-        w1 = td.textbbox((0, 0), p1, font=f_th, stroke_width=6)[2]
-        w2 = td.textbbox((0, 0), p2, font=f_th, stroke_width=6)[2]
-        if w1 + w2 <= 1200:
+        bb_full = td.textbbox((0, 0), p1 + p2, font=f_th, stroke_width=8)
+        total_w = bb_full[2] - bb_full[0]
+        w1 = total_w - (td.textbbox((0, 0), p2, font=f_th, stroke_width=8)[2] - td.textbbox((0, 0), p2, font=f_th, stroke_width=8)[0])
+        if total_w <= 1180:
             break
 
-    x0 = max(32, (1280 - (w1 + w2)) // 2)
+    x0 = max(40, (1280 - total_w) // 2)
     td.text((x0, 22), p1, font=f_th, fill=(255, 255, 255, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
     td.text((x0 + w1, 22), p2, font=f_th, fill=(251, 191, 36, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
 
