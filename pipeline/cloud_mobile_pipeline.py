@@ -503,13 +503,16 @@ async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
         f.write("\n".join(out_lines))
 
     total_dur = (merged[-1][1] + 0.35) if merged else 180.0
+    intro_sub_time = -1.0
     mid_sub_time = total_dur * 0.46
     for st, _, txt in merged:
+        if intro_sub_time < 0 and st < 48.0 and ("பார்த்துக்கொண்டிருப்பது" in txt or "One Techie" in txt):
+            intro_sub_time = max(0.0, st)
         if "பயனுள்ளதாக" in txt or "இரண்டு வினாடிகள்" in txt:
             mid_sub_time = st
             break
 
-    return total_dur, mid_sub_time
+    return total_dur, mid_sub_time, intro_sub_time
 
 
 # ---------------------------------------------------------------------------
@@ -857,7 +860,7 @@ def build_vertical_reel(
     reel_ass = os.path.join(OUT_DIR, "cloud_reel_transcript.ass")
     reel_raw = os.path.join(OUT_DIR, "cloud_reel_raw.mp4")
 
-    total_dur, _ = asyncio.run(generate_tamil_tts(reel_script.strip(), reel_mp3, reel_srt))
+    total_dur, _, _ = asyncio.run(generate_tamil_tts(reel_script.strip(), reel_mp3, reel_srt))
     # Cap Shorts cleanly under 58s
     total_dur = min(58.0, max(12.0, total_dur))
 
@@ -1152,8 +1155,8 @@ def run_render_stage(issue_number: int):
     with open(script_path, "w", encoding="utf-8") as f:
         f.write(script_tamil)
 
-    total_dur, mid_sub_time = asyncio.run(generate_tamil_tts(script_tamil, mp3_path, srt_path))
-    print(f"Generated voiceover ({total_dur:.1f}s), mid-sub at {mid_sub_time:.1f}s")
+    total_dur, mid_sub_time, intro_sub_time = asyncio.run(generate_tamil_tts(script_tamil, mp3_path, srt_path))
+    print(f"Generated voiceover ({total_dur:.1f}s), intro-sub at {intro_sub_time:.1f}s, mid-sub at {mid_sub_time:.1f}s")
 
     raw_scenes = meta_payload.get("scenes", [])[:6]
     while len(raw_scenes) < 6:
@@ -1222,22 +1225,28 @@ def run_render_stage(issue_number: int):
 
     ensure_thriller_music(music_path)
 
-    # Render storyboard video
-    subprocess.run(
-        [
-            sys.executable,
-            os.path.join(HERE, "build_story_video.py"),
-            "--scenes", scenes_json_path,
-            "--audio", mp3_path,
-            "--music", music_path,
-            "--music-vol", "0.14",
-            "--channel", "The One Techie Tamil",
-            "--mid-sub-time", f"{mid_sub_time:.1f}",
-            "--out", raw_mp4,
-        ],
-        cwd=ROOT,
-        check=True,
-    )
+    # Render storyboard video (with automatic channel Subscribe animation bumper at intro & mid-video callouts)
+    bumper_path = os.path.join(OUT_DIR, "assets", "subscribe_bumper.mp4")
+    b_times = []
+    if intro_sub_time >= 0:
+        b_times.append(f"{intro_sub_time:.1f}")
+    if mid_sub_time > 0:
+        b_times.append(f"{mid_sub_time:.1f}")
+    story_cmd = [
+        sys.executable,
+        os.path.join(HERE, "build_story_video.py"),
+        "--scenes", scenes_json_path,
+        "--audio", mp3_path,
+        "--music", music_path,
+        "--music-vol", "0.14",
+        "--channel", "The One Techie Tamil",
+        "--mid-sub-time", f"{mid_sub_time:.1f}",
+        "--out", raw_mp4,
+    ]
+    if os.path.exists(bumper_path) and b_times:
+        story_cmd.extend(["--bumper", bumper_path, "--bumper-times", ",".join(b_times)])
+
+    subprocess.run(story_cmd, cwd=ROOT, check=True)
 
     # Convert SRT to native 1920x1080 ASS with Option 4 (Dark Pill Background Box + 56px Bold White Text)
     ass_path = os.path.join(OUT_DIR, "cloud_transcript.ass")

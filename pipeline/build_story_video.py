@@ -232,6 +232,26 @@ def draw_story_branding(frame_rgba, t, total_dur, channel_name, chapter_title, e
     return frame_rgba
 
 
+def load_bumper_frames(ffmpeg_exe, bumper_path, w, h, fps=FPS):
+    """Pre-decode a short MP4 channel intro / subscribe bumper into RGB PIL frames."""
+    if not bumper_path or not os.path.exists(bumper_path):
+        return []
+    cmd = [
+        ffmpeg_exe, "-i", bumper_path,
+        "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps}",
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+    ]
+    res = subprocess.run(cmd, capture_output=True)
+    if res.returncode != 0 or not res.stdout:
+        print(f"Note: could not decode bumper {bumper_path}")
+        return []
+    fsize = w * h * 3
+    n = len(res.stdout) // fsize
+    frames = [Image.frombytes("RGB", (w, h), res.stdout[i * fsize : (i + 1) * fsize]) for i in range(n)]
+    print(f"Loaded channel subscribe bumper: {bumper_path} ({len(frames)} frames / {len(frames)/fps:.1f}s)")
+    return frames
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scenes", required=True, help="JSON list of scenes: start, image, motion, stamp")
@@ -241,6 +261,8 @@ def main():
     ap.add_argument("--music-vol", type=float, default=0.14)
     ap.add_argument("--channel", default="The One Techie Tamil")
     ap.add_argument("--mid-sub-time", type=float, default=0.0, help="Exact second for mid-video Subscribe popup (0 = auto 45%%)")
+    ap.add_argument("--bumper", default="", help="Optional MP4 channel intro / subscribe bumper clip to crossfade in at subscribe callouts")
+    ap.add_argument("--bumper-times", default="", help="Comma-separated seconds to play the bumper (e.g. '18.5,112.0')")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -253,6 +275,22 @@ def main():
     imgs = [load_scene_image(s["image"], w, h) for s in scenes]
     starts = [float(s["start"]) for s in scenes]
     vignette = make_vignette_overlay(w, h)
+
+    bumper_frames = load_bumper_frames(ffmpeg_exe, args.bumper, w, h, FPS)
+    bumper_dur = len(bumper_frames) / FPS if bumper_frames else 0.0
+    bumper_times = []
+    if bumper_frames and args.bumper_times.strip():
+        for tok in args.bumper_times.split(","):
+            tok = tok.strip()
+            if tok:
+                try:
+                    val = float(tok)
+                    if val >= 0.0:
+                        bumper_times.append(val)
+                except ValueError:
+                    pass
+    elif bumper_frames and args.mid_sub_time > 0:
+        bumper_times = [args.mid_sub_time]
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     if args.music and os.path.exists(args.music):
@@ -305,9 +343,27 @@ def main():
             prev_frame = camera_frame(imgs[s_idx - 1], scenes[s_idx - 1].get("motion", "zoom_in"), 1.0, w, h)
             frame = Image.blend(prev_frame, frame, elapsed / 0.45)
 
+        # Check if we are inside a channel subscribe bumper window
+        in_bumper = False
+        if bumper_frames and bumper_times:
+            for bt in bumper_times:
+                if bt <= t < bt + bumper_dur:
+                    b_el = t - bt
+                    b_idx = min(len(bumper_frames) - 1, int(b_el * FPS))
+                    b_frame = bumper_frames[b_idx]
+                    if b_el < 0.30:
+                        frame = Image.blend(frame, b_frame, b_el / 0.30)
+                    elif b_el > bumper_dur - 0.30:
+                        frame = Image.blend(b_frame, frame, (b_el - (bumper_dur - 0.30)) / 0.30)
+                    else:
+                        frame = b_frame
+                    in_bumper = True
+                    break
+
         frame_rgba = frame.convert("RGBA")
-        frame_rgba.alpha_composite(vignette)
-        frame_rgba = draw_story_branding(frame_rgba, t, total_dur, args.channel, scenes[s_idx].get("stamp", ""), elapsed, w, h, mid_sub_t=args.mid_sub_time)
+        if not in_bumper:
+            frame_rgba.alpha_composite(vignette)
+            frame_rgba = draw_story_branding(frame_rgba, t, total_dur, args.channel, scenes[s_idx].get("stamp", ""), elapsed, w, h, mid_sub_t=args.mid_sub_time)
 
         while cue_idx < len(cues) and cues[cue_idx][1] < t:
             cue_idx += 1
