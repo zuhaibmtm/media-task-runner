@@ -384,6 +384,54 @@ def split_balanced_subtitle_groups(words: list, max_words: int = 4, max_chars: i
     return groups
 
 
+def fmt_ass_time(sec: float) -> str:
+    cs = int(round(max(0.0, sec) * 100))
+    h = cs // 360000
+    cs %= 360000
+    m = cs // 6000
+    cs %= 6000
+    s = cs // 100
+    cs %= 100
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def write_option4_ass_from_srt(srt_path: str, ass_path: str):
+    """Convert SRT to native 1920x1080 ASS using Option 4 (Dark Pill Background Box + 56px Bold White Text)."""
+    raw = open(srt_path, encoding="utf-8").read().replace("\r\n", "\n")
+    pattern = re.compile(
+        r"(\d+)\s+(\d{2}:\d{2}:\d{2},\d{3})\s+-->\s+(\d{2}:\d{2}:\d{2},\d{3})\s+([\s\S]*?)(?=\n\n|\Z)"
+    )
+
+    def to_sec(t_str: str) -> float:
+        hh, mm, rest = t_str.split(":")
+        ss, mss = rest.split(",")
+        return int(hh) * 3600 + int(mm) * 60 + int(ss) + int(mss) / 1000.0
+
+    header = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Option4Pill,Nirmala UI,56,&H00FFFFFF,&H000000FF,&H30080C14,&HB8080C18,-1,0,0,0,100,100,0,0,3,14.0,0.0,2,40,40,44,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    events = []
+    for m in pattern.finditer(raw):
+        st = fmt_ass_time(to_sec(m.group(2)))
+        et = fmt_ass_time(to_sec(m.group(3)))
+        txt = " ".join(m.group(4).strip().split()).replace(",", " ")
+        if txt:
+            events.append(f"Dialogue: 0,{st},{et},Option4Pill,,0,0,0,,  {txt}  ")
+
+    with open(ass_path, "w", encoding="utf-8") as f:
+        f.write(header + "\n".join(events) + "\n")
+
+
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
     """Generate ta-IN-ValluvarNeural MP3 and exact word-boundary-synced Tamil SRT subtitles."""
     communicate = edge_tts.Communicate(
@@ -657,6 +705,55 @@ Return ONLY valid JSON: {{"script_tamil": "expanded 8-paragraph Tamil script..."
     return script_tamil
 
 
+def polish_tamil_literature_for_voiceover(script_tamil: str) -> str:
+    """Second Gemini pass: check Tamil literature, grammar, Sandhi (வல்லினம் மிகும்/மிகா இடங்கள்), and voiceover fluency."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key or not script_tamil.strip():
+        return script_tamil
+
+    polish_prompt = f"""You are a senior Tamil literature editor and professional voiceover director for 'The One Techie Tamil'.
+Review and polish the Tamil script below so that it has flawless Tamil grammar, natural spoken fluency, and sounds crystal-clear when spoken by the `ta-IN-ValluvarNeural` voice engine.
+
+STRICT TAMIL LITERATURE & VOICEOVER POLISH RULES:
+1. Fix all Tamil grammar, Sandhi rules (வல்லினம் மிகும் மற்றும் மிகா இடங்கள்), verb endings, and awkward machine-translated sentence structures so it reads like natural, authoritative Tamil journalism (இயல்பான தமிழ் நடை).
+2. REMOVE all awkward hyphenated English+Tamil case suffixes such as 'AI-ஐ', 'Flip Phone-ஐ', 'UK-வில்', 'UK-க்கு', 'CEO-வின்', 'App-ஐ'. Instead, insert the proper Tamil classifier noun so the voiceover engine never stumbles (for example: 'AI-ஐ' -> 'AI தொழில்நுட்பத்தை', 'Flip Phone-ஐ' -> 'Flip Phone கருவியை', 'UK-வில்' -> 'UK நாட்டில்', 'CEO-வின்' -> 'CEO அவர்களின்').
+3. Keep short English proper nouns/acronyms in clean Latin letters (e.g., UK, EU, AI, Google, CEO, Sundar Pichai, Nokia 1100, Flip Phone, iPhone, Android, ChatGPT, Gemini, The One Techie Tamil).
+4. Place commas and full stops at natural breathing points for smooth voiceover pacing.
+5. Preserve the exact 8-paragraph structure (separated by blank lines), keep the 'The One Techie Tamil' intro, mid-video Subscribe callout, and closing intact, and maintain the full 320–420 word length (do NOT shorten the script).
+
+TAMIL SCRIPT TO POLISH:
+{script_tamil}
+
+Return ONLY valid JSON: {{"script_tamil": "polished 8-paragraph Tamil script..."}}"""
+
+    for model in discover_gemini_text_models(api_key)[:4]:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            payload = {
+                "contents": [{"role": "user", "parts": [{"text": polish_prompt}]}],
+                "generationConfig": {"temperature": 0.25, "responseMimeType": "application/json"},
+            }
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            obj = _parse_llm_json(body["candidates"][0]["content"]["parts"][0]["text"])
+            polished = obj.get("script_tamil", "")
+            if isinstance(polished, list):
+                polished = "\n\n".join(polished)
+            polished = polished.strip()
+            if len(polished.split()) >= int(len(script_tamil.split()) * 0.82):
+                print(f"Tamil literature & voiceover polish pass completed via {model} ({len(polished.split())} words)")
+                return polished
+        except Exception as e:
+            print(f"Tamil literature polish note on {model}: {e}")
+    return script_tamil
+
+
 def run_draft_stage(issue_number: int):
     title = os.environ.get("ISSUE_TITLE", "").strip()
     body = os.environ.get("ISSUE_BODY", "").strip()
@@ -667,6 +764,7 @@ def run_draft_stage(issue_number: int):
 
     script_tamil = plan["script_tamil"].strip()
     script_tamil = expand_tamil_script_if_short(script_tamil, topic_input, ref_transcript)
+    script_tamil = polish_tamil_literature_for_voiceover(script_tamil)
     word_count = len(script_tamil.split())
     est_sec = int(word_count * 0.72)
     est_min, est_rem = divmod(est_sec, 60)
@@ -826,13 +924,16 @@ def run_render_stage(issue_number: int):
         check=True,
     )
 
-    # Burn HarfBuzz-shaped Tamil subtitles using bundled Nirmala UI Bold on both Linux and Windows
+    # Convert SRT to native 1920x1080 ASS with Option 4 (Dark Pill Background Box + 56px Bold White Text)
+    ass_path = os.path.join(OUT_DIR, "cloud_transcript.ass")
+    write_option4_ass_from_srt(srt_path, ass_path)
+
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         import imageio_ffmpeg
         ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
 
-    vf = "subtitles=output/cloud_transcript.srt:fontsdir=output/assets/fonts:force_style='FontName=Nirmala UI,FontSize=20,Bold=1,PrimaryColour=&H00F8FAFC,OutlineColour=&H00080C14,BorderStyle=1,Outline=3,Shadow=1,Alignment=2,MarginV=24'"
+    vf = "ass=output/cloud_transcript.ass:fontsdir=output/assets/fonts"
     subprocess.run(
         [
             ffmpeg_bin, "-y",
@@ -847,6 +948,8 @@ def run_render_stage(issue_number: int):
     )
     if os.path.exists(raw_mp4):
         os.remove(raw_mp4)
+    if os.path.exists(ass_path):
+        os.remove(ass_path)
 
     # Upload to YouTube as Public & Clean Up
     up = subprocess.run(
