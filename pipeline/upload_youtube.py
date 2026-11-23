@@ -88,6 +88,8 @@ def sanitize_youtube_metadata(meta: dict) -> dict:
         "tags": clean_tags,
         "categoryId": str(meta.get("categoryId", "25")),
         "privacyStatus": meta.get("privacyStatus", "public"),
+        "defaultLanguage": meta.get("defaultLanguage", "ta"),
+        "defaultAudioLanguage": meta.get("defaultAudioLanguage", "ta"),
     }
 
 
@@ -111,6 +113,8 @@ def main():
             "description": meta["description"],
             "tags": meta.get("tags", []),
             "categoryId": str(meta.get("categoryId", "25")),  # 25 = News & Politics
+            "defaultLanguage": meta.get("defaultLanguage", "ta"),
+            "defaultAudioLanguage": meta.get("defaultAudioLanguage", "ta"),
         },
         "status": {
             "privacyStatus": meta.get("privacyStatus", "private"),

@@ -261,9 +261,9 @@ Each scene object must have:
 
 Return ONLY valid JSON with keys:
 {
-  "title": "Tamil + English YouTube Title | The One Techie Tamil",
-  "description": "YouTube description with Tamil summary, chapters, and hashtags",
-  "tags": ["The One Techie Tamil", "Tamil News", "Tamil Tech"],
+  "title": "Concise High-CTR Tamil + English Title (MUST be under 92 characters) | The One Techie Tamil",
+  "description": "YouTube description with Tamil summary, key takeaways, and Tamil/English hashtags",
+  "tags": ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "... 12-18 Tamil script + Tanglish + English search tags ..."],
   "thumbnail_left_text": "SHORT WHITE ",
   "thumbnail_right_text": "REDWORD?",
   "script_tamil": "Full 8-paragraph Tamil script (320-420 words)...",
@@ -895,12 +895,31 @@ def run_render_stage(issue_number: int):
         thumb_path,
     )
 
+    # Auto-append accurate YouTube Chapter Timestamps & Tamil SEO footer if not present
+    base_desc = meta_payload.get("description", "").strip()
+    if "00:00" not in base_desc:
+        ch_lines = ["\n\n🕒 வீடியோ பகுதிகள் (Chapters):"]
+        for idx_s, sc_e in enumerate(scene_entries):
+            mm, ss = divmod(int(sc_e["start"]), 60)
+            stamp_clean = sc_e.get("stamp", f"Part {idx_s+1}").replace("•", "-")
+            ch_lines.append(f"{mm:02d}:{ss:02d} {stamp_clean}")
+        base_desc = (base_desc + "\n" + "\n".join(ch_lines)).strip()
+    if "#TheOneTechieTamil" not in base_desc:
+        base_desc += "\n\n🔔 Subscribe to The One Techie Tamil for deep-dive Tamil tech, AI, UK & global explainers!\n#TheOneTechieTamil #TamilTech #TamilNews #TamilExplainer"
+
+    base_tags = list(meta_payload.get("tags", []))
+    for default_tag in ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "Tamil News", "AI Tamil", "UK Tamil"]:
+        if default_tag not in base_tags:
+            base_tags.append(default_tag)
+
     yt_meta = {
         "title": meta_payload["title"],
-        "description": meta_payload["description"],
-        "tags": meta_payload.get("tags", ["The One Techie Tamil"]),
+        "description": base_desc,
+        "tags": base_tags,
         "categoryId": "25",
         "privacyStatus": "public",
+        "defaultLanguage": "ta",
+        "defaultAudioLanguage": "ta",
     }
     with open(meta_json_path, "w", encoding="utf-8") as f:
         json.dump(yt_meta, f, ensure_ascii=False, indent=2)
