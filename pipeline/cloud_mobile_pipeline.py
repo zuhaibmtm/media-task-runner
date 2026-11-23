@@ -23,6 +23,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -462,7 +463,7 @@ async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
 
 
 # ---------------------------------------------------------------------------
-# 16:9 Cartoon Scene Generator (Gemini Image API -> Pollinations Flux -> Pillow)
+# 16:9 Cartoon Scene Generator (Gemini Image API -> Pollinations with Retry-After Cooldown)
 # ---------------------------------------------------------------------------
 def generate_cartoon_scene(prompt: str, out_path: str, idx: int, stamp: str):
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -471,43 +472,63 @@ def generate_cartoon_scene(prompt: str, out_path: str, idx: int, stamp: str):
         "dramatic cel-shaded thriller lighting, rich architectural background, no speech bubbles: " + prompt
     )
 
-    # 1. Try Gemini Image Generation if enabled on the key
+    # 1. Try Gemini Image Generation (gemini-2.5-flash-image) if enabled on the key
     if api_key:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent?key={api_key}"
-            payload = {
-                "contents": [{"parts": [{"text": full_prompt}]}],
-                "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
-            }
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            for part in data["candidates"][0]["content"]["parts"]:
-                if "inlineData" in part:
-                    raw_bytes = base64.b64decode(part["inlineData"]["data"])
-                    Image.open(io.BytesIO(raw_bytes)).convert("RGB").resize((1920, 1080), Image.LANCZOS).save(out_path)
-                    print(f"Scene {idx} generated via Gemini Image API -> {out_path}")
-                    return
-        except Exception as e:
-            print(f"Gemini image model note for scene {idx} ({e}), trying Flux cartoon generator...")
+        for img_model in ("gemini-2.5-flash-image",):
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{img_model}:generateContent?key={api_key}"
+                payload = {
+                    "contents": [{"parts": [{"text": full_prompt}]}],
+                    "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+                }
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                for part in data["candidates"][0]["content"]["parts"]:
+                    if "inlineData" in part:
+                        raw_bytes = base64.b64decode(part["inlineData"]["data"])
+                        Image.open(io.BytesIO(raw_bytes)).convert("RGB").resize((1920, 1080), Image.LANCZOS).save(out_path)
+                        print(f"Scene {idx} generated via Gemini ({img_model}) -> {out_path}")
+                        return
+            except Exception as e:
+                print(f"Gemini image model ({img_model}) note for scene {idx} ({e}), using cloud cartoon generator...")
 
-    # 2. Try Pollinations Flux 16:9 cartoon endpoint
-    try:
-        encoded = urllib.parse.quote(full_prompt)
-        url = f"https://image.pollinations.ai/prompt/{encoded}?width=1280&height=720&seed={100 + idx}&nologo=true&model=flux"
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            raw_bytes = resp.read()
-        Image.open(io.BytesIO(raw_bytes)).convert("RGB").resize((1920, 1080), Image.LANCZOS).save(out_path)
-        print(f"Scene {idx} generated via Pollinations Flux -> {out_path}")
-        return
-    except Exception as e:
-        print(f"Flux endpoint note for scene {idx} ({e}), rendering procedural graphic-novel scene...")
+    # 2. Cloud 16:9 Cartoon Generator with automatic Retry-After cooldown (1 image / 45s per IP on free tier)
+    encoded = urllib.parse.quote(full_prompt)
+    url = f"https://image.pollinations.ai/prompt/{encoded}?width=1280&height=720&seed={500 + idx}&nologo=true"
+    for attempt in range(1, 5):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=75) as resp:
+                raw_bytes = resp.read()
+            if len(raw_bytes) > 4000:
+                Image.open(io.BytesIO(raw_bytes)).convert("RGB").resize((1920, 1080), Image.LANCZOS).save(out_path)
+                print(f"Scene {idx} generated via Pollinations Cartoon Generator (attempt {attempt}) -> {out_path}")
+                return
+        except urllib.error.HTTPError as e:
+            err_body = ""
+            try:
+                err_body = e.read().decode("utf-8", "replace")
+            except Exception:
+                pass
+            m = re.search(r"Retry after (\d+)s", err_body)
+            retry_hdr = e.headers.get("Retry-After", "") if e.headers else ""
+            if m:
+                wait_s = int(m.group(1)) + 3
+            elif retry_hdr.isdigit():
+                wait_s = int(retry_hdr) + 3
+            else:
+                wait_s = 46
+            print(f"Scene {idx} attempt {attempt} cooldown ({e.code}), sleeping {wait_s}s as requested by server...")
+            time.sleep(wait_s)
+        except Exception as e:
+            print(f"Scene {idx} attempt {attempt} note ({e}), retrying in 15s...")
+            time.sleep(15)
 
     # 3. Fallback procedural nocturnal graphic-novel skyline illustration
     im = Image.new("RGB", (1920, 1080), (12, 18, 34))
