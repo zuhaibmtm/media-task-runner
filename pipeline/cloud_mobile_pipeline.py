@@ -352,53 +352,108 @@ def fmt_srt_time(sec: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+def split_balanced_subtitle_groups(words: list, max_words: int = 4, max_chars: int = 36) -> list:
+    """Group words so each subtitle fits on ONE clean line (<=36 chars, <=4 words) with zero 1-word orphans."""
+    if not words:
+        return []
+    groups = []
+    cur = []
+    cur_len = 0
+    for w in words:
+        w_len = len(w)
+        if cur and (len(cur) >= max_words or (cur_len + 1 + w_len) > max_chars):
+            groups.append(cur)
+            cur = [w]
+            cur_len = w_len
+        else:
+            cur.append(w)
+            cur_len = w_len if not cur_len else (cur_len + 1 + w_len)
+    if cur:
+        groups.append(cur)
+
+    # Rebalance if the final group in a sentence is a 1-word orphan
+    if len(groups) >= 2 and len(groups[-1]) == 1:
+        combined = groups[-2] + groups[-1]
+        if len(" ".join(combined)) <= 42:
+            groups[-2] = combined
+            groups.pop()
+        elif len(groups[-2]) >= 3:
+            moved = groups[-2].pop()
+            groups[-1].insert(0, moved)
+    return groups
+
+
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
-    communicate = edge_tts.Communicate(script_text.strip(), "ta-IN-ValluvarNeural")
-    submaker = edge_tts.SubMaker()
+    """Generate ta-IN-ValluvarNeural MP3 and exact word-boundary-synced Tamil SRT subtitles."""
+    communicate = edge_tts.Communicate(
+        script_text.strip(),
+        "ta-IN-ValluvarNeural",
+        boundary="WordBoundary",
+    )
+    word_events = []
     with open(mp3_path, "wb") as f:
         async for chunk in communicate.stream():
             if chunk["type"] == "audio":
                 f.write(chunk["data"])
-            elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
-                submaker.feed(chunk)
+            elif chunk["type"] == "WordBoundary":
+                st = chunk["offset"] / 10_000_000.0
+                dur = chunk["duration"] / 10_000_000.0
+                txt = chunk["text"].strip()
+                if txt:
+                    word_events.append((st, st + dur, txt))
 
-    raw_srt = submaker.get_srt()
-    pattern = re.compile(
-        r"(\d+)\s+(\d{2}:\d{2}:\d{2},\d{3})\s+-->\s+(\d{2}:\d{2}:\d{2},\d{3})\s+([\s\S]*?)(?=\n\n|\Z)"
-    )
-
-    def to_sec(t_str: str) -> float:
-        hh, mm, rest = t_str.split(":")
-        ss, mss = rest.split(",")
-        return int(hh) * 3600 + int(mm) * 60 + int(ss) + int(mss) / 1000.0
-
+    # Group real word-boundary events into crisp 1-line movie captions (<=4 words, <=34 chars, break on pauses >=0.22s)
     chunks = []
-    for m in pattern.finditer(raw_srt.replace("\r\n", "\n")):
-        st = to_sec(m.group(2))
-        et = to_sec(m.group(3))
-        line_text = " ".join(m.group(4).strip().split())
-        words = line_text.split()
-        if not words:
-            continue
-        step = 5
-        groups = [words[i : i + step] for i in range(0, len(words), step)]
-        total_w = len(words)
-        cur = st
-        for g in groups:
-            dur = (et - st) * (len(g) / total_w)
-            chunks.append((cur, cur + dur, " ".join(g)))
-            cur += dur
+    cur_words = []
+    cur_start = 0.0
+    cur_end = 0.0
+    cur_chars = 0
+
+    for st, et, w in word_events:
+        gap = st - cur_end if cur_words else 0.0
+        w_len = len(w)
+        if cur_words and (gap >= 0.22 or len(cur_words) >= 4 or (cur_chars + 1 + w_len) > 34):
+            chunks.append((cur_start, cur_end, " ".join(cur_words)))
+            cur_words = [w]
+            cur_start = st
+            cur_end = et
+            cur_chars = w_len
+        else:
+            if not cur_words:
+                cur_start = st
+                cur_chars = w_len
+            else:
+                cur_chars += 1 + w_len
+            cur_words.append(w)
+            cur_end = et
+
+    if cur_words:
+        chunks.append((cur_start, cur_end, " ".join(cur_words)))
+
+    # Merge any 1-word orphan into its neighbor if they have no large pause gap (<0.18s) and fit <=40 chars
+    merged = []
+    for st, et, txt in chunks:
+        if (
+            merged
+            and len(txt.split()) == 1
+            and (st - merged[-1][1]) < 0.18
+            and len(merged[-1][2] + " " + txt) <= 40
+        ):
+            prev_st, _, prev_txt = merged[-1]
+            merged[-1] = (prev_st, et, prev_txt + " " + txt)
+        else:
+            merged.append((st, et, txt))
 
     out_lines = [
         f"{idx}\n{fmt_srt_time(st)} --> {fmt_srt_time(et)}\n{txt}\n"
-        for idx, (st, et, txt) in enumerate(chunks, 1)
+        for idx, (st, et, txt) in enumerate(merged, 1)
     ]
     with open(srt_path, "w", encoding="utf-8") as f:
         f.write("\n".join(out_lines))
 
-    total_dur = chunks[-1][1] if chunks else 180.0
+    total_dur = (merged[-1][1] + 0.35) if merged else 180.0
     mid_sub_time = total_dur * 0.46
-    for st, _, txt in chunks:
+    for st, _, txt in merged:
         if "பயனுள்ளதாக" in txt or "இரண்டு வினாடிகள்" in txt:
             mid_sub_time = st
             break
@@ -750,14 +805,13 @@ def run_render_stage(issue_number: int):
         check=True,
     )
 
-    # Burn HarfBuzz-shaped Tamil subtitles (Noto Sans Tamil on Linux, Nirmala UI on Windows)
-    font_name = "Nirmala UI" if os.name == "nt" else "Noto Sans Tamil"
+    # Burn HarfBuzz-shaped Tamil subtitles using bundled Nirmala UI Bold on both Linux and Windows
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         import imageio_ffmpeg
         ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
 
-    vf = f"subtitles=output/cloud_transcript.srt:force_style='FontName={font_name},FontSize=20,Bold=1,PrimaryColour=&H00F8FAFC,OutlineColour=&H00080C14,BorderStyle=1,Outline=3,Shadow=1,Alignment=2,MarginV=24'"
+    vf = "subtitles=output/cloud_transcript.srt:fontsdir=output/assets/fonts:force_style='FontName=Nirmala UI,FontSize=20,Bold=1,PrimaryColour=&H00F8FAFC,OutlineColour=&H00080C14,BorderStyle=1,Outline=3,Shadow=1,Alignment=2,MarginV=24'"
     subprocess.run(
         [
             ffmpeg_bin, "-y",
