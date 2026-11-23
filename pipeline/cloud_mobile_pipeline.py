@@ -266,6 +266,7 @@ Return ONLY valid JSON with keys:
   "tags": ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "... 12-18 Tamil script + Tanglish + English search tags ..."],
   "thumbnail_left_text": "SHORT WHITE ",
   "thumbnail_right_text": "REDWORD?",
+  "thumbnail_tamil_hook": "2-3 word catchy Tamil hook (e.g. முழு உண்மை என்ன?)",
   "script_tamil": "Full 8-paragraph Tamil script (320-420 words)...",
   "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "..." } ]
 }"""
@@ -619,33 +620,110 @@ def ensure_thriller_music(wav_path: str, duration_sec: int = 210):
         wf.writeframes(bytes(buf))
 
 
-def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out_path: str):
+def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out_path: str, tamil_hook: str = "முழு உண்மை என்ன?"):
+    from PIL import ImageEnhance
+
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    th = Image.open(scene1_path).resize((1280, 720), Image.LANCZOS).convert("RGBA")
+    th_rgb = Image.open(scene1_path).resize((1280, 720), Image.LANCZOS).convert("RGB")
+    th_rgb = ImageEnhance.Contrast(th_rgb).enhance(1.12)
+    th_rgb = ImageEnhance.Color(th_rgb).enhance(1.18)
+    th = th_rgb.convert("RGBA")
+    ov = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+
+    # Top & bottom cinematic dark gradients for high-CTR text legibility (composited cleanly over Scene 1)
+    for i in range(195):
+        a = int(215 * ((1.0 - i / 195) ** 1.3))
+        od.line([(0, i), (1280, i)], fill=(4, 8, 18, a))
+    for i in range(160):
+        a = int(215 * ((i / 160) ** 1.3))
+        od.line([(0, 720 - 160 + i), (1280, 720 - 160 + i)], fill=(4, 8, 18, a))
+
+    # Sleek red + gold outer highlight border for mobile YouTube feed pop
+    od.rectangle([0, 0, 1279, 719], outline=(239, 68, 68, 255), width=10)
+    od.rectangle([10, 10, 1269, 709], outline=(251, 191, 36, 220), width=3)
+
+    th = Image.alpha_composite(th, ov)
     td = ImageDraw.Draw(th)
-    for i in range(180):
-        a = int(210 * (1.0 - i / 180))
-        td.line([(0, i), (1280, i)], fill=(0, 0, 0, a))
+
     font_candidates = [
+        r"C:\Windows\Fonts\ariblk.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
     ]
-    f_th = ImageFont.load_default()
-    for fp in font_candidates:
-        if os.path.exists(fp):
-            f_th = ImageFont.truetype(fp, 102)
-            break
-    p1 = (left_txt or "UK UPDATE ").upper()
+    p1 = (left_txt or "NEW ").upper()
     if not p1.endswith(" "):
         p1 += " "
-    p2 = (right_txt or "EXPLAINED").upper()
-    w1 = td.textbbox((0, 0), p1, font=f_th, stroke_width=6)[2]
-    w2 = td.textbbox((0, 0), p2, font=f_th, stroke_width=6)[2]
-    x0 = max(24, (1280 - (w1 + w2)) // 2)
-    td.text((x0, 22), p1, font=f_th, fill=(255, 255, 255, 255), stroke_width=7, stroke_fill=(0, 0, 0, 255))
-    td.text((x0 + w1, 22), p2, font=f_th, fill=(239, 68, 68, 255), stroke_width=7, stroke_fill=(0, 0, 0, 255))
-    th.convert("RGB").save(out_path)
+    p2 = (right_txt or "UPDATE?").upper()
+
+    # Auto-fit main headline inside 1200px width
+    f_th = ImageFont.load_default()
+    for sz in (110, 98, 86, 74):
+        for fp in font_candidates:
+            if os.path.exists(fp):
+                f_th = ImageFont.truetype(fp, sz)
+                break
+        w1 = td.textbbox((0, 0), p1, font=f_th, stroke_width=6)[2]
+        w2 = td.textbbox((0, 0), p2, font=f_th, stroke_width=6)[2]
+        if w1 + w2 <= 1200:
+            break
+
+    x0 = max(32, (1280 - (w1 + w2)) // 2)
+    td.text((x0, 22), p1, font=f_th, fill=(255, 255, 255, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
+    td.text((x0 + w1, 22), p2, font=f_th, fill=(251, 191, 36, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
+
+    tmp_thumb = out_path + ".tmp.png"
+    ass_thumb = out_path + ".tmp.ass"
+    th.convert("RGB").save(tmp_thumb)
+
+    # Burn crisp HarfBuzz-shaped Tamil hook pill + "தமிழில்" badge via bundled Hind Madurai Bold
+    t_hook = (tamil_hook or "முழு உண்மை என்ன?").replace(",", " ").strip()
+    with open(ass_thumb, "w", encoding="utf-8") as f:
+        f.write(f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1280
+PlayResY: 720
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: TamilHook,Hind Madurai,56,&H00FFFFFF,&H000000FF,&H001C1CD6,&H001C1CD6,-1,0,0,0,100,100,0,0,3,16.0,0.0,1,36,40,34,1
+Style: TamilBadge,Hind Madurai,36,&H00180C06,&H000000FF,&H0024BFFB,&H0024BFFB,-1,0,0,0,100,100,0,0,3,12.0,0.0,3,40,36,40,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:05.00,TamilHook,,0,0,0,,  {t_hook}  
+Dialogue: 0,0:00:00.00,0:00:05.00,TamilBadge,,0,0,0,,  தமிழில் விளக்கம்  
+""")
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        import imageio_ffmpeg
+        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+
+    fonts_dir = os.path.join(OUT_DIR, "assets", "fonts")
+    ass_esc = ass_thumb.replace("\\", "/").replace(":", "\\:")
+    fdir_esc = fonts_dir.replace("\\", "/").replace(":", "\\:")
+
+    try:
+        subprocess.run(
+            [
+                ffmpeg_bin, "-y",
+                "-i", tmp_thumb,
+                "-vf", f"ass='{ass_esc}':fontsdir='{fdir_esc}'",
+                "-frames:v", "1", "-update", "1",
+                out_path,
+            ],
+            check=True,
+            capture_output=True,
+        )
+    except Exception:
+        shutil.copy(tmp_thumb, out_path)
+    finally:
+        for p in (tmp_thumb, ass_thumb):
+            if os.path.exists(p):
+                os.remove(p)
 
 
 # ---------------------------------------------------------------------------
@@ -775,6 +853,7 @@ def run_draft_stage(issue_number: int):
         "tags": plan.get("tags", ["The One Techie Tamil", "Tamil", "UK Tamil"]),
         "thumbnail_left_text": plan.get("thumbnail_left_text", "NEW "),
         "thumbnail_right_text": plan.get("thumbnail_right_text", "UPDATE?"),
+        "thumbnail_tamil_hook": plan.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?"),
         "scenes": plan.get("scenes", []),
     }
 
@@ -893,6 +972,7 @@ def run_render_stage(issue_number: int):
         meta_payload.get("thumbnail_left_text", "NEW "),
         meta_payload.get("thumbnail_right_text", "UPDATE?"),
         thumb_path,
+        tamil_hook=meta_payload.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?"),
     )
 
     # Auto-append accurate YouTube Chapter Timestamps & Tamil SEO footer if not present
