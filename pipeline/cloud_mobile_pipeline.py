@@ -501,7 +501,7 @@ def generate_cartoon_scene(prompt: str, out_path: str, idx: int, stamp: str):
     # 2. Cloud 16:9 Cartoon Generator with automatic Retry-After cooldown (1 image / 45s per IP on free tier)
     encoded = urllib.parse.quote(full_prompt)
     url = f"https://image.pollinations.ai/prompt/{encoded}?width=1280&height=720&seed={500 + idx}&nologo=true"
-    for attempt in range(1, 5):
+    for attempt in range(1, 8):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=75) as resp:
