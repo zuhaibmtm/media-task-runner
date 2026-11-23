@@ -952,22 +952,27 @@ def run_render_stage(issue_number: int):
         os.remove(ass_path)
 
     # Upload to YouTube as Public & Clean Up
-    up = subprocess.run(
-        [
-            sys.executable,
-            os.path.join(HERE, "upload_youtube.py"),
-            "--video", final_mp4,
-            "--meta", meta_json_path,
-            "--thumb", thumb_path,
-            "--cleanup",
-            "--cleanup-files", scenes_json_path,
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    print(up.stdout)
+    try:
+        up = subprocess.run(
+            [
+                sys.executable,
+                os.path.join(HERE, "upload_youtube.py"),
+                "--video", final_mp4,
+                "--meta", meta_json_path,
+                "--thumb", thumb_path,
+                "--cleanup",
+                "--cleanup-files", scenes_json_path,
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        print(up.stdout)
+    except subprocess.CalledProcessError as e:
+        print("UPLOAD STDOUT:\n", e.stdout)
+        print("UPLOAD STDERR:\n", e.stderr, file=sys.stderr)
+        raise
     shutil.rmtree(scenes_dir, ignore_errors=True)
 
     m_vid = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up.stdout)

@@ -54,6 +54,43 @@ def get_youtube_service(secrets_path):
     return build("youtube", "v3", credentials=creds)
 
 
+def sanitize_youtube_metadata(meta: dict) -> dict:
+    """Enforce YouTube Data API v3 strict limits: title <= 100 chars, no < or >, tags <= 400 chars total."""
+    raw_title = (meta.get("title") or "The One Techie Tamil").replace("<", "").replace(">", "").strip()
+    if len(raw_title) > 100:
+        parts = [p.strip() for p in raw_title.split("|") if p.strip()]
+        # If multi-part title with '|', drop middle segment(s) while keeping first segments + channel suffix
+        while len(parts) > 2 and len(" | ".join(parts)) > 100:
+            parts.pop(-2)
+        candidate = " | ".join(parts)
+        if len(candidate) > 100:
+            candidate = candidate[:97].rsplit(" ", 1)[0].strip() + "..."
+        raw_title = candidate[:100]
+
+    raw_desc = (meta.get("description") or "").replace("<", "").replace(">", "").strip()
+    if len(raw_desc.encode("utf-8")) > 4800:
+        raw_desc = raw_desc[:2000]
+
+    clean_tags = []
+    total_tag_len = 0
+    for t in meta.get("tags", []):
+        ct = str(t).replace("<", "").replace(">", "").strip()
+        if not ct:
+            continue
+        if total_tag_len + len(ct) + 2 > 420:
+            break
+        clean_tags.append(ct)
+        total_tag_len += len(ct) + 2
+
+    return {
+        "title": raw_title,
+        "description": raw_desc,
+        "tags": clean_tags,
+        "categoryId": str(meta.get("categoryId", "25")),
+        "privacyStatus": meta.get("privacyStatus", "public"),
+    }
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", required=True, help="Path to MP4 file")
@@ -64,7 +101,8 @@ def main():
     ap.add_argument("--cleanup-files", nargs="*", default=[], help="Extra files to delete when --cleanup is set")
     args = ap.parse_args()
 
-    meta = json.load(open(args.meta, encoding="utf-8"))
+    raw_meta = json.load(open(args.meta, encoding="utf-8"))
+    meta = sanitize_youtube_metadata(raw_meta)
     youtube = get_youtube_service(args.secrets)
 
     body = {
