@@ -73,12 +73,101 @@ def close_issue(issue_number: int):
     return gh_request("PATCH", f"/issues/{issue_number}", {"state": "closed"})
 
 
+def delete_previous_bot_drafts(issue_number: int):
+    """Remove older SCRIPT_START draft comments so Issue only has the latest clean draft."""
+    try:
+        comments = list_issue_comments(issue_number)
+        for c in comments:
+            body = c.get("body", "")
+            if "<!-- SCRIPT_START -->" in body and c.get("id"):
+                gh_request("DELETE", f"/issues/comments/{c['id']}")
+                print(f"Removed older draft comment {c['id']}")
+    except Exception as e:
+        print(f"Note: could not clean older draft comments: {e}")
+
+
 # ---------------------------------------------------------------------------
-# Reference YouTube Transcript Fetcher
+# Reference YouTube Transcript & Grounded Context Fetcher
 # ---------------------------------------------------------------------------
 def extract_youtube_id(text: str) -> str:
     m = re.search(r"(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})", text or "")
     return m.group(1) if m else ""
+
+
+def discover_gemini_text_models(api_key: str) -> list:
+    preferred = [
+        "gemini-3-flash-preview",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-flash-latest",
+        "gemini-2.5-flash-lite",
+        "gemini-flash-lite-latest",
+    ]
+    excluded = ("-tts", "-image", "-embedding", "-aqa", "-live", "-robotics", "-computer-use", "gemma-3-1b", "gemma-3-4b")
+    discovered = []
+    if not api_key:
+        return preferred
+    try:
+        list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+        with urllib.request.urlopen(list_url, timeout=15) as lresp:
+            ldata = json.loads(lresp.read().decode("utf-8"))
+        for m in ldata.get("models", []):
+            name = m.get("name", "").split("/")[-1]
+            methods = m.get("supportedGenerationMethods", [])
+            if "generateContent" not in methods:
+                continue
+            if any(tok in name for tok in excluded):
+                continue
+            if name.startswith("gemini-"):
+                discovered.append(name)
+    except Exception as e:
+        print(f"Note: Gemini model discovery returned ({e})")
+
+    ordered = []
+    for p in preferred:
+        if p in discovered or not discovered:
+            ordered.append(p)
+    for d in discovered:
+        if d not in ordered and d not in ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"):
+            ordered.append(d)
+    for fallback in ("gemini-2.5-flash", "gemini-2.0-flash"):
+        if fallback not in ordered:
+            ordered.append(fallback)
+    return ordered
+
+
+def fetch_grounded_video_summary(vid: str, video_title: str, author_name: str) -> str:
+    """Use Gemini with Google Search Grounding when direct YouTube transcript is blocked on cloud IPs."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key or not video_title:
+        return ""
+    models = discover_gemini_text_models(api_key)
+    query_prompt = (
+        f"Search Google and summarize in detail the key points, real-world examples, and explanations covered in the YouTube video "
+        f"titled '{video_title}' by '{author_name}' (https://www.youtube.com/watch?v={vid}). "
+        f"Provide a thorough 400-word factual breakdown of the exact concepts and metaphors discussed."
+    )
+    for model in models[:4]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": query_prompt}]}],
+            "tools": [{"google_search": {}}],
+        }
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
+            if len(text) > 100:
+                print(f"Fetched Google-Search-grounded topic research via {model} ({len(text)} chars)")
+                return text
+        except Exception as e:
+            print(f"Grounded search note on {model} ({e})")
+    return ""
 
 
 def fetch_reference_transcript(text: str) -> str:
@@ -86,19 +175,24 @@ def fetch_reference_transcript(text: str) -> str:
     if not vid:
         return ""
     parts = []
+    video_title = ""
+    author_name = ""
     # 1. Always fetch video title & author via noembed.com (never blocked on cloud IPs)
     try:
         oembed_url = f"https://noembed.com/embed?url=https://www.youtube.com/watch?v={vid}"
         req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=15) as resp:
             oe = json.loads(resp.read().decode("utf-8", errors="replace"))
-        if oe.get("title"):
-            parts.append(f"Reference YouTube Video Title: {oe.get('title')} (Channel: {oe.get('author_name', '')})")
-            print(f"Fetched oEmbed metadata for {vid}: {oe.get('title')}")
+        video_title = oe.get("title", "")
+        author_name = oe.get("author_name", "")
+        if video_title:
+            parts.append(f"Reference YouTube Video Title: {video_title} (Channel: {author_name})")
+            print(f"Fetched oEmbed metadata for {vid}: {video_title}")
     except Exception as e:
         print(f"Note: oEmbed lookup failed for {vid}: {e}")
 
     # 2. Try youtube_transcript_api (if not blocked by cloud IP)
+    transcript_found = False
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
 
@@ -111,15 +205,24 @@ def fetch_reference_transcript(text: str) -> str:
             fetched = first_tr.fetch()
         lines = [getattr(item, "text", "") if not isinstance(item, dict) else item.get("text", "") for item in fetched]
         joined = " ".join(lines)
-        print(f"Fetched reference transcript for {vid} ({len(joined)} chars)")
-        parts.append(joined[:14000])
+        if len(joined) > 100:
+            print(f"Fetched reference transcript for {vid} ({len(joined)} chars)")
+            parts.append(joined[:15000])
+            transcript_found = True
     except Exception as e:
-        print(f"Note: Direct transcript fetch skipped on cloud IP for {vid} ({e}); using video title & topic context.")
+        print(f"Note: Direct transcript fetch skipped on cloud IP for {vid} ({e}).")
+
+    # 3. If cloud IP blocked direct transcript, run Gemini Google Search Grounding on the video title
+    if not transcript_found and video_title:
+        grounded = fetch_grounded_video_summary(vid, video_title, author_name)
+        if grounded:
+            parts.append(f"Grounded Research Summary of Video Topic:\n{grounded}")
+
     return "\n\n".join(parts)
 
 
 # ---------------------------------------------------------------------------
-# LLM JSON Caller (Gemini API -> GitHub Models -> Pollinations OpenAI Fallback)
+# LLM JSON Caller (Gemini 3 Flash / Flash-Latest -> Pollinations OpenAI Fallback)
 # ---------------------------------------------------------------------------
 def _parse_llm_json(raw_text: str) -> dict:
     raw_text = raw_text.strip()
@@ -133,24 +236,25 @@ def _parse_llm_json(raw_text: str) -> dict:
 def call_gemini_json(topic_text: str, ref_transcript: str) -> dict:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
-    system_prompt = """You are the scriptwriter and storyboard director for the Tamil YouTube channel 'The One Techie Tamil'.
-Create a complete ~3-minute Tamil voiceover script and 6-scene illustrated cartoon storyboard plan.
+    system_prompt = """You are the lead scriptwriter and storyboard director for the Tamil YouTube channel 'The One Techie Tamil'.
+Create a complete, deep-dive 3.5 to 4.5 minute Tamil voiceover script (MINIMUM 320 to 420 TAMIL WORDS) and a 6-scene illustrated cartoon storyboard plan.
 
-STRICT RULES FOR THE TAMIL SCRIPT ('script_tamil'):
+CRITICAL LENGTH & DEPTH RULES FOR 'script_tamil' (MUST BE 320–420 WORDS, NOT A SHORT SUMMARY):
 1. Write natural spoken Tamil for `ta-IN-ValluvarNeural` voiceover, separated into 8 clear paragraphs with blank lines between paragraphs.
-2. Keep common short English acronyms in uppercase Latin letters where natural (e.g., UK, EU, ILR, CAS, AI, CEO, Google, Visa) so the TTS pronounces them cleanly.
-3. Paragraph 1: Immediate 1-2 sentence hook explaining what changed and what viewers will learn in this video.
-4. Paragraph 2: Channel intro: "நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil. முக்கிய செய்திகள் மற்றும் தொழில்நுட்ப தகவல்களை உடனுக்குடன் தெரிந்துகொள்ள நமது சேனலை சப்ஸ்கிரைப் செய்யுங்கள்."
-5. Paragraph 3: Point 1 ("முதலில், ...").
-6. Paragraph 4: Point 2 ("இரண்டாவதாக, ...").
-7. Paragraph 5 (Mandatory Mid-Video Subscribe Callout): "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள்."
-8. Paragraph 6: Point 3 ("மூன்றாவதாக, ...").
-9. Paragraph 7: Point 4 ("நான்காவதாக, ...").
-10. Paragraph 8: Factual disclaimer + comment prompt + closing: "... மறக்காமல் The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள். நன்றி, வணக்கம்."
+2. Keep common short English terms/acronyms in Latin letters where natural (e.g., UK, EU, ILR, CAS, AI, Nokia 1100, Flip Phone, Google, Apple, CEO) so the TTS pronounces them cleanly.
+3. NEVER write 1-sentence body paragraphs! Every main section (Paragraphs 3, 4, 6, 7) MUST contain 4 to 5 full, detailed Tamil sentences (60 to 80 words per paragraph) with concrete real-world examples, comparisons, and practical takeaways.
+4. Paragraph 1 (Hook - 35-45 words): Strong 2-3 sentence opening hook explaining the core topic/metaphor and what viewers will learn in this video.
+5. Paragraph 2 (Channel Intro - 20-25 words): "நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil. முக்கிய செய்திகள் மற்றும் தொழில்நுட்ப தகவல்களை உடனுக்குடன் தெரிந்துகொள்ள நமது சேனலை சப்ஸ்கிரைப் செய்யுங்கள்."
+6. Paragraph 3 (Point 1 - 65-80 words, 4-5 detailed sentences): "முதலில், ..." — Explain the background, core concept, or comparison in full detail with real examples.
+7. Paragraph 4 (Point 2 - 65-80 words, 4-5 detailed sentences): "இரண்டாவதாக, ..." — Explain the first major real-world impact on daily life/users with concrete scenarios.
+8. Paragraph 5 (Mandatory Mid-Video Subscribe Callout - 20 words): "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள்."
+9. Paragraph 6 (Point 3 - 65-80 words, 4-5 detailed sentences): "மூன்றாவதாக, ..." — Explain the second major impact (e.g., education, universities, healthcare, media, or business) with specific details.
+10. Paragraph 7 (Point 4 - 65-80 words, 4-5 detailed sentences): "நான்காவதாக, ..." — Explain future outlook, jobs/skills, security/preparation, and what viewers should do.
+11. Paragraph 8 (Outro - 30-40 words): Summary note + comment question + subscribe callout: "... மறக்காமல் The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள். நன்றி, வணக்கம்."
 
 STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES):
 Each scene object must have:
-- "stamp": Short uppercase English location/topic badge (e.g. "SILICON VALLEY  •  AI FLIP PHONE ERA")
+- "stamp": Short uppercase English location/topic badge (e.g. "SILICON VALLEY  •  2030 AI REVOLUTION")
 - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
 - "image_prompt": Detailed 16:9 European graphic-novel bold-outline 2D cartoon illustration prompt (Papiermilliarden / Tintin financial thriller style, hand-drawn ink outlines, cel-shaded lighting, rich background detail, NO speech bubbles, NO long text).
 
@@ -161,38 +265,25 @@ Return ONLY valid JSON with keys:
   "tags": ["The One Techie Tamil", "Tamil News", "Tamil Tech"],
   "thumbnail_left_text": "SHORT WHITE ",
   "thumbnail_right_text": "REDWORD?",
-  "script_tamil": "8-paragraph Tamil script...",
+  "script_tamil": "Full 8-paragraph Tamil script (320-420 words)...",
   "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "..." } ]
 }"""
 
     user_content = f"USER TOPIC / INPUT:\n{topic_text}\n\n"
     if ref_transcript:
-        user_content += f"REFERENCE VIDEO CONTEXT / TRANSCRIPT:\n{ref_transcript}\n"
+        user_content += f"REFERENCE VIDEO CONTEXT / TRANSCRIPT (Base your 4 points directly on these real points and examples):\n{ref_transcript}\n"
 
     last_err = None
 
-    # 1. Try Gemini API if GEMINI_API_KEY is present (auto-discover available models first)
+    # 1. Try Gemini API using active non-TTS text models
     if api_key:
-        models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash-latest", "gemini-pro"]
-        try:
-            list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
-            with urllib.request.urlopen(list_url, timeout=15) as lresp:
-                ldata = json.loads(lresp.read().decode("utf-8"))
-            discovered = [
-                m["name"].split("/")[-1]
-                for m in ldata.get("models", [])
-                if "generateContent" in m.get("supportedGenerationMethods", []) and "gemini" in m.get("name", "")
-            ]
-            if discovered:
-                models = discovered[:4] + models
-        except Exception as e:
-            print(f"Note: Gemini model discovery returned ({e})")
-
+        models = discover_gemini_text_models(api_key)
+        print(f"Trying Gemini text models in order: {models[:6]}")
         for model in models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
             payload = {
                 "contents": [{"role": "user", "parts": [{"text": system_prompt + "\n\n" + user_content}]}],
-                "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json"},
+                "generationConfig": {"temperature": 0.45, "responseMimeType": "application/json"},
             }
             try:
                 req = urllib.request.Request(
@@ -204,7 +295,12 @@ Return ONLY valid JSON with keys:
                 with urllib.request.urlopen(req, timeout=90) as resp:
                     body = json.loads(resp.read().decode("utf-8"))
                 raw_text = body["candidates"][0]["content"]["parts"][0]["text"]
-                return _parse_llm_json(raw_text)
+                plan = _parse_llm_json(raw_text)
+                if isinstance(plan.get("script_tamil"), list):
+                    plan["script_tamil"] = "\n\n".join(plan["script_tamil"])
+                word_cnt = len(plan.get("script_tamil", "").split())
+                print(f"Success with Gemini model {model} ({word_cnt} Tamil words)")
+                return plan
             except Exception as e:
                 last_err = e
                 print(f"Gemini model {model} note ({e}), trying next...")
@@ -431,6 +527,60 @@ def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out
 # ---------------------------------------------------------------------------
 # Stage 1 & Stage 2 Entrypoints
 # ---------------------------------------------------------------------------
+def expand_tamil_script_if_short(script_tamil: str, topic_input: str, ref_transcript: str) -> str:
+    words = script_tamil.split()
+    if len(words) >= 250:
+        return script_tamil
+    print(f"Initial script has {len(words)} words (<250); running deep-dive expansion pass...")
+    expand_prompt = f"""Expand the following Tamil voiceover script for 'The One Techie Tamil' into a full 340 to 420 word deep-dive script (~3.5 to 4.5 minutes).
+Keep the exact 8-paragraph structure:
+1. Hook (35-45 words)
+2. Channel Intro ("நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil...")
+3. Point 1 ("முதலில், ..." - expand to 4-5 detailed sentences, 70-85 words, with concrete real-world examples)
+4. Point 2 ("இரண்டாவதாக, ..." - expand to 4-5 detailed sentences, 70-85 words, with real scenarios)
+5. Mid-video Subscribe Callout ("இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள்.")
+6. Point 3 ("மூன்றாவதாக, ..." - expand to 4-5 detailed sentences, 70-85 words)
+7. Point 4 ("நான்காவதாக, ..." - expand to 4-5 detailed sentences, 70-85 words)
+8. Outro ("... மறக்காமல் The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள். நன்றி, வணக்கம்.")
+
+TOPIC & CONTEXT:
+{topic_input}
+{ref_transcript[:6000]}
+
+CURRENT SHORT DRAFT TO EXPAND:
+{script_tamil}
+
+Return ONLY valid JSON: {{"script_tamil": "expanded 8-paragraph Tamil script..."}}"""
+
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if api_key:
+        for model in discover_gemini_text_models(api_key)[:4]:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+                payload = {
+                    "contents": [{"role": "user", "parts": [{"text": expand_prompt}]}],
+                    "generationConfig": {"temperature": 0.45, "responseMimeType": "application/json"},
+                }
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=90) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+                obj = _parse_llm_json(body["candidates"][0]["content"]["parts"][0]["text"])
+                expanded = obj.get("script_tamil", "")
+                if isinstance(expanded, list):
+                    expanded = "\n\n".join(expanded)
+                if len(expanded.split()) > len(words):
+                    print(f"Expanded script to {len(expanded.split())} words via {model}")
+                    return expanded.strip()
+            except Exception as e:
+                print(f"Expansion note on {model}: {e}")
+    return script_tamil
+
+
 def run_draft_stage(issue_number: int):
     title = os.environ.get("ISSUE_TITLE", "").strip()
     body = os.environ.get("ISSUE_BODY", "").strip()
@@ -440,6 +590,11 @@ def run_draft_stage(issue_number: int):
     plan = call_gemini_json(topic_input, ref_transcript)
 
     script_tamil = plan["script_tamil"].strip()
+    script_tamil = expand_tamil_script_if_short(script_tamil, topic_input, ref_transcript)
+    word_count = len(script_tamil.split())
+    est_sec = int(word_count * 0.72)
+    est_min, est_rem = divmod(est_sec, 60)
+
     meta_payload = {
         "title": plan.get("title", "UK & Tech Update in Tamil | The One Techie Tamil"),
         "description": plan.get("description", ""),
@@ -449,9 +604,12 @@ def run_draft_stage(issue_number: int):
         "scenes": plan.get("scenes", []),
     }
 
+    delete_previous_bot_drafts(issue_number)
+
     comment_md = f"""### 📝 Tamil Script Ready for Review (`The One Techie Tamil`)
 
-**Proposed Title:** `{meta_payload['title']}`
+- **Proposed Title:** `{meta_payload['title']}`
+- **Script Length:** `{word_count} Tamil words` (Estimated video duration: **`~{est_min}m {est_rem:02d}s`**)
 
 ---
 
@@ -476,7 +634,7 @@ def run_draft_stage(issue_number: int):
 </details>
 """
     post_issue_comment(issue_number, comment_md)
-    print(f"Posted draft Tamil script to Issue #{issue_number}")
+    print(f"Posted draft Tamil script ({word_count} words) to Issue #{issue_number}")
 
 
 def run_render_stage(issue_number: int):
