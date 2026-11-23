@@ -267,6 +267,7 @@ Return ONLY valid JSON with keys:
   "thumbnail_left_text": "SHORT WHITE ",
   "thumbnail_right_text": "REDWORD?",
   "thumbnail_tamil_hook": "2-3 word catchy Tamil hook (e.g. முழு உண்மை என்ன?)",
+  "reel_script_tamil": "Punchy 45-60 word (~35 sec) Tamil summary script for YouTube Shorts/Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காமல் சப்ஸ்கிரைப் செய்யுங்கள்!",
   "script_tamil": "Full 8-paragraph Tamil script (320-420 words)...",
   "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "..." } ]
 }"""
@@ -834,6 +835,218 @@ Return ONLY valid JSON: {{"script_tamil": "polished 8-paragraph Tamil script..."
     return script_tamil
 
 
+def _load_ttf(candidates, size):
+    for fp in candidates:
+        if os.path.exists(fp):
+            return ImageFont.truetype(fp, size)
+    return ImageFont.load_default()
+
+
+def build_vertical_reel(
+    scene_paths: list,
+    reel_script: str,
+    left_txt: str,
+    right_txt: str,
+    music_path: str,
+    out_mp4: str,
+) -> float:
+    """Render a 1080x1920 (9:16) ~35s vertical Tamil YouTube Short / Reel reusing the full video's cartoon scenes."""
+    W, H, FPS = 1080, 1920, 24
+    reel_mp3 = os.path.join(OUT_DIR, "cloud_reel_voiceover.mp3")
+    reel_srt = os.path.join(OUT_DIR, "cloud_reel_transcript.srt")
+    reel_ass = os.path.join(OUT_DIR, "cloud_reel_transcript.ass")
+    reel_raw = os.path.join(OUT_DIR, "cloud_reel_raw.mp4")
+
+    total_dur, _ = asyncio.run(generate_tamil_tts(reel_script.strip(), reel_mp3, reel_srt))
+    # Cap Shorts cleanly under 58s
+    total_dur = min(58.0, max(12.0, total_dur))
+
+    # Build vertical 1080x1920 Option 4 mobile-safe ASS subtitles (above Shorts bottom UI)
+    raw = open(reel_srt, encoding="utf-8").read().replace("\r\n", "\n")
+    pattern = re.compile(
+        r"(\d+)\s+(\d{2}:\d{2}:\d{2},\d{3})\s+-->\s+(\d{2}:\d{2}:\d{2},\d{3})\s+([\s\S]*?)(?=\n\n|\Z)"
+    )
+
+    def to_sec(t_str: str) -> float:
+        hh, mm, rest = t_str.split(":")
+        ss, mss = rest.split(",")
+        return int(hh) * 3600 + int(mm) * 60 + int(ss) + int(mss) / 1000.0
+
+    ass_header = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: ReelPill,Nirmala UI,52,&H00FFFFFF,&H000000FF,&H28080C14,&HB8080C18,-1,0,0,0,100,100,0,0,3,14.0,0.0,2,60,110,390,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    events = []
+    for m in pattern.finditer(raw):
+        st = fmt_ass_time(to_sec(m.group(2)))
+        et = fmt_ass_time(to_sec(m.group(3)))
+        txt = " ".join(m.group(4).strip().split()).replace(",", " ")
+        words = txt.split()
+        if len(txt) > 24 and len(words) >= 3:
+            mid = len(words) // 2
+            txt = " ".join(words[:mid]) + r"\N" + " ".join(words[mid:])
+        if txt:
+            events.append(f"Dialogue: 0,{st},{et},ReelPill,,0,0,0,,  {txt}  ")
+    with open(reel_ass, "w", encoding="utf-8") as f:
+        f.write(ass_header + "\n".join(events) + "\n")
+
+    def load_vscene(path):
+        im = Image.open(path).convert("RGB")
+        tw, th = int(W * 1.18), int(H * 1.18)
+        iw, ih = im.size
+        sc = max(tw / iw, th / ih)
+        im = im.resize((int(iw * sc), int(ih * sc)), Image.LANCZOS)
+        x0 = (im.size[0] - tw) // 2
+        y0 = (im.size[1] - th) // 2
+        return im.crop((x0, y0, x0 + tw, y0 + th))
+
+    imgs = [load_vscene(p) for p in scene_paths if os.path.exists(p)]
+    motions = ["zoom_in", "pan_right", "zoom_out", "pan_left", "drama_push", "zoom_in"]
+
+    def cam_frame(img_hi, motion, prog):
+        e = 0.5 - 0.5 * math.cos(math.pi * prog)
+        bw, bh = img_hi.size
+        if motion == "zoom_in":
+            z, px, py = 1.0 + 0.14 * e, 0.0, 0.0
+        elif motion == "zoom_out":
+            z, px, py = 1.14 - 0.14 * e, 0.0, 0.0
+        elif motion == "pan_right":
+            z, px, py = 1.08, -0.7 + 1.4 * e, 0.0
+        elif motion == "pan_left":
+            z, px, py = 1.08, 0.7 - 1.4 * e, 0.0
+        else:
+            z, px, py = 1.02 + 0.16 * (prog ** 0.8), 0.0, -0.02 * e
+        cw, ch = int(bw / z), int(bh / z)
+        dx, dy = max(0, (bw - cw) // 2), max(0, (bh - ch) // 2)
+        x0 = max(0, min(bw - cw, (bw - cw) // 2 + int(dx * px)))
+        y0 = max(0, min(bh - ch, (bh - ch) // 2 + int(dy * py)))
+        return img_hi.crop((x0, y0, x0 + cw, y0 + ch)).resize((W, H), Image.BILINEAR)
+
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    for i in range(420):
+        a = int(225 * ((1.0 - i / 420) ** 1.3))
+        od.line([(0, i), (W, i)], fill=(5, 9, 20, a))
+    for i in range(480):
+        a = int(210 * ((i / 480) ** 1.4))
+        od.line([(0, H - 480 + i), (W, H - 480 + i)], fill=(5, 9, 20, a))
+
+    blk_fonts = [
+        r"C:\Windows\Fonts\ariblk.ttf",
+        r"C:\Windows\Fonts\segoeuib.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+    ]
+    ui_fonts = [
+        r"C:\Windows\Fonts\segoeuib.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+    ]
+    f_ch = _load_ttf(ui_fonts, 32)
+    f_cta = _load_ttf(ui_fonts, 32)
+
+    # Top red + gold channel pill
+    od.rounded_rectangle([240, 110, 840, 174], radius=32, fill=(220, 38, 38, 240), outline=(251, 191, 36, 255), width=3)
+    ch_txt = "THE ONE TECHIE TAMIL"
+    cw_t = od.textbbox((0, 0), ch_txt, font=f_ch)[2]
+    od.text(((W - cw_t) // 2, 121), ch_txt, font=f_ch, fill=(255, 255, 255, 255))
+
+    # Auto-fitted 2-tone top hook headline
+    p1 = (left_txt or "NEW ").upper()
+    if not p1.endswith(" "):
+        p1 += " "
+    p2 = (right_txt or "UPDATE?").upper()
+    f_blk = _load_ttf(blk_fonts, 72)
+    total_w, w1 = 0, 0
+    for sz in (76, 66, 58, 50, 44):
+        f_blk = _load_ttf(blk_fonts, sz)
+        bb = od.textbbox((0, 0), p1 + p2, font=f_blk, stroke_width=6)
+        total_w = bb[2] - bb[0]
+        bb2 = od.textbbox((0, 0), p2, font=f_blk, stroke_width=6)
+        w1 = total_w - (bb2[2] - bb2[0])
+        if total_w <= 980:
+            break
+    x0 = max(40, (W - total_w) // 2)
+    od.text((x0, 200), p1, font=f_blk, fill=(255, 255, 255, 255), stroke_width=6, stroke_fill=(0, 0, 0, 255))
+    od.text((x0 + w1, 200), p2, font=f_blk, fill=(251, 191, 36, 255), stroke_width=6, stroke_fill=(0, 0, 0, 255))
+
+    # Bottom CTA bar with drawn crisp gold play triangle (no missing glyph box)
+    od.rounded_rectangle([120, 1620, 960, 1692], radius=36, fill=(10, 16, 32, 232), outline=(251, 191, 36, 235), width=3)
+    cta_txt = "WATCH FULL VIDEO ON CHANNEL"
+    ctaw = od.textbbox((0, 0), cta_txt, font=f_cta)[2]
+    cta_x = (W - (ctaw + 36)) // 2
+    od.text((cta_x, 1635), cta_txt, font=f_cta, fill=(251, 191, 36, 255))
+    tx = cta_x + ctaw + 16
+    od.polygon([(tx, 1642), (tx, 1670), (tx + 22, 1656)], fill=(251, 191, 36, 255))
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        import imageio_ffmpeg
+        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+
+    cmd = [
+        ffmpeg_bin, "-y",
+        "-f", "rawvideo", "-vcodec", "rawvideo",
+        "-s", f"{W}x{H}", "-pix_fmt", "rgb24", "-r", str(FPS),
+        "-i", "-",
+        "-i", reel_mp3,
+        "-stream_loop", "-1", "-i", music_path,
+        "-filter_complex", "[1:a]volume=1.0[v];[2:a]volume=0.14[m];[v][m]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+        "-map", "0:v:0", "-map", "[aout]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k",
+        "-shortest", reel_raw,
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    n_frames = int(total_dur * FPS)
+    n_sc = len(imgs)
+    sc_dur = total_dur / max(1, n_sc)
+    for f_idx in range(n_frames):
+        t = f_idx / FPS
+        s_idx = min(n_sc - 1, int(t / sc_dur))
+        el = t - s_idx * sc_dur
+        prog = min(1.0, max(0.0, el / sc_dur))
+        fr = cam_frame(imgs[s_idx], motions[s_idx % len(motions)], prog)
+        if s_idx > 0 and el < 0.35:
+            prev = cam_frame(imgs[s_idx - 1], motions[(s_idx - 1) % len(motions)], 1.0)
+            fr = Image.blend(prev, fr, el / 0.35)
+        rgba = Image.alpha_composite(fr.convert("RGBA"), ov).convert("RGB")
+        d = ImageDraw.Draw(rgba)
+        bw = int(W * min(1.0, t / max(0.1, total_dur)))
+        d.rectangle([0, H - 10, bw, H], fill=(251, 191, 36))
+        proc.stdin.write(rgba.tobytes())
+    proc.stdin.close()
+    if proc.wait() != 0:
+        raise RuntimeError("ffmpeg raw reel render failed")
+
+    # Burn vertical ASS subtitles
+    subprocess.run(
+        [
+            ffmpeg_bin, "-y",
+            "-i", reel_raw,
+            "-vf", "ass=output/cloud_reel_transcript.ass:fontsdir=output/assets/fonts",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            "-c:a", "copy",
+            out_mp4,
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+    for tmpf in (reel_raw, reel_ass):
+        if os.path.exists(tmpf):
+            os.remove(tmpf)
+    return total_dur
+
+
 def run_draft_stage(issue_number: int):
     title = os.environ.get("ISSUE_TITLE", "").strip()
     body = os.environ.get("ISSUE_BODY", "").strip()
@@ -856,6 +1069,7 @@ def run_draft_stage(issue_number: int):
         "thumbnail_left_text": plan.get("thumbnail_left_text", "NEW "),
         "thumbnail_right_text": plan.get("thumbnail_right_text", "UPDATE?"),
         "thumbnail_tamil_hook": plan.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?"),
+        "reel_script_tamil": plan.get("reel_script_tamil", ""),
         "scenes": plan.get("scenes", []),
     }
 
@@ -1052,7 +1266,7 @@ def run_render_stage(issue_number: int):
     if os.path.exists(ass_path):
         os.remove(ass_path)
 
-    # Upload to YouTube as Public & Clean Up
+    # Upload Full Video to YouTube as Public & Clean Up
     try:
         up = subprocess.run(
             [
@@ -1074,15 +1288,87 @@ def run_render_stage(issue_number: int):
         print("UPLOAD STDOUT:\n", e.stdout)
         print("UPLOAD STDERR:\n", e.stderr, file=sys.stderr)
         raise
-    shutil.rmtree(scenes_dir, ignore_errors=True)
 
     m_vid = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up.stdout)
     vid = m_vid.group(1) if m_vid else ""
     yt_url = f"https://www.youtube.com/watch?v={vid}" if vid else "(check workflow logs)"
 
+    # Build & Upload Companion 9:16 Summary YouTube Short / Reel (reusing generated cartoon scenes!)
+    reel_url = ""
+    reel_vid = ""
+    try:
+        reel_script = (meta_payload.get("reel_script_tamil") or "").strip()
+        if len(reel_script.split()) < 20:
+            # Fallback summary from Paragraph 1 + Paragraph 3 + CTA
+            paras = [p.strip() for p in script_tamil.split("\n\n") if p.strip()]
+            hook_p = paras[0] if paras else script_tamil[:240]
+            mid_p = paras[2] if len(paras) > 2 else ""
+            reel_script = (
+                f"{hook_p}\n\n"
+                f"{' '.join(mid_p.split()[:25])}\n\n"
+                "இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காமல் சப்ஸ்கிரைப் செய்யுங்கள்!"
+            )
+
+        reel_mp4 = os.path.join(OUT_DIR, "cloud_reel.mp4")
+        reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
+        scene_abs_paths = [os.path.join(ROOT, se["image"]) for se in scene_entries]
+
+        reel_dur = build_vertical_reel(
+            scene_abs_paths,
+            reel_script,
+            meta_payload.get("thumbnail_left_text", "NEW "),
+            meta_payload.get("thumbnail_right_text", "UPDATE?"),
+            music_path,
+            reel_mp4,
+        )
+        print(f"Rendered companion YouTube Short/Reel ({reel_dur:.1f}s, 1080x1920) -> {reel_mp4}")
+
+        short_title_base = meta_payload["title"].split("|")[0].strip()
+        short_title = f"{short_title_base} #Shorts | The One Techie Tamil"
+        short_desc = (
+            f"🎬 முழு வீடியோ (Watch Full Video): {yt_url}\n\n"
+            f"{reel_script}\n\n"
+            "#Shorts #TheOneTechieTamil #TamilShorts #TamilTech #TamilNews"
+        )
+        reel_meta = {
+            "title": short_title,
+            "description": short_desc,
+            "tags": ["Shorts", "Tamil Shorts", "The One Techie Tamil", *base_tags[:8]],
+            "categoryId": "25",
+            "privacyStatus": "public",
+            "defaultLanguage": "ta",
+            "defaultAudioLanguage": "ta",
+        }
+        with open(reel_meta_path, "w", encoding="utf-8") as f:
+            json.dump(reel_meta, f, ensure_ascii=False, indent=2)
+
+        up_reel = subprocess.run(
+            [
+                sys.executable,
+                os.path.join(HERE, "upload_youtube.py"),
+                "--video", reel_mp4,
+                "--meta", reel_meta_path,
+                "--cleanup",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        print(up_reel.stdout)
+        m_rv = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up_reel.stdout)
+        reel_vid = m_rv.group(1) if m_rv else ""
+        if reel_vid:
+            reel_url = f"https://www.youtube.com/shorts/{reel_vid}"
+    except Exception as e:
+        print(f"Note: Companion Short/Reel upload skipped due to error: {e}", file=sys.stderr)
+
+    shutil.rmtree(scenes_dir, ignore_errors=True)
+
+    reel_md = f"\n- **YouTube Short / Reel:** {reel_url}" if reel_url else ""
     post_issue_comment(
         issue_number,
-        f"🎉 **Uploaded to YouTube (Public)!**\n\n- **Watch Live:** {yt_url}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
+        f"🎉 **Uploaded to YouTube (Public)!**\n\n- **Watch Full Video:** {yt_url}{reel_md}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
     )
     close_issue(issue_number)
 
