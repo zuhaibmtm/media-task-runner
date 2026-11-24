@@ -8,7 +8,7 @@ Stage 1 (--mode draft):
 
 Stage 2 (--mode render):
   Triggered when you reply "/approve" on the Issue from your phone (after optionally editing the script).
-  Generates ta-IN-ValluvarNeural MP3 + 5-word Tamil SRT, generates 6 16:9 bold-outline cartoon scenes
+  Generates ta-SG-AnbuNeural MP3 + 5-word Tamil SRT, generates 6 16:9 bold-outline cartoon scenes
   + thumbnail, renders the 1080p storyboard video, uploads to YouTube as Public, and replies with the link.
 """
 import argparse
@@ -241,7 +241,7 @@ def call_gemini_json(topic_text: str, ref_transcript: str) -> dict:
 Create a complete, deep-dive 3.5 to 4.5 minute Tamil voiceover script (MINIMUM 320 to 420 TAMIL WORDS) and a 6-scene illustrated cartoon storyboard plan.
 
 CRITICAL LENGTH & DEPTH RULES FOR 'script_tamil' (MUST BE 320–420 WORDS, NOT A SHORT SUMMARY):
-1. Write natural spoken Tamil for `ta-IN-ValluvarNeural` voiceover, separated into 8 clear paragraphs with blank lines between paragraphs.
+1. Write natural spoken Tamil for `ta-SG-AnbuNeural` voiceover, separated into 8 clear paragraphs with blank lines between paragraphs.
 2. Keep common short English terms/acronyms in Latin letters where natural (e.g., UK, EU, ILR, CAS, AI, Nokia 1100, Flip Phone, Google, Apple, CEO) so the TTS pronounces them cleanly.
 3. NEVER write 1-sentence body paragraphs! Every main section (Paragraphs 3, 4, 6, 7) MUST contain 4 to 5 full, detailed Tamil sentences (60 to 80 words per paragraph) with concrete real-world examples, comparisons, and practical takeaways.
 4. Paragraph 1 (Hook - 35-45 words): Strong 2-3 sentence opening hook explaining the core topic/metaphor and what viewers will learn in this video.
@@ -342,7 +342,7 @@ Return ONLY valid JSON with keys:
 
 
 # ---------------------------------------------------------------------------
-# Audio & Subtitle Generation (ta-IN-ValluvarNeural)
+# Audio & Subtitle Generation (ta-SG-AnbuNeural)
 # ---------------------------------------------------------------------------
 def fmt_srt_time(sec: float) -> str:
     ms = int(round(sec * 1000))
@@ -435,10 +435,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
-    """Generate ta-IN-ValluvarNeural MP3 and exact word-boundary-synced Tamil SRT subtitles."""
+    """Generate ta-SG-AnbuNeural MP3 and exact word-boundary-synced Tamil SRT subtitles."""
     communicate = edge_tts.Communicate(
         script_text.strip(),
-        "ta-IN-ValluvarNeural",
+        "ta-SG-AnbuNeural",
         boundary="WordBoundary",
     )
     word_events = []
@@ -856,7 +856,7 @@ def polish_tamil_literature_for_voiceover(script_tamil: str) -> str:
         return script_tamil
 
     polish_prompt = f"""You are a senior Tamil literature editor and professional voiceover director for 'The One Techie Tamil'.
-Review and polish the Tamil script below so that it has flawless Tamil grammar, natural spoken fluency, and sounds crystal-clear when spoken by the `ta-IN-ValluvarNeural` voice engine.
+Review and polish the Tamil script below so that it has flawless Tamil grammar, natural spoken fluency, and sounds crystal-clear when spoken by the `ta-SG-AnbuNeural` voice engine.
 
 STRICT TAMIL LITERATURE & VOICEOVER POLISH RULES:
 1. Fix all Tamil grammar, Sandhi rules (வல்லினம் மிகும் மற்றும் மிகா இடங்கள்), verb endings, and awkward machine-translated sentence structures so it reads like natural, authoritative Tamil journalism (இயல்பான தமிழ் நடை).
@@ -1225,23 +1225,47 @@ def run_draft_stage(issue_number: int):
     print(f"Posted draft Tamil script ({word_count} words) to Issue #{issue_number}")
 
 
-def extract_issue_video_urls(issue_body: str, comments: list) -> list:
-    """Collect video attachment URLs (.mp4/.mov/.webm or GitHub user-attachments) from Issue body and comments."""
-    texts = [issue_body or ""] + [c.get("body", "") for c in comments]
+def extract_issue_video_urls(issue_body: str, comments: list, comment_body: str = "") -> list:
+    """Collect video attachment URLs from Issue body, comments, and latest /approve comment."""
+    texts = [issue_body or ""] + [c.get("body", "") for c in comments] + [comment_body or ""]
     urls = []
     seen = set()
-    # Match markdown links/urls for user-attachments/assets or direct .mp4/.mov/.webm links
+    # Match GitHub user-attachments (assets/files), repo /assets/ uploads, or direct .mp4/.mov/.webm links
     pat = re.compile(
-        r"https://(?:github\.com/user-attachments/assets/[A-Za-z0-9-]+|[^\s\)\"'>]+\.(?:mp4|mov|webm)(?:\?[^\s\)\"'>]*)?)",
+        r"https://(?:"
+        r"github\.com/user-attachments/(?:assets|files)/[^\s\)\"'>]+"
+        r"|github\.com/[^/\s]+/[^/\s]+/assets/\d+/[A-Za-z0-9-]+"
+        r"|objects\.githubusercontent\.com/[^\s\)\"'>]+"
+        r"|[^\s\)\"'>]+\.(?:mp4|mov|webm)(?:\?[^\s\)\"'>]*)?"
+        r")",
         re.IGNORECASE,
     )
     for txt in texts:
         for m in pat.finditer(txt):
-            u = m.group(0).strip()
+            u = m.group(0).strip().rstrip(".,;:")
             if u not in seen:
                 seen.add(u)
                 urls.append(u)
+    print(f"Detected {len(urls)} candidate video URL(s) in Issue: {urls}")
     return urls[:6]
+
+
+def _fetch_url_bytes_clean_redirect(url: str, token: str = "") -> tuple:
+    """Download URL while stripping Authorization header on cross-domain S3/CDN redirects."""
+    class StripAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+            if new_req is not None and "github.com" not in urllib.parse.urlparse(newurl).netloc:
+                new_req.remove_header("Authorization")
+            return new_req
+
+    opener = urllib.request.build_opener(StripAuthOnRedirect())
+    req = urllib.request.Request(url, headers={"User-Agent": "TheOneTechieTamil-Pipeline"})
+    if token and "github.com" in urllib.parse.urlparse(url).netloc:
+        req.add_header("Authorization", f"Bearer {token}")
+    with opener.open(req, timeout=90) as resp:
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        return resp.read(), ctype
 
 
 def download_flow_clips(urls: list, scenes_dir: str, ffmpeg_bin: str) -> list:
@@ -1249,31 +1273,52 @@ def download_flow_clips(urls: list, scenes_dir: str, ffmpeg_bin: str) -> list:
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     downloaded = []
     for i, url in enumerate(urls, start=1):
-        clip_rel = f"output/cloud_story_scenes/flow_clip_{i:02d}.mp4"
+        clip_rel = f"output/cloud_story_scenes/flow_clip_{len(downloaded)+1:02d}.mp4"
         clip_abs = os.path.join(ROOT, clip_rel)
-        frame_rel = f"output/cloud_story_scenes/scene_{i:02d}.png"
+        frame_rel = f"output/cloud_story_scenes/scene_{len(downloaded)+1:02d}.png"
         frame_abs = os.path.join(ROOT, frame_rel)
         try:
-            headers = {"User-Agent": "TheOneTechieTamil-Pipeline"}
-            if token and "github.com" in url:
-                headers["Authorization"] = f"Bearer {token}"
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=90) as resp:
-                ctype = (resp.headers.get("Content-Type") or "").lower()
-                raw = resp.read()
+            raw, ctype = _fetch_url_bytes_clean_redirect(url, token)
+            # Retry without auth if GitHub user-attachments rejects Bearer token
+            if len(raw) < 10000:
+                raw, ctype = _fetch_url_bytes_clean_redirect(url, "")
+        except Exception as e:
+            print(f"Download with auth failed for {url} ({e}), retrying without auth...")
+            try:
+                raw, ctype = _fetch_url_bytes_clean_redirect(url, "")
+            except Exception as e2:
+                print(f"Note: skipped attachment {url} ({e2})")
+                continue
+
+        try:
             if len(raw) < 10000 or ("image/" in ctype and "video" not in ctype):
+                print(f"Skipped non-video attachment {url} (type={ctype}, bytes={len(raw)})")
                 continue
             with open(clip_abs, "wb") as f:
                 f.write(raw)
-            # Extract first crisp frame as PNG for thumbnail & fallback
+            # Verify it is a real video stream with ffmpeg and extract first crisp frame
+            probe = subprocess.run(
+                [ffmpeg_bin, "-i", clip_abs],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            if "Video:" not in probe.stderr:
+                print(f"Skipped {url}: not a valid video stream")
+                os.remove(clip_abs)
+                continue
             subprocess.run(
-                [ffmpeg_bin, "-y", "-ss", "0.3", "-i", clip_abs, "-vframes", "1", frame_abs],
+                [ffmpeg_bin, "-y", "-ss", "0.2", "-i", clip_abs, "-vframes", "1", frame_abs],
                 capture_output=True,
                 check=False,
             )
+            if not os.path.exists(frame_abs):
+                subprocess.run(
+                    [ffmpeg_bin, "-y", "-i", clip_abs, "-vframes", "1", frame_abs],
+                    capture_output=True,
+                    check=False,
+                )
             if os.path.exists(frame_abs):
                 downloaded.append((clip_rel, frame_rel))
-                print(f"Downloaded Google AI Flow clip {i} ({len(raw)//1024} KB) -> {clip_rel}")
+                print(f"Downloaded Google AI Flow clip {len(downloaded)} ({len(raw)//1024} KB, type={ctype}) -> {clip_rel}")
         except Exception as e:
             print(f"Note: skipped attachment {url} ({e})")
     return downloaded
@@ -1305,7 +1350,7 @@ def run_render_stage(issue_number: int):
 
     post_issue_comment(
         issue_number,
-        "⏳ **Confirmed!** Generating `ta-IN-ValluvarNeural` MP3, 6 illustrated cartoon scenes, rendering `1920×1080` storyboard video, and uploading to **The One Techie Tamil**...",
+        "⏳ **Confirmed!** Generating `ta-SG-AnbuNeural` MP3, 6 illustrated cartoon scenes, rendering `1920×1080` storyboard video, and uploading to **The One Techie Tamil**...",
     )
 
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -1344,10 +1389,18 @@ def run_render_stage(issue_number: int):
         ffmpeg_bin_early = imageio_ffmpeg.get_ffmpeg_exe()
 
     issue_body = os.environ.get("ISSUE_BODY", "").strip()
-    attached_urls = extract_issue_video_urls(issue_body, comments)
+    if not issue_body:
+        try:
+            issue_obj = gh_request("GET", f"/issues/{issue_number}")
+            issue_body = (issue_obj.get("body") or "").strip()
+        except Exception:
+            pass
+    attached_urls = extract_issue_video_urls(issue_body, comments, latest_comment)
     flow_clips = download_flow_clips(attached_urls, scenes_dir, ffmpeg_bin_early) if attached_urls else []
     if flow_clips:
         print(f"Using {len(flow_clips)} Google AI Flow moving-character clip(s) from Issue!")
+    else:
+        print("No Flow video clips downloaded; using generated cartoon scenes.")
 
     scene_entries = []
     n_scenes = len(raw_scenes)
@@ -1581,9 +1634,10 @@ def run_render_stage(issue_number: int):
     shutil.rmtree(scenes_dir, ignore_errors=True)
 
     reel_md = f"\n- **YouTube Short / Reel:** {reel_url}" if reel_url else (f"\n- **YouTube Short / Reel Note:** Skipped ({reel_err})" if reel_err else "")
+    flow_note = f"\n- **AI Flow Clips Used:** `{len(flow_clips)} / {n_scenes} scenes`" if flow_clips else ""
     post_issue_comment(
         issue_number,
-        f"🎉 **Uploaded to YouTube (Public)!**\n\n- **Watch Full Video:** {yt_url}{reel_md}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
+        f"🎉 **Uploaded to YouTube (Public)!**\n\n- **Watch Full Video:** {yt_url}{reel_md}{flow_note}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
     )
     close_issue(issue_number)
 
