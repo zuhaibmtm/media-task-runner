@@ -257,7 +257,7 @@ STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES):
 Each scene object must have:
 - "stamp": Short uppercase English location/topic badge (e.g. "SILICON VALLEY  •  2030 AI REVOLUTION")
 - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
-- "image_prompt": Detailed 16:9 European graphic-novel bold-outline 2D cartoon illustration prompt (Papiermilliarden / Tintin financial thriller style, hand-drawn ink outlines, cel-shaded lighting, rich background detail, NO speech bubbles, NO long text).
+- "image_prompt": Detailed 16:9 vibrant colorful modern animated cartoon illustration prompt (bright daylight or warm studio lighting, expressive friendly characters, bold clean ink outlines, rich colorful background, cheerful high-contrast look, NO dark/scary horror mood, NO speech bubbles, NO long text).
 
 Return ONLY valid JSON with keys:
 {
@@ -521,8 +521,8 @@ async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
 def generate_cartoon_scene(prompt: str, out_path: str, idx: int, stamp: str):
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     full_prompt = (
-        "16:9 widescreen European graphic-novel style 2D cartoon illustration, bold hand-drawn black ink outlines, "
-        "dramatic cel-shaded thriller lighting, rich architectural background, no speech bubbles: " + prompt
+        "16:9 widescreen vibrant colorful modern animated cartoon illustration, bright natural daylight or warm studio lighting, "
+        "bold clean outlines, cheerful high-contrast colors, expressive characters, no dark horror shadows, no speech bubbles: " + prompt
     )
 
     # 1. Try Gemini Image Generation (gemini-2.5-flash-image) if enabled on the key
@@ -583,23 +583,26 @@ def generate_cartoon_scene(prompt: str, out_path: str, idx: int, stamp: str):
             print(f"Scene {idx} attempt {attempt} note ({e}), retrying in 15s...")
             time.sleep(15)
 
-    # 3. Fallback procedural nocturnal graphic-novel skyline illustration
-    im = Image.new("RGB", (1920, 1080), (12, 18, 34))
+    # 3. Fallback bright daylight colorful modern city/tech illustration
+    im = Image.new("RGB", (1920, 1080), (56, 139, 224))
     d = ImageDraw.Draw(im)
     for y in range(1080):
-        r = int(12 + 24 * (y / 1080))
-        g = int(18 + 32 * (y / 1080))
-        b = int(38 + 52 * (y / 1080))
+        t = y / 1080
+        r = int(56 + 135 * t)
+        g = int(145 + 75 * t)
+        b = int(235 - 30 * t)
         d.line([(0, y), (1920, y)], fill=(r, g, b))
-    # Stylized city buildings with illuminated windows
+    # Stylized bright city buildings with sunlit glass windows
+    palettes = [(30, 64, 125), (37, 99, 175), (20, 83, 136), (51, 65, 115)]
     for bx in range(60, 1860, 180):
         bh = 360 + ((bx * 37 + idx * 91) % 380)
         by = 1080 - bh
-        d.rectangle([bx, by, bx + 140, 1080], fill=(20, 28, 48), outline=(8, 10, 16), width=5)
+        col = palettes[(bx // 180 + idx) % len(palettes)]
+        d.rectangle([bx, by, bx + 140, 1080], fill=col, outline=(15, 23, 42), width=4)
         for wy in range(by + 30, 1040, 55):
             for wx in range(bx + 20, bx + 115, 40):
                 if (wx + wy + idx) % 3 != 0:
-                    d.rectangle([wx, wy, wx + 22, wy + 30], fill=(251, 191, 36))
+                    d.rectangle([wx, wy, wx + 22, wy + 30], fill=(254, 240, 138))
     im.save(out_path)
 
 
@@ -624,28 +627,64 @@ def ensure_thriller_music(wav_path: str, duration_sec: int = 210):
         wf.writeframes(bytes(buf))
 
 
-def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out_path: str, tamil_hook: str = "முழு உண்மை என்ன?"):
+def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out_path: str, tamil_hook: str = "முழு உண்மை என்ன?", title_hint: str = ""):
     from PIL import ImageEnhance
+    import hashlib
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    th_rgb = Image.open(scene1_path).resize((1280, 720), Image.LANCZOS).convert("RGB")
-    th_rgb = ImageEnhance.Contrast(th_rgb).enhance(1.12)
-    th_rgb = ImageEnhance.Color(th_rgb).enhance(1.18)
+    # Generate a dedicated high-CTR expressive thumbnail background (instead of reusing Scene 1)
+    thumb_bg_path = out_path + ".bg.png"
+    thumb_prompt = (
+        f"High-CTR YouTube thumbnail illustration for '{title_hint or (left_txt + ' ' + right_txt)}', "
+        "bright vivid saturated colors, expressive surprised/excited cartoon character on the right side looking at glowing tech/money/news elements, "
+        "clean vibrant gradient space on the left side for big bold headline text, cinematic rim light, Pixar-meets-MrBeast cartoon energy"
+    )
+    try:
+        generate_cartoon_scene(thumb_prompt, thumb_bg_path, 99, "THUMBNAIL")
+    except Exception:
+        thumb_bg_path = scene1_path
+
+    src_path = thumb_bg_path if os.path.exists(thumb_bg_path) else scene1_path
+    th_rgb = Image.open(src_path).resize((1280, 720), Image.LANCZOS).convert("RGB")
+    if thumb_bg_path != scene1_path and os.path.exists(thumb_bg_path):
+        os.remove(thumb_bg_path)
+
+    th_rgb = ImageEnhance.Brightness(th_rgb).enhance(1.08)
+    th_rgb = ImageEnhance.Contrast(th_rgb).enhance(1.18)
+    th_rgb = ImageEnhance.Color(th_rgb).enhance(1.28)
     th = th_rgb.convert("RGBA")
     ov = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
     od = ImageDraw.Draw(ov)
 
-    # Top & bottom cinematic dark gradients for high-CTR text legibility (composited cleanly over Scene 1)
-    for i in range(195):
-        a = int(215 * ((1.0 - i / 195) ** 1.3))
-        od.line([(0, i), (1280, i)], fill=(4, 8, 18, a))
-    for i in range(160):
-        a = int(215 * ((i / 160) ** 1.3))
-        od.line([(0, 720 - 160 + i), (1280, 720 - 160 + i)], fill=(4, 8, 18, a))
+    # Pick one of 4 catchy visual styles deterministically per video so thumbnails don't look identical
+    style_idx = int(hashlib.md5((title_hint + left_txt + right_txt).encode("utf-8")).hexdigest(), 16) % 4
+    themes = [
+        {"border": (239, 68, 68, 255), "accent": (250, 204, 21, 255), "badge_bg": (220, 38, 38, 245), "hook_hex": "&H001C1CD6", "badge_hex": "&H0024BFFB"},
+        {"border": (14, 165, 233, 255), "accent": (52, 211, 153, 255), "badge_bg": (2, 132, 199, 245), "hook_hex": "&H00C78402", "badge_hex": "&H0099D334"},
+        {"border": (249, 115, 22, 255), "accent": (254, 240, 138, 255), "badge_bg": (234, 88, 12, 245), "hook_hex": "&H000C58EA", "badge_hex": "&H008AF0FE"},
+        {"border": (168, 85, 247, 255), "accent": (250, 204, 21, 255), "badge_bg": (126, 34, 206, 245), "hook_hex": "&H00CE227E", "badge_hex": "&H0015CCFA"},
+    ]
+    theme = themes[style_idx]
 
-    # Sleek red + gold outer highlight border for mobile YouTube feed pop
-    od.rectangle([0, 0, 1279, 719], outline=(239, 68, 68, 255), width=10)
-    od.rectangle([10, 10, 1269, 709], outline=(251, 191, 36, 220), width=3)
+    # Left-side or Top/Bottom readability scrim depending on layout style
+    if style_idx in (1, 3):
+        # Bold Left-side spotlight gradient + diagonal accent slash
+        for x in range(740):
+            a = int(205 * ((1.0 - x / 740) ** 1.15))
+            od.line([(x, 0), (x, 720)], fill=(6, 12, 28, a))
+        od.polygon([(0, 0), (34, 0), (14, 720), (0, 720)], fill=theme["accent"])
+    else:
+        # Top + bottom punchy contrast scrims
+        for i in range(230):
+            a = int(205 * ((1.0 - i / 230) ** 1.25))
+            od.line([(0, i), (1280, i)], fill=(6, 10, 24, a))
+        for i in range(175):
+            a = int(205 * ((i / 175) ** 1.25))
+            od.line([(0, 720 - 175 + i), (1280, 720 - 175 + i)], fill=(6, 10, 24, a))
+
+    # Outer pop frame
+    od.rectangle([0, 0, 1279, 719], outline=theme["border"], width=12)
+    od.rectangle([12, 12, 1267, 707], outline=theme["accent"], width=3)
 
     th = Image.alpha_composite(th, ov)
     td = ImageDraw.Draw(th)
@@ -656,28 +695,47 @@ def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
     ]
-    p1 = (left_txt or "NEW ").upper()
-    if not p1.endswith(" "):
-        p1 += " "
-    p2 = (right_txt or "UPDATE?").upper()
+    p1 = (left_txt or "NEW ").upper().strip()
+    p2 = (right_txt or "UPDATE?").upper().strip()
 
-    # Auto-fit combined main headline safely inside 1180px width (never clip right edge)
-    f_th = ImageFont.load_default()
-    w1, w2, total_w = 0, 0, 0
-    for sz in (110, 96, 84, 72, 62, 54):
+    def pick_font(sz):
         for fp in font_candidates:
             if os.path.exists(fp):
-                f_th = ImageFont.truetype(fp, sz)
-                break
-        bb_full = td.textbbox((0, 0), p1 + p2, font=f_th, stroke_width=8)
-        total_w = bb_full[2] - bb_full[0]
-        w1 = total_w - (td.textbbox((0, 0), p2, font=f_th, stroke_width=8)[2] - td.textbbox((0, 0), p2, font=f_th, stroke_width=8)[0])
-        if total_w <= 1180:
-            break
+                return ImageFont.truetype(fp, sz)
+        return ImageFont.load_default()
 
-    x0 = max(40, (1280 - total_w) // 2)
-    td.text((x0, 22), p1, font=f_th, fill=(255, 255, 255, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
-    td.text((x0 + w1, 22), p2, font=f_th, fill=(251, 191, 36, 255), stroke_width=8, stroke_fill=(0, 0, 0, 255))
+    if style_idx in (1, 3):
+        # Two-line stacked giant left-aligned headline (modern MrBeast/tech-explainer style)
+        f1 = pick_font(94)
+        for sz in (102, 90, 78, 68, 56):
+            f1 = pick_font(sz)
+            w_max = max(
+                td.textbbox((0, 0), p1, font=f1, stroke_width=8)[2],
+                td.textbbox((0, 0), p2, font=f1, stroke_width=8)[2],
+            )
+            if w_max <= 680:
+                break
+        td.text((54, 86), p1, font=f1, fill=(255, 255, 255, 255), stroke_width=9, stroke_fill=(0, 0, 0, 255))
+        # Highlight pill behind second word
+        bb2 = td.textbbox((54, 210), p2, font=f1, stroke_width=9)
+        td.rounded_rectangle([bb2[0] - 16, bb2[1] - 8, bb2[2] + 18, bb2[3] + 12], radius=14, fill=theme["badge_bg"])
+        td.text((54, 210), p2, font=f1, fill=theme["accent"], stroke_width=8, stroke_fill=(0, 0, 0, 255))
+    else:
+        # Full-width top banner headline with glowing accent word
+        p1_sp = p1 + " "
+        f_th = pick_font(104)
+        w1, total_w = 0, 0
+        for sz in (116, 102, 90, 78, 66, 56):
+            f_th = pick_font(sz)
+            bb_full = td.textbbox((0, 0), p1_sp + p2, font=f_th, stroke_width=9)
+            total_w = bb_full[2] - bb_full[0]
+            bb2 = td.textbbox((0, 0), p2, font=f_th, stroke_width=9)
+            w1 = total_w - (bb2[2] - bb2[0])
+            if total_w <= 1180:
+                break
+        x0 = max(40, (1280 - total_w) // 2)
+        td.text((x0, 26), p1_sp, font=f_th, fill=(255, 255, 255, 255), stroke_width=9, stroke_fill=(0, 0, 0, 255))
+        td.text((x0 + w1, 26), p2, font=f_th, fill=theme["accent"], stroke_width=9, stroke_fill=(0, 0, 0, 255))
 
     tmp_thumb = out_path + ".tmp.png"
     ass_thumb = out_path + ".tmp.ass"
@@ -685,6 +743,8 @@ def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out
 
     # Burn crisp HarfBuzz-shaped Tamil hook pill + "தமிழில்" badge via bundled Hind Madurai Bold
     t_hook = (tamil_hook or "முழு உண்மை என்ன?").replace(",", " ").strip()
+    hook_hex = theme["hook_hex"]
+    badge_hex = theme["badge_hex"]
     with open(ass_thumb, "w", encoding="utf-8") as f:
         f.write(f"""[Script Info]
 ScriptType: v4.00+
@@ -694,8 +754,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: TamilHook,Hind Madurai,56,&H00FFFFFF,&H000000FF,&H001C1CD6,&H001C1CD6,-1,0,0,0,100,100,0,0,3,16.0,0.0,1,36,40,34,1
-Style: TamilBadge,Hind Madurai,36,&H00180C06,&H000000FF,&H0024BFFB,&H0024BFFB,-1,0,0,0,100,100,0,0,3,12.0,0.0,3,40,36,40,1
+Style: TamilHook,Hind Madurai,60,&H00FFFFFF,&H000000FF,{hook_hex},{hook_hex},-1,0,0,0,100,100,0,0,3,18.0,0.0,1,42,40,36,1
+Style: TamilBadge,Hind Madurai,38,&H00180C06,&H000000FF,{badge_hex},{badge_hex},-1,0,0,0,100,100,0,0,3,14.0,0.0,3,40,42,42,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -1072,19 +1132,23 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if proc.wait() != 0:
         raise RuntimeError("ffmpeg raw reel render failed")
 
-    # Burn vertical ASS subtitles
-    subprocess.run(
-        [
-            ffmpeg_bin, "-y",
-            "-i", reel_raw,
-            "-vf", "ass=output/cloud_reel_transcript.ass:fontsdir=output/assets/fonts",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-            "-c:a", "copy",
-            out_mp4,
-        ],
-        cwd=ROOT,
-        check=True,
-    )
+    # Burn vertical ASS subtitles (fallback to raw reel if ASS filter fails)
+    try:
+        subprocess.run(
+            [
+                ffmpeg_bin, "-y",
+                "-i", reel_raw,
+                "-vf", "ass=output/cloud_reel_transcript.ass:fontsdir=output/assets/fonts",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                "-c:a", "copy",
+                out_mp4,
+            ],
+            cwd=ROOT,
+            check=True,
+        )
+    except Exception as e:
+        print(f"Note: Reel subtitle burn warning ({e}), using clean rendered reel...")
+        shutil.copy(reel_raw, out_mp4)
     for tmpf in (reel_raw, reel_ass):
         if os.path.exists(tmpf):
             os.remove(tmpf)
@@ -1318,6 +1382,7 @@ def run_render_stage(issue_number: int):
         meta_payload.get("thumbnail_right_text", "UPDATE?"),
         thumb_path,
         tamil_hook=meta_payload.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?"),
+        title_hint=meta_payload.get("title", ""),
     )
 
     # Auto-append accurate YouTube Chapter Timestamps & Tamil SEO footer if not present
@@ -1431,6 +1496,7 @@ def run_render_stage(issue_number: int):
     # Build & Upload Companion 9:16 Summary YouTube Short / Reel (reusing generated cartoon scenes!)
     reel_url = ""
     reel_vid = ""
+    reel_err = ""
     try:
         reel_script = (meta_payload.get("reel_script_tamil") or "").strip()
         if len(reel_script.split()) < 20:
@@ -1465,7 +1531,11 @@ def run_render_stage(issue_number: int):
         print(f"Rendered companion YouTube Short/Reel ({reel_dur:.1f}s, 1080x1920) -> {reel_mp4}")
 
         short_title_base = meta_payload["title"].split("|")[0].strip()
-        short_title = f"{short_title_base} #Shorts | The One Techie Tamil"
+        suffix = " #Shorts | The One Techie Tamil"
+        max_base = 98 - len(suffix)
+        if len(short_title_base) > max_base:
+            short_title_base = short_title_base[:max_base].rsplit(" ", 1)[0].strip()
+        short_title = f"{short_title_base}{suffix}"
         short_desc = (
             f"🎬 முழு வீடியோ (Watch Full Video): {yt_url}\n\n"
             f"{reel_script}\n\n"
@@ -1501,12 +1571,16 @@ def run_render_stage(issue_number: int):
         reel_vid = m_rv.group(1) if m_rv else ""
         if reel_vid:
             reel_url = f"https://www.youtube.com/shorts/{reel_vid}"
+    except subprocess.CalledProcessError as e:
+        reel_err = (e.stderr or e.stdout or str(e)).strip().splitlines()[-1]
+        print(f"Note: Companion Short/Reel upload failed: {e.stdout}\n{e.stderr}", file=sys.stderr)
     except Exception as e:
+        reel_err = str(e)
         print(f"Note: Companion Short/Reel upload skipped due to error: {e}", file=sys.stderr)
 
     shutil.rmtree(scenes_dir, ignore_errors=True)
 
-    reel_md = f"\n- **YouTube Short / Reel:** {reel_url}" if reel_url else ""
+    reel_md = f"\n- **YouTube Short / Reel:** {reel_url}" if reel_url else (f"\n- **YouTube Short / Reel Note:** Skipped ({reel_err})" if reel_err else "")
     post_issue_comment(
         issue_number,
         f"🎉 **Uploaded to YouTube (Public)!**\n\n- **Watch Full Video:** {yt_url}{reel_md}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
