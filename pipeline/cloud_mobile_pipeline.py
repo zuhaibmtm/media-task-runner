@@ -931,9 +931,22 @@ def build_vertical_reel(
     reel_ass = os.path.join(OUT_DIR, "cloud_reel_transcript.ass")
     reel_raw = os.path.join(OUT_DIR, "cloud_reel_raw.mp4")
 
-    total_dur, _, _ = asyncio.run(generate_tamil_tts(reel_script.strip(), reel_mp3, reel_srt))
-    # Cap Shorts cleanly under 58s
-    total_dur = min(58.0, max(12.0, total_dur))
+    est_dur, _, _ = asyncio.run(generate_tamil_tts(reel_script.strip(), reel_mp3, reel_srt))
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        import imageio_ffmpeg
+        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+
+    # Probe exact MP3 duration via ffmpeg so we never write frames past audio EOF (prevents Linux BrokenPipeError)
+    probe_mp3 = subprocess.run(
+        [ffmpeg_bin, "-i", reel_mp3],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    dm = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", probe_mp3.stderr)
+    exact_mp3_dur = (int(dm.group(1)) * 3600 + int(dm.group(2)) * 60 + float(dm.group(3))) if dm else est_dur
+    # Cap Shorts cleanly under 58s and never exceed actual audio stream duration
+    total_dur = min(58.0, max(1.0, exact_mp3_dur))
 
     # Build vertical 1080x1920 Option 4 mobile-safe ASS subtitles (above Shorts bottom UI)
     raw = open(reel_srt, encoding="utf-8").read().replace("\r\n", "\n")
@@ -1091,11 +1104,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     tx = cta_x + ctaw + 16
     od.polygon([(tx, 1642), (tx, 1670), (tx + 22, 1656)], fill=(251, 191, 36, 255))
 
-    ffmpeg_bin = shutil.which("ffmpeg")
-    if not ffmpeg_bin:
-        import imageio_ffmpeg
-        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
-
     cmd = [
         ffmpeg_bin, "-y",
         "-f", "rawvideo", "-vcodec", "rawvideo",
@@ -1105,9 +1113,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         "-stream_loop", "-1", "-i", music_path,
         "-filter_complex", "[1:a]volume=1.0[v];[2:a]volume=0.14[m];[v][m]amix=inputs=2:duration=first:dropout_transition=2[aout]",
         "-map", "0:v:0", "-map", "[aout]",
+        "-t", f"{total_dur:.2f}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
-        "-shortest", reel_raw,
+        reel_raw,
     ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     def v_frame(media, motion, prog, el_sec):
@@ -1122,9 +1131,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             return frames[idx]
         return cam_frame(media["img"], motion, prog)
 
-    n_frames = int(total_dur * FPS)
-    n_sc = len(v_media)
-    sc_dur = total_dur / max(1, n_sc)
+    n_frames = max(1, int(total_dur * FPS))
+    n_sc = max(1, len(v_media))
+    sc_dur = total_dur / n_sc
     for f_idx in range(n_frames):
         t = f_idx / FPS
         s_idx = min(n_sc - 1, int(t / sc_dur))
@@ -1138,9 +1147,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         d = ImageDraw.Draw(rgba)
         bw = int(W * min(1.0, t / max(0.1, total_dur)))
         d.rectangle([0, H - 10, bw, H], fill=(251, 191, 36))
-        proc.stdin.write(rgba.tobytes())
-    proc.stdin.close()
-    if proc.wait() != 0:
+        try:
+            proc.stdin.write(rgba.tobytes())
+        except (BrokenPipeError, OSError):
+            break
+    try:
+        proc.stdin.close()
+    except Exception:
+        pass
+    if proc.wait() != 0 and not os.path.exists(reel_raw):
         raise RuntimeError("ffmpeg raw reel render failed")
 
     # Burn vertical ASS subtitles (fallback to raw reel if ASS filter fails)
@@ -1241,8 +1256,10 @@ def run_draft_stage(issue_number: int):
 ---
 
 #### ✏️ How to Generate Pictures (`1`–`7`) & Render from Mobile:
-1. **Copy each prompt (`1` to `7`) below:** Tap the **Copy icon (`📋`)** on the top-right of each box below (copies **only** the prompt without numbers) and generate the **7 `16:9` pictures** in Gemini (`1`–`6` = Storyboard Scenes, `7` = YouTube Thumbnail).
-2. **Upload the 7 pictures & approve:** In a new comment below, attach/upload Pictures **`1, 2, 3, 4, 5, 6, 7` in order**, type **`/approve`**, and send! *(If you skip uploading pictures and just reply `/approve`, the pipeline will auto-generate fallback scenes & thumbnail.)*
+1. **Copy each prompt (`1` to `7`) below:** Tap the **Copy icon (`📋`)** on the top-right of each box below and generate the **7 `16:9` pictures** in Gemini (`1`–`6` = Storyboard Scenes, `7` = YouTube Thumbnail).
+2. **Upload Pictures `1` to `7` in exact order & approve:**
+   - ⚠️ **Phone Gallery Tip:** Your phone gallery shows your **newest** saved photo (`#7 Thumbnail`) first! Upload **one by one from `#1` (oldest) to `#7` (newest)** — OR type **`1`**, **`2`**, **`3`**, **`4`**, **`5`**, **`6`**, **`7`** above each picture in your comment so the pipeline locks every picture to its exact number!
+   - Type **`/approve`** at the bottom of the comment and send.
 3. **Optional script edit:** Tap **`⋯` → Edit** on this comment to tweak any Tamil words between `SCRIPT_START` and `SCRIPT_END` before replying `/approve`.
 
 ---
@@ -1319,6 +1336,28 @@ def extract_issue_image_urls(comments: list, latest_comment_body: str = "") -> l
     )
 
     found_in_api_comments = False
+    numbered_slots = {}
+
+    def extract_numbered_from_text(raw_text: str, resolved_urls: list):
+        """If the user typed slot numbers (1..7) before each image in markdown, map each image to its explicit slot."""
+        # Find image positions in raw markdown body in order
+        raw_imgs = list(
+            re.finditer(
+                r"!\[[^\]]*\]\((https://[^\)]+)\)|<img\b[^>]*?\bsrc=[\"'](https://[^\"']+)[\"']",
+                raw_text,
+                re.IGNORECASE,
+            )
+        )
+        if not raw_imgs or len(raw_imgs) != len(resolved_urls):
+            return
+        for idx_m, m_im in enumerate(raw_imgs):
+            prev_seg = raw_text[raw_imgs[idx_m - 1].end() if idx_m > 0 else 0 : m_im.start()]
+            # Look for standalone slot label 1..7 right before this image
+            nums = re.findall(r"(?:^|[\s#*(-])([1-7])(?:\s*[:.)-])?\s*$", prev_seg.strip())
+            if nums:
+                slot = int(nums[-1])
+                numbered_slots[slot] = resolved_urls[idx_m]
+
     for c in candidate_comments:
         body = c.get("body") or ""
         user_type = (c.get("user") or {}).get("type", "")
@@ -1331,23 +1370,54 @@ def extract_issue_image_urls(comments: list, latest_comment_body: str = "") -> l
             continue
 
         body_html = c.get("body_html") or ""
-        html_matches = img_html_pat.findall(body_html)
-        if html_matches:
+        html_matches = [
+            u.strip().rstrip(".,;:")
+            for u in img_html_pat.findall(body_html)
+            if u and "githubassets.com" not in u and "avatars.githubusercontent.com" not in u
+        ]
+        # Deduplicate within this comment preserving order
+        comment_urls = []
+        c_seen = set()
+        for u in html_matches:
+            bk = u.split("?")[0]
+            if bk not in c_seen:
+                c_seen.add(bk)
+                comment_urls.append(u)
+
+        if comment_urls:
             found_in_api_comments = True
-            for u in html_matches:
+            extract_numbered_from_text(body, comment_urls)
+            for u in comment_urls:
                 add_url(u)
         else:
-            for m in md_img_pat.finditer(body):
+            md_urls = [m.group(0).strip().rstrip(".,;:") for m in md_img_pat.finditer(body)]
+            if md_urls:
                 found_in_api_comments = True
-                add_url(m.group(0))
+                extract_numbered_from_text(body, md_urls)
+                for u in md_urls:
+                    add_url(u)
 
     # Fallback to COMMENT_BODY env var if webhook comment wasn't indexed in list_issue_comments yet
     if not found_in_api_comments and latest_comment_body:
-        for m in md_img_pat.finditer(latest_comment_body):
-            add_url(m.group(0))
+        md_urls = [m.group(0).strip().rstrip(".,;:") for m in md_img_pat.finditer(latest_comment_body)]
+        extract_numbered_from_text(latest_comment_body, md_urls)
+        for u in md_urls:
+            add_url(u)
 
-    # If user uploaded multiple batches across retries, take the latest 7 (or all if <= 7)
-    if len(urls) > 7:
+    # If the user explicitly numbered slots (e.g. 1..7), honor exact slot order even if uploaded out of order!
+    if len(numbered_slots) >= 2:
+        ordered = []
+        used_keys = {u.split("?")[0] for u in numbered_slots.values()}
+        unnumbered = [u for u in urls if u.split("?")[0] not in used_keys]
+        for slot in range(1, 8):
+            if slot in numbered_slots:
+                ordered.append(numbered_slots[slot])
+            elif unnumbered:
+                ordered.append(unnumbered.pop(0))
+        urls = ordered
+        print(f"Applied explicit user numbering for {len(numbered_slots)} picture slot(s): {sorted(numbered_slots.keys())}")
+    elif len(urls) > 7:
+        # If user uploaded multiple batches across retries, take the latest 7
         urls = urls[-7:]
     print(f"Detected {len(urls)} user-uploaded picture URL(s) in Issue.")
     return urls
@@ -1636,6 +1706,14 @@ def run_render_stage(issue_number: int):
                 "இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காமல் சப்ஸ்கிரைப் செய்யுங்கள்!"
             )
 
+        # Keep reel_script concise (<= 75 words) so voiceover finishes cleanly under 55s without cutting off CTA
+        reel_words = reel_script.split()
+        if len(reel_words) > 75:
+            reel_script = (
+                " ".join(reel_words[:58])
+                + " இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், சப்ஸ்கிரைப் செய்யுங்கள்!"
+            )
+
         reel_mp4 = os.path.join(OUT_DIR, "cloud_reel.mp4")
         reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
         scene_media_paths = [
@@ -1656,11 +1734,21 @@ def run_render_stage(issue_number: int):
         )
         print(f"Rendered companion YouTube Short/Reel ({reel_dur:.1f}s, 1080x1920) -> {reel_mp4}")
 
+        # Enforce YouTube Data API v3 strict <= 100 UTF-8 byte limit on Tamil Short titles
         short_title_base = meta_payload["title"].split("|")[0].strip()
-        suffix = " #Shorts | The One Techie Tamil"
-        max_base = 98 - len(suffix)
-        if len(short_title_base) > max_base:
-            short_title_base = short_title_base[:max_base].rsplit(" ", 1)[0].strip()
+        suffix = " #Shorts"
+        max_base_bytes = 98 - len(suffix.encode("utf-8"))
+        base_words = short_title_base.split()
+        kept_words = []
+        for w in base_words:
+            cand = " ".join(kept_words + [w])
+            if len(cand.encode("utf-8")) > max_base_bytes:
+                break
+            kept_words.append(w)
+        if kept_words:
+            short_title_base = " ".join(kept_words).rstrip("|-:, ")
+        else:
+            short_title_base = short_title_base.encode("utf-8")[:max_base_bytes].decode("utf-8", errors="ignore").strip()
         short_title = f"{short_title_base}{suffix}"
         short_desc = (
             f"🎬 முழு வீடியோ (Watch Full Video): {yt_url}\n\n"
@@ -1670,7 +1758,7 @@ def run_render_stage(issue_number: int):
         reel_meta = {
             "title": short_title,
             "description": short_desc,
-            "tags": ["Shorts", "Tamil Shorts", "The One Techie Tamil", *base_tags[:8]],
+            "tags": ["Shorts", "Tamil Shorts", "The One Techie Tamil", *base_tags[:6]],
             "categoryId": "25",
             "privacyStatus": "public",
             "defaultLanguage": "ta",
@@ -1698,7 +1786,8 @@ def run_render_stage(issue_number: int):
         if reel_vid:
             reel_url = f"https://www.youtube.com/shorts/{reel_vid}"
     except subprocess.CalledProcessError as e:
-        reel_err = (e.stderr or e.stdout or str(e)).strip().splitlines()[-1]
+        err_lines = [ln.strip() for ln in ((e.stderr or "") + "\n" + (e.stdout or "")).splitlines() if ln.strip()]
+        reel_err = " | ".join(err_lines[-2:]) if err_lines else str(e)
         print(f"Note: Companion Short/Reel upload failed: {e.stdout}\n{e.stderr}", file=sys.stderr)
     except Exception as e:
         reel_err = str(e)

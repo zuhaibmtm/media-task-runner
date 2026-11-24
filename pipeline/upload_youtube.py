@@ -54,33 +54,60 @@ def get_youtube_service(secrets_path):
     return build("youtube", "v3", credentials=creds)
 
 
+def _trim_utf8_bytes(text: str, max_bytes: int) -> str:
+    """Trim string cleanly on word boundaries so its UTF-8 byte length <= max_bytes (critical for Tamil titles)."""
+    text = text.strip()
+    if len(text.encode("utf-8")) <= max_bytes:
+        return text
+    words = text.split()
+    out = []
+    for w in words:
+        cand = (" ".join(out + [w])).strip()
+        if len(cand.encode("utf-8")) > max_bytes - 3:
+            break
+        out.append(w)
+    if out:
+        return " ".join(out).rstrip("|-:, ") + "..."
+    # Hard byte slice fallback without splitting multi-byte UTF-8 codepoints
+    b = text.encode("utf-8")[: max_bytes - 3]
+    return b.decode("utf-8", errors="ignore").strip() + "..."
+
+
 def sanitize_youtube_metadata(meta: dict) -> dict:
-    """Enforce YouTube Data API v3 strict limits: title <= 100 chars, no < or >, tags <= 400 chars total."""
+    """Enforce YouTube Data API v3 strict UTF-8 byte limits: title <= 100 bytes, no < or >, tags <= 450 bytes."""
     raw_title = (meta.get("title") or "The One Techie Tamil").replace("<", "").replace(">", "").strip()
-    if len(raw_title) > 100:
+    raw_title = " ".join(raw_title.split())
+    if len(raw_title.encode("utf-8")) > 100:
         parts = [p.strip() for p in raw_title.split("|") if p.strip()]
-        # If multi-part title with '|', drop middle segment(s) while keeping first segments + channel suffix
-        while len(parts) > 2 and len(" | ".join(parts)) > 100:
-            parts.pop(-2)
-        candidate = " | ".join(parts)
-        if len(candidate) > 100:
-            candidate = candidate[:97].rsplit(" ", 1)[0].strip() + "..."
-        raw_title = candidate[:100]
+        if len(parts) >= 2 and len(parts[-1].encode("utf-8")) <= 32:
+            suffix = " | " + parts[-1]
+            budget = 100 - len(suffix.encode("utf-8"))
+            head = _trim_utf8_bytes(" | ".join(parts[:-1]), max(24, budget))
+            candidate = head + suffix
+            raw_title = candidate if len(candidate.encode("utf-8")) <= 100 else _trim_utf8_bytes(raw_title, 100)
+        else:
+            raw_title = _trim_utf8_bytes(raw_title, 100)
 
     raw_desc = (meta.get("description") or "").replace("<", "").replace(">", "").strip()
     if len(raw_desc.encode("utf-8")) > 4800:
-        raw_desc = raw_desc[:2000]
+        raw_desc = raw_desc.encode("utf-8")[:4700].decode("utf-8", errors="ignore")
 
     clean_tags = []
-    total_tag_len = 0
+    total_tag_bytes = 0
+    seen_tags = set()
     for t in meta.get("tags", []):
-        ct = str(t).replace("<", "").replace(">", "").strip()
-        if not ct:
+        ct = str(t).replace("<", "").replace(">", "").replace("#", "").strip()
+        if not ct or ct.lower() in seen_tags:
             continue
-        if total_tag_len + len(ct) + 2 > 420:
+        ct_bytes = len(ct.encode("utf-8"))
+        if ct_bytes > 90:
+            continue
+        # YouTube API counts quotes/commas per tag toward a 500-byte total keyword limit
+        if total_tag_bytes + ct_bytes + 4 > 440:
             break
+        seen_tags.add(ct.lower())
         clean_tags.append(ct)
-        total_tag_len += len(ct) + 2
+        total_tag_bytes += ct_bytes + 4
 
     return {
         "title": raw_title,
