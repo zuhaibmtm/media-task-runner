@@ -96,6 +96,42 @@ def get_audio_duration(ffmpeg_exe, audio_path):
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
 
 
+def load_scene_video_frames(ffmpeg_exe, video_path, w, h, fps=FPS):
+    """Decode an AI-generated MP4 scene clip (e.g. Google AI Flow) into 1920x1080 RGB PIL frames."""
+    if not video_path or not os.path.exists(video_path):
+        return []
+    cmd = [
+        ffmpeg_exe, "-i", video_path,
+        "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps}",
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+    ]
+    res = subprocess.run(cmd, capture_output=True)
+    if res.returncode != 0 or not res.stdout:
+        print(f"Note: could not decode scene video {video_path}")
+        return []
+    fsize = w * h * 3
+    n = len(res.stdout) // fsize
+    frames = [Image.frombytes("RGB", (w, h), res.stdout[i * fsize : (i + 1) * fsize]) for i in range(n)]
+    print(f"Loaded AI character video clip: {video_path} ({len(frames)} frames / {len(frames)/fps:.1f}s)")
+    return frames
+
+
+def get_scene_frame(scene_media, motion, prog, elapsed, w, h, fps=FPS):
+    """Return a (w, h) RGB PIL frame from either a video clip (ping-pong looped) or a Ken Burns image."""
+    if scene_media["type"] == "video":
+        frames = scene_media["frames"]
+        n = len(frames)
+        if n == 1:
+            return frames[0]
+        raw_idx = int(elapsed * fps)
+        # Smooth ping-pong loop so 5-8s AI Flow clips never jump/snap when repeated
+        cycle = 2 * (n - 1)
+        pos = raw_idx % cycle
+        idx = pos if pos < n else cycle - pos
+        return frames[idx]
+    return camera_frame(scene_media["img"], motion, prog, w, h)
+
+
 def load_scene_image(path, w, h):
     """Load and cover-scale scene image with extra headroom for Ken Burns motion."""
     im = Image.open(path).convert("RGB")
@@ -279,7 +315,14 @@ def main():
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     total_dur = get_audio_duration(ffmpeg_exe, args.audio)
 
-    imgs = [load_scene_image(s["image"], w, h) for s in scenes]
+    scene_media = []
+    for s in scenes:
+        vpath = s.get("video", "")
+        vframes = load_scene_video_frames(ffmpeg_exe, vpath, w, h, FPS) if vpath else []
+        if vframes:
+            scene_media.append({"type": "video", "frames": vframes})
+        else:
+            scene_media.append({"type": "image", "img": load_scene_image(s["image"], w, h)})
     starts = [float(s["start"]) for s in scenes]
     vignette = make_vignette_overlay(w, h)
 
@@ -357,11 +400,12 @@ def main():
         elapsed = t - s_start
         prog = min(1.0, max(0.0, elapsed / max(0.1, s_end - s_start)))
 
-        frame = camera_frame(imgs[s_idx], scenes[s_idx].get("motion", "zoom_in"), prog, w, h)
+        frame = get_scene_frame(scene_media[s_idx], scenes[s_idx].get("motion", "zoom_in"), prog, elapsed, w, h, FPS)
 
         # Smooth 0.45s crossfade between cartoon scenes
         if s_idx > 0 and elapsed < 0.45:
-            prev_frame = camera_frame(imgs[s_idx - 1], scenes[s_idx - 1].get("motion", "zoom_in"), 1.0, w, h)
+            prev_dur = max(0.1, starts[s_idx] - starts[s_idx - 1])
+            prev_frame = get_scene_frame(scene_media[s_idx - 1], scenes[s_idx - 1].get("motion", "zoom_in"), 1.0, prev_dur, w, h, FPS)
             frame = Image.blend(prev_frame, frame, elapsed / 0.45)
 
         # Check if we are inside a channel subscribe bumper window

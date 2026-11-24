@@ -912,7 +912,36 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         y0 = (im.size[1] - th) // 2
         return im.crop((x0, y0, x0 + tw, y0 + th))
 
-    imgs = [load_vscene(p) for p in scene_paths if os.path.exists(p)]
+    def load_vclip_frames(ffmpeg_exe, vpath):
+        cmd_v = [
+            ffmpeg_exe, "-i", vpath,
+            "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS}",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ]
+        res_v = subprocess.run(cmd_v, capture_output=True)
+        if res_v.returncode != 0 or not res_v.stdout:
+            return []
+        fsize = W * H * 3
+        n = len(res_v.stdout) // fsize
+        return [Image.frombytes("RGB", (W, H), res_v.stdout[i * fsize : (i + 1) * fsize]) for i in range(n)]
+
+    ffmpeg_bin_pre = shutil.which("ffmpeg")
+    if not ffmpeg_bin_pre:
+        import imageio_ffmpeg
+        ffmpeg_bin_pre = imageio_ffmpeg.get_ffmpeg_exe()
+
+    v_media = []
+    for item in scene_paths:
+        if isinstance(item, dict):
+            vp = item.get("video", "")
+            ip = item.get("image", "")
+            vf = load_vclip_frames(ffmpeg_bin_pre, vp) if (vp and os.path.exists(vp)) else []
+            if vf:
+                v_media.append({"type": "video", "frames": vf})
+            elif ip and os.path.exists(ip):
+                v_media.append({"type": "image", "img": load_vscene(ip)})
+        elif isinstance(item, str) and os.path.exists(item):
+            v_media.append({"type": "image", "img": load_vscene(item)})
     motions = ["zoom_in", "pan_right", "zoom_out", "pan_left", "drama_push", "zoom_in"]
 
     def cam_frame(img_hi, motion, prog):
@@ -1010,17 +1039,29 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         "-shortest", reel_raw,
     ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    def v_frame(media, motion, prog, el_sec):
+        if media["type"] == "video":
+            frames = media["frames"]
+            n = len(frames)
+            if n == 1:
+                return frames[0]
+            cycle = 2 * (n - 1)
+            pos = int(el_sec * FPS) % cycle
+            idx = pos if pos < n else cycle - pos
+            return frames[idx]
+        return cam_frame(media["img"], motion, prog)
+
     n_frames = int(total_dur * FPS)
-    n_sc = len(imgs)
+    n_sc = len(v_media)
     sc_dur = total_dur / max(1, n_sc)
     for f_idx in range(n_frames):
         t = f_idx / FPS
         s_idx = min(n_sc - 1, int(t / sc_dur))
         el = t - s_idx * sc_dur
         prog = min(1.0, max(0.0, el / sc_dur))
-        fr = cam_frame(imgs[s_idx], motions[s_idx % len(motions)], prog)
+        fr = v_frame(v_media[s_idx], motions[s_idx % len(motions)], prog, el)
         if s_idx > 0 and el < 0.35:
-            prev = cam_frame(imgs[s_idx - 1], motions[(s_idx - 1) % len(motions)], 1.0)
+            prev = v_frame(v_media[s_idx - 1], motions[(s_idx - 1) % len(motions)], 1.0, sc_dur)
             fr = Image.blend(prev, fr, el / 0.35)
         rgba = Image.alpha_composite(fr.convert("RGBA"), ov).convert("RGB")
         d = ImageDraw.Draw(rgba)
@@ -1078,6 +1119,11 @@ def run_draft_stage(issue_number: int):
 
     delete_previous_bot_drafts(issue_number)
 
+    flow_prompts_md = "\n".join(
+        f"{i+1}. **{sc.get('stamp', f'Scene {i+1}')}:** `{sc.get('image_prompt', '')}`"
+        for i, sc in enumerate(meta_payload["scenes"][:6])
+    )
+
     comment_md = f"""### 📝 Tamil Script Ready for Review (`The One Techie Tamil`)
 
 - **Proposed Title:** `{meta_payload['title']}`
@@ -1087,7 +1133,13 @@ def run_draft_stage(issue_number: int):
 
 #### ✏️ How to Edit or Confirm from Mobile:
 1. **To edit any words in the script:** Tap **`⋯` (three dots) → Edit** on **this comment**, modify the Tamil script between `SCRIPT_START` and `SCRIPT_END`, tap **Update comment**, and then reply with **`/approve`**.
-2. **To approve as-is:** Simply reply with a new comment saying **`/approve`**.
+2. **Optional — Moving AI Characters (Google AI Flow):** Copy the 6 scene prompts below into **Google AI Flow** (your Gemini Pro subscription), attach the generated `.mp4` clips directly in a comment on this Issue (or inside your `/approve` comment), and the pipeline will automatically use your moving AI character clips! *(Any scene without an `.mp4` clip automatically uses a generated cartoon scene.)*
+3. **To approve as-is:** Simply reply with a new comment saying **`/approve`**.
+
+---
+
+#### 🎬 6 Google AI Flow Scene Prompts (Optional Moving Characters):
+{flow_prompts_md}
 
 ---
 
@@ -1107,6 +1159,60 @@ def run_draft_stage(issue_number: int):
 """
     post_issue_comment(issue_number, comment_md)
     print(f"Posted draft Tamil script ({word_count} words) to Issue #{issue_number}")
+
+
+def extract_issue_video_urls(issue_body: str, comments: list) -> list:
+    """Collect video attachment URLs (.mp4/.mov/.webm or GitHub user-attachments) from Issue body and comments."""
+    texts = [issue_body or ""] + [c.get("body", "") for c in comments]
+    urls = []
+    seen = set()
+    # Match markdown links/urls for user-attachments/assets or direct .mp4/.mov/.webm links
+    pat = re.compile(
+        r"https://(?:github\.com/user-attachments/assets/[A-Za-z0-9-]+|[^\s\)\"'>]+\.(?:mp4|mov|webm)(?:\?[^\s\)\"'>]*)?)",
+        re.IGNORECASE,
+    )
+    for txt in texts:
+        for m in pat.finditer(txt):
+            u = m.group(0).strip()
+            if u not in seen:
+                seen.add(u)
+                urls.append(u)
+    return urls[:6]
+
+
+def download_flow_clips(urls: list, scenes_dir: str, ffmpeg_bin: str) -> list:
+    """Download attached Google AI Flow video clips and extract a preview frame for each."""
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    downloaded = []
+    for i, url in enumerate(urls, start=1):
+        clip_rel = f"output/cloud_story_scenes/flow_clip_{i:02d}.mp4"
+        clip_abs = os.path.join(ROOT, clip_rel)
+        frame_rel = f"output/cloud_story_scenes/scene_{i:02d}.png"
+        frame_abs = os.path.join(ROOT, frame_rel)
+        try:
+            headers = {"User-Agent": "TheOneTechieTamil-Pipeline"}
+            if token and "github.com" in url:
+                headers["Authorization"] = f"Bearer {token}"
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+                raw = resp.read()
+            if len(raw) < 10000 or ("image/" in ctype and "video" not in ctype):
+                continue
+            with open(clip_abs, "wb") as f:
+                f.write(raw)
+            # Extract first crisp frame as PNG for thumbnail & fallback
+            subprocess.run(
+                [ffmpeg_bin, "-y", "-ss", "0.3", "-i", clip_abs, "-vframes", "1", frame_abs],
+                capture_output=True,
+                check=False,
+            )
+            if os.path.exists(frame_abs):
+                downloaded.append((clip_rel, frame_rel))
+                print(f"Downloaded Google AI Flow clip {i} ({len(raw)//1024} KB) -> {clip_rel}")
+        except Exception as e:
+            print(f"Note: skipped attachment {url} ({e})")
+    return downloaded
 
 
 def run_render_stage(issue_number: int):
@@ -1168,20 +1274,40 @@ def run_render_stage(issue_number: int):
             }
         )
 
+    ffmpeg_bin_early = shutil.which("ffmpeg")
+    if not ffmpeg_bin_early:
+        import imageio_ffmpeg
+        ffmpeg_bin_early = imageio_ffmpeg.get_ffmpeg_exe()
+
+    issue_body = os.environ.get("ISSUE_BODY", "").strip()
+    attached_urls = extract_issue_video_urls(issue_body, comments)
+    flow_clips = download_flow_clips(attached_urls, scenes_dir, ffmpeg_bin_early) if attached_urls else []
+    if flow_clips:
+        print(f"Using {len(flow_clips)} Google AI Flow moving-character clip(s) from Issue!")
+
     scene_entries = []
     n_scenes = len(raw_scenes)
     for i, sc in enumerate(raw_scenes):
-        img_rel = f"output/cloud_story_scenes/scene_{i+1:02d}.png"
-        img_abs = os.path.join(ROOT, img_rel)
-        generate_cartoon_scene(sc.get("image_prompt", ""), img_abs, i + 1, sc.get("stamp", ""))
-        scene_entries.append(
-            {
+        if i < len(flow_clips):
+            clip_rel, img_rel = flow_clips[i]
+            entry = {
+                "start": round((total_dur / n_scenes) * i, 1),
+                "image": img_rel,
+                "video": clip_rel,
+                "motion": sc.get("motion", "zoom_in"),
+                "stamp": sc.get("stamp", "THE ONE TECHIE TAMIL"),
+            }
+        else:
+            img_rel = f"output/cloud_story_scenes/scene_{i+1:02d}.png"
+            img_abs = os.path.join(ROOT, img_rel)
+            generate_cartoon_scene(sc.get("image_prompt", ""), img_abs, i + 1, sc.get("stamp", ""))
+            entry = {
                 "start": round((total_dur / n_scenes) * i, 1),
                 "image": img_rel,
                 "motion": sc.get("motion", "zoom_in"),
                 "stamp": sc.get("stamp", "THE ONE TECHIE TAMIL"),
             }
-        )
+        scene_entries.append(entry)
 
     with open(scenes_json_path, "w", encoding="utf-8") as f:
         json.dump(scene_entries, f, ensure_ascii=False, indent=2)
@@ -1320,10 +1446,16 @@ def run_render_stage(issue_number: int):
 
         reel_mp4 = os.path.join(OUT_DIR, "cloud_reel.mp4")
         reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
-        scene_abs_paths = [os.path.join(ROOT, se["image"]) for se in scene_entries]
+        scene_media_paths = [
+            {
+                "image": os.path.join(ROOT, se["image"]),
+                "video": os.path.join(ROOT, se["video"]) if se.get("video") else "",
+            }
+            for se in scene_entries
+        ]
 
         reel_dur = build_vertical_reel(
-            scene_abs_paths,
+            scene_media_paths,
             reel_script,
             meta_payload.get("thumbnail_left_text", "NEW "),
             meta_payload.get("thumbnail_right_text", "UPDATE?"),
