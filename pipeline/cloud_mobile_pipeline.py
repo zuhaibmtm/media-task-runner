@@ -40,7 +40,7 @@ OUT_DIR = os.path.join(ROOT, "output")
 # ---------------------------------------------------------------------------
 # GitHub Issue Comment Helpers
 # ---------------------------------------------------------------------------
-def gh_request(method: str, path: str, payload=None):
+def gh_request(method: str, path: str, payload=None, accept: str = "application/vnd.github.full+json"):
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     if not token or not repo:
@@ -53,7 +53,7 @@ def gh_request(method: str, path: str, payload=None):
         method=method,
         headers={
             "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
+            "Accept": accept,
             "Content-Type": "application/json",
             "User-Agent": "TheOneTechieTamil-Pipeline",
         },
@@ -267,6 +267,7 @@ Return ONLY valid JSON with keys:
   "thumbnail_left_text": "SHORT WHITE ",
   "thumbnail_right_text": "REDWORD?",
   "thumbnail_tamil_hook": "2-3 word catchy Tamil hook (e.g. முழு உண்மை என்ன?)",
+  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail illustration prompt specific to this topic: vibrant high-CTR Pixar/MrBeast style cartoon artwork, expressive surprised/curious character on the right reacting to topic visuals, bold giant 3D headline text '{SHORT 2-4 WORD ENGLISH HOOK}' on the left with thick black outline and glowing yellow/white colors, ultra-catchy composition",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) Tamil summary script for YouTube Shorts/Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காமல் சப்ஸ்கிரைப் செய்யுங்கள்!",
   "script_tamil": "Full 8-paragraph Tamil script (320-420 words)...",
   "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "..." } ]
@@ -772,6 +773,7 @@ Dialogue: 0,0:00:00.00,0:00:05.00,TamilBadge,,0,0,0,,  தமிழில் வ
     ass_esc = ass_thumb.replace("\\", "/").replace(":", "\\:")
     fdir_esc = fonts_dir.replace("\\", "/").replace(":", "\\:")
 
+    png_render_out = out_path + ".render.png"
     try:
         subprocess.run(
             [
@@ -779,17 +781,26 @@ Dialogue: 0,0:00:00.00,0:00:05.00,TamilBadge,,0,0,0,,  தமிழில் வ
                 "-i", tmp_thumb,
                 "-vf", f"ass='{ass_esc}':fontsdir='{fdir_esc}'",
                 "-frames:v", "1", "-update", "1",
-                out_path,
+                png_render_out,
             ],
             check=True,
             capture_output=True,
         )
     except Exception:
-        shutil.copy(tmp_thumb, out_path)
+        shutil.copy(tmp_thumb, png_render_out)
     finally:
         for p in (tmp_thumb, ass_thumb):
             if os.path.exists(p):
                 os.remove(p)
+
+    # Save cleanly under YouTube's strict 2MB thumbnail limit
+    final_im = Image.open(png_render_out).convert("RGB").resize((1280, 720), Image.LANCZOS)
+    if out_path.lower().endswith((".jpg", ".jpeg")):
+        final_im.save(out_path, "JPEG", quality=93, optimize=True)
+    else:
+        final_im.save(out_path, "PNG", optimize=True)
+    if os.path.exists(png_render_out):
+        os.remove(png_render_out)
 
 
 # ---------------------------------------------------------------------------
@@ -1170,6 +1181,31 @@ def run_draft_stage(issue_number: int):
     est_sec = int(word_count * 0.72)
     est_min, est_rem = divmod(est_sec, 60)
 
+    scenes_list = list(plan.get("scenes", []))[:6]
+    while len(scenes_list) < 6:
+        scenes_list.append(
+            {
+                "stamp": f"SCENE {len(scenes_list)+1}",
+                "motion": "zoom_in",
+                "image_prompt": "Modern colorful cityscape and technology workspace in daylight, vibrant animated cartoon style",
+            }
+        )
+
+    left_h = (plan.get("thumbnail_left_text") or "BIG ").strip()
+    right_h = (plan.get("thumbnail_right_text") or "UPDATE!").strip()
+    hook_en = f"{left_h} {right_h}".strip()
+    default_thumb_prompt = (
+        f"16:9 YouTube thumbnail, ultra-vibrant high-CTR Pixar & MrBeast 3D/2D cartoon style for '{plan.get('title', topic_input[:70])}': "
+        f"expressive surprised Indian tech narrator character on the right side pointing at glowing visual icons of the topic, "
+        f"bold giant 3D yellow and white headline text \"{hook_en}\" on the left side with thick black outline, "
+        f"dramatic rim lighting, vivid saturated colors, clean clickable YouTube thumbnail composition"
+    )
+    thumb_prompt_raw = (plan.get("thumbnail_prompt") or "").strip()
+    if not thumb_prompt_raw:
+        thumb_prompt_raw = default_thumb_prompt
+    elif "16:9" not in thumb_prompt_raw:
+        thumb_prompt_raw = f"16:9 YouTube thumbnail, ultra-vibrant high-CTR cartoon style: {thumb_prompt_raw}"
+
     meta_payload = {
         "title": plan.get("title", "UK & Tech Update in Tamil | The One Techie Tamil"),
         "description": plan.get("description", ""),
@@ -1177,33 +1213,43 @@ def run_draft_stage(issue_number: int):
         "thumbnail_left_text": plan.get("thumbnail_left_text", "NEW "),
         "thumbnail_right_text": plan.get("thumbnail_right_text", "UPDATE?"),
         "thumbnail_tamil_hook": plan.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?"),
+        "thumbnail_prompt": thumb_prompt_raw,
         "reel_script_tamil": plan.get("reel_script_tamil", ""),
-        "scenes": plan.get("scenes", []),
+        "scenes": scenes_list,
     }
 
     delete_previous_bot_drafts(issue_number)
 
-    flow_prompts_md = "\n".join(
-        f"{i+1}. **{sc.get('stamp', f'Scene {i+1}')}:** `{sc.get('image_prompt', '')}`"
-        for i, sc in enumerate(meta_payload["scenes"][:6])
-    )
+    prompt_blocks = []
+    for i, sc in enumerate(scenes_list, start=1):
+        stamp_label = sc.get("stamp", f"SCENE {i}")
+        raw_p = (sc.get("image_prompt") or "").strip()
+        full_scene_p = (
+            "16:9 widescreen vibrant colorful modern animated cartoon illustration, bright natural daylight or warm studio lighting, "
+            f"bold clean outlines, cheerful high-contrast colors, expressive characters, no speech bubbles, no text: {raw_p}"
+        )
+        prompt_blocks.append(f"**{i} — Scene {i} (`{stamp_label}`)**\n```text\n{full_scene_p}\n```")
 
-    comment_md = f"""### 📝 Tamil Script Ready for Review (`The One Techie Tamil`)
+    prompt_blocks.append(f"**7 — YouTube Thumbnail (`{hook_en}`)**\n```text\n{thumb_prompt_raw}\n```")
+    copyable_prompts_md = "\n\n".join(prompt_blocks)
+
+    comment_md = f"""### 📝 Tamil Script & 7 Picture Prompts Ready (`The One Techie Tamil`)
 
 - **Proposed Title:** `{meta_payload['title']}`
 - **Script Length:** `{word_count} Tamil words` (Estimated video duration: **`~{est_min}m {est_rem:02d}s`**)
 
 ---
 
-#### ✏️ How to Edit or Confirm from Mobile:
-1. **To edit any words in the script:** Tap **`⋯` (three dots) → Edit** on **this comment**, modify the Tamil script between `SCRIPT_START` and `SCRIPT_END`, tap **Update comment**, and then reply with **`/approve`**.
-2. **Optional — Moving AI Characters (Google AI Flow):** Copy the 6 scene prompts below into **Google AI Flow** (your Gemini Pro subscription), attach the generated `.mp4` clips directly in a comment on this Issue (or inside your `/approve` comment), and the pipeline will automatically use your moving AI character clips! *(Any scene without an `.mp4` clip automatically uses a generated cartoon scene.)*
-3. **To approve as-is:** Simply reply with a new comment saying **`/approve`**.
+#### ✏️ How to Generate Pictures (`1`–`7`) & Render from Mobile:
+1. **Copy each prompt (`1` to `7`) below:** Tap the **Copy icon (`📋`)** on the top-right of each box below (copies **only** the prompt without numbers) and generate the **7 `16:9` pictures** in Gemini (`1`–`6` = Storyboard Scenes, `7` = YouTube Thumbnail).
+2. **Upload the 7 pictures & approve:** In a new comment below, attach/upload Pictures **`1, 2, 3, 4, 5, 6, 7` in order**, type **`/approve`**, and send! *(If you skip uploading pictures and just reply `/approve`, the pipeline will auto-generate fallback scenes & thumbnail.)*
+3. **Optional script edit:** Tap **`⋯` → Edit** on this comment to tweak any Tamil words between `SCRIPT_START` and `SCRIPT_END` before replying `/approve`.
 
 ---
 
-#### 🎬 6 Google AI Flow Scene Prompts (Optional Moving Characters):
-{flow_prompts_md}
+#### 🎨 7 One-Tap Copyable Picture Prompts (`1`–`6` Scenes + `7` Thumbnail)
+
+{copyable_prompts_md}
 
 ---
 
@@ -1222,32 +1268,89 @@ def run_draft_stage(issue_number: int):
 </details>
 """
     post_issue_comment(issue_number, comment_md)
-    print(f"Posted draft Tamil script ({word_count} words) to Issue #{issue_number}")
+    print(f"Posted draft Tamil script ({word_count} words) + 7 copyable prompts to Issue #{issue_number}")
 
 
-def extract_issue_video_urls(issue_body: str, comments: list, comment_body: str = "") -> list:
-    """Collect video attachment URLs from Issue body, comments, and latest /approve comment."""
-    texts = [issue_body or ""] + [c.get("body", "") for c in comments] + [comment_body or ""]
+def fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
+    """Proportionally resize and center-crop an image to exact (target_w, target_h) without stretching."""
+    im = im.convert("RGB")
+    iw, ih = im.size
+    if iw <= 0 or ih <= 0:
+        return Image.new("RGB", (target_w, target_h), (15, 23, 42))
+    scale = max(target_w / iw, target_h / ih)
+    nw, nh = max(target_w, int(round(iw * scale))), max(target_h, int(round(ih * scale)))
+    im = im.resize((nw, nh), Image.LANCZOS)
+    x0 = (nw - target_w) // 2
+    y0 = (nh - target_h) // 2
+    return im.crop((x0, y0, x0 + target_w, y0 + target_h))
+
+
+def extract_issue_image_urls(comments: list, latest_comment_body: str = "") -> list:
+    """Extract user-uploaded image URLs (1..7) in exact order after the latest bot draft comment."""
+    draft_idx = -1
+    for idx, c in enumerate(comments):
+        if "<!-- META_JSON_START -->" in (c.get("body") or ""):
+            draft_idx = idx
+
+    candidate_comments = comments[draft_idx + 1 :] if draft_idx >= 0 else comments
     urls = []
-    seen = set()
-    # Match GitHub user-attachments (assets/files), repo /assets/ uploads, or direct .mp4/.mov/.webm links
-    pat = re.compile(
+    seen_norm = set()
+
+    def add_url(u: str):
+        u = u.strip().rstrip(".,;:")
+        if not u or "githubassets.com" in u or "avatars.githubusercontent.com" in u:
+            return
+        # Deduplicate ignoring query string if same underlying asset path
+        base_key = u.split("?")[0]
+        if base_key not in seen_norm:
+            seen_norm.add(base_key)
+            urls.append(u)
+
+    img_html_pat = re.compile(r'<img\b[^>]*?\bsrc=["\'](https://[^"\']+)["\']', re.IGNORECASE)
+    md_img_pat = re.compile(
         r"https://(?:"
-        r"github\.com/user-attachments/(?:assets|files)/[^\s\)\"'>]+"
+        r"private-user-images\.githubusercontent\.com/[^\s\)\"'>]+"
+        r"|user-images\.githubusercontent\.com/[^\s\)\"'>]+"
+        r"|github\.com/user-attachments/assets/[A-Za-z0-9-]+"
         r"|github\.com/[^/\s]+/[^/\s]+/assets/\d+/[A-Za-z0-9-]+"
-        r"|objects\.githubusercontent\.com/[^\s\)\"'>]+"
-        r"|[^\s\)\"'>]+\.(?:mp4|mov|webm)(?:\?[^\s\)\"'>]*)?"
+        r"|[^\s\)\"'>]+\.(?:png|jpg|jpeg|webp)(?:\?[^\s\)\"'>]*)?"
         r")",
         re.IGNORECASE,
     )
-    for txt in texts:
-        for m in pat.finditer(txt):
-            u = m.group(0).strip().rstrip(".,;:")
-            if u not in seen:
-                seen.add(u)
-                urls.append(u)
-    print(f"Detected {len(urls)} candidate video URL(s) in Issue: {urls}")
-    return urls[:6]
+
+    found_in_api_comments = False
+    for c in candidate_comments:
+        body = c.get("body") or ""
+        user_type = (c.get("user") or {}).get("type", "")
+        if (
+            user_type == "Bot"
+            or "<!-- SCRIPT_START -->" in body
+            or "⏳ **Confirmed!**" in body
+            or "🎉 **Uploaded to YouTube" in body
+        ):
+            continue
+
+        body_html = c.get("body_html") or ""
+        html_matches = img_html_pat.findall(body_html)
+        if html_matches:
+            found_in_api_comments = True
+            for u in html_matches:
+                add_url(u)
+        else:
+            for m in md_img_pat.finditer(body):
+                found_in_api_comments = True
+                add_url(m.group(0))
+
+    # Fallback to COMMENT_BODY env var if webhook comment wasn't indexed in list_issue_comments yet
+    if not found_in_api_comments and latest_comment_body:
+        for m in md_img_pat.finditer(latest_comment_body):
+            add_url(m.group(0))
+
+    # If user uploaded multiple batches across retries, take the latest 7 (or all if <= 7)
+    if len(urls) > 7:
+        urls = urls[-7:]
+    print(f"Detected {len(urls)} user-uploaded picture URL(s) in Issue.")
+    return urls
 
 
 def _fetch_url_bytes_clean_redirect(url: str, token: str = "") -> tuple:
@@ -1260,68 +1363,49 @@ def _fetch_url_bytes_clean_redirect(url: str, token: str = "") -> tuple:
             return new_req
 
     opener = urllib.request.build_opener(StripAuthOnRedirect())
-    req = urllib.request.Request(url, headers={"User-Agent": "TheOneTechieTamil-Pipeline"})
-    if token and "github.com" in urllib.parse.urlparse(url).netloc:
+    # Unescape any HTML entities (&amp;) from body_html JWT URLs
+    clean_url = url.replace("&amp;", "&")
+    req = urllib.request.Request(clean_url, headers={"User-Agent": "Mozilla/5.0 TheOneTechieTamil-Pipeline"})
+    netloc = urllib.parse.urlparse(clean_url).netloc
+    if token and netloc == "github.com":
         req.add_header("Authorization", f"Bearer {token}")
-    with opener.open(req, timeout=90) as resp:
+    with opener.open(req, timeout=60) as resp:
         ctype = (resp.headers.get("Content-Type") or "").lower()
         return resp.read(), ctype
 
 
-def download_flow_clips(urls: list, scenes_dir: str, ffmpeg_bin: str) -> list:
-    """Download attached Google AI Flow video clips and extract a preview frame for each."""
+def download_issue_images(urls: list) -> list:
+    """Download user-uploaded pictures from Issue comments and return opened PIL RGB Images in order."""
     token = os.environ.get("GITHUB_TOKEN", "").strip()
-    downloaded = []
-    for i, url in enumerate(urls, start=1):
-        clip_rel = f"output/cloud_story_scenes/flow_clip_{len(downloaded)+1:02d}.mp4"
-        clip_abs = os.path.join(ROOT, clip_rel)
-        frame_rel = f"output/cloud_story_scenes/scene_{len(downloaded)+1:02d}.png"
-        frame_abs = os.path.join(ROOT, frame_rel)
+    images = []
+    for idx, url in enumerate(urls, start=1):
+        raw = b""
         try:
-            raw, ctype = _fetch_url_bytes_clean_redirect(url, token)
-            # Retry without auth if GitHub user-attachments rejects Bearer token
-            if len(raw) < 10000:
-                raw, ctype = _fetch_url_bytes_clean_redirect(url, "")
+            # Try without token first for signed JWT / camo URLs, then with token
+            if "githubusercontent.com" in url:
+                raw, _ = _fetch_url_bytes_clean_redirect(url, "")
+            else:
+                raw, _ = _fetch_url_bytes_clean_redirect(url, "")
+                if len(raw) < 1000 and token:
+                    raw, _ = _fetch_url_bytes_clean_redirect(url, token)
         except Exception as e:
-            print(f"Download with auth failed for {url} ({e}), retrying without auth...")
-            try:
-                raw, ctype = _fetch_url_bytes_clean_redirect(url, "")
-            except Exception as e2:
-                print(f"Note: skipped attachment {url} ({e2})")
+            if token:
+                try:
+                    raw, _ = _fetch_url_bytes_clean_redirect(url, token)
+                except Exception as e2:
+                    print(f"Note: could not download picture {idx} ({e2})")
+                    continue
+            else:
+                print(f"Note: could not download picture {idx} ({e})")
                 continue
 
         try:
-            if len(raw) < 10000 or ("image/" in ctype and "video" not in ctype):
-                print(f"Skipped non-video attachment {url} (type={ctype}, bytes={len(raw)})")
-                continue
-            with open(clip_abs, "wb") as f:
-                f.write(raw)
-            # Verify it is a real video stream with ffmpeg and extract first crisp frame
-            probe = subprocess.run(
-                [ffmpeg_bin, "-i", clip_abs],
-                capture_output=True, text=True, encoding="utf-8", errors="replace",
-            )
-            if "Video:" not in probe.stderr:
-                print(f"Skipped {url}: not a valid video stream")
-                os.remove(clip_abs)
-                continue
-            subprocess.run(
-                [ffmpeg_bin, "-y", "-ss", "0.2", "-i", clip_abs, "-vframes", "1", frame_abs],
-                capture_output=True,
-                check=False,
-            )
-            if not os.path.exists(frame_abs):
-                subprocess.run(
-                    [ffmpeg_bin, "-y", "-i", clip_abs, "-vframes", "1", frame_abs],
-                    capture_output=True,
-                    check=False,
-                )
-            if os.path.exists(frame_abs):
-                downloaded.append((clip_rel, frame_rel))
-                print(f"Downloaded Google AI Flow clip {len(downloaded)} ({len(raw)//1024} KB, type={ctype}) -> {clip_rel}")
+            im = Image.open(io.BytesIO(raw)).convert("RGB")
+            images.append(im)
+            print(f"Downloaded uploaded picture #{len(images)} ({im.size[0]}x{im.size[1]}, {len(raw)//1024} KB)")
         except Exception as e:
-            print(f"Note: skipped attachment {url} ({e})")
-    return downloaded
+            print(f"Note: skipped attachment #{idx} (not a valid image: {e})")
+    return images
 
 
 def run_render_stage(issue_number: int):
@@ -1338,19 +1422,27 @@ def run_render_stage(issue_number: int):
         if mm:
             meta_payload = json.loads(mm.group(1).strip())
 
-    # Check if the user pasted a custom script directly inside their "/approve" comment
+    # Check if the user pasted a custom script directly inside their "/approve" comment (ignoring markdown image tags/links)
     latest_comment = os.environ.get("COMMENT_BODY", "").strip()
     if latest_comment.lower().startswith("/approve"):
         extra = latest_comment[len("/approve") :].strip()
-        if len(extra) > 80:
-            script_tamil = extra
+        extra_clean = re.sub(r"!\[[^\]]*\]\([^\)]+\)|<img\b[^>]*>|https?://\S+", "", extra).strip()
+        if len(extra_clean) > 80:
+            script_tamil = extra_clean
 
     if not script_tamil or not meta_payload:
         raise RuntimeError("Could not find draft Tamil script or metadata in Issue comments.")
 
+    img_urls = extract_issue_image_urls(comments, latest_comment)
+    uploaded_imgs = download_issue_images(img_urls) if img_urls else []
+    n_uploaded_scenes = min(6, len(uploaded_imgs))
+    has_uploaded_thumb = len(uploaded_imgs) >= 7
+
     post_issue_comment(
         issue_number,
-        "⏳ **Confirmed!** Generating `ta-SG-AnbuNeural` MP3, 6 illustrated cartoon scenes, rendering `1920×1080` storyboard video, and uploading to **The One Techie Tamil**...",
+        f"⏳ **Confirmed!** Found **`{n_uploaded_scenes}/6` uploaded scene picture(s)**"
+        f"{' + **Custom Thumbnail (#7)**' if has_uploaded_thumb else ''}. "
+        "Generating `ta-SG-AnbuNeural` MP3, rendering `1920×1080` storyboard video + YouTube Short, and uploading to **The One Techie Tamil**...",
     )
 
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -1362,7 +1454,7 @@ def run_render_stage(issue_number: int):
     srt_path = os.path.join(OUT_DIR, "cloud_transcript.srt")
     scenes_json_path = os.path.join(OUT_DIR, "cloud_scenes.json")
     meta_json_path = os.path.join(OUT_DIR, "cloud_metadata.json")
-    thumb_path = os.path.join(OUT_DIR, "branding", "cloud_thumbnail.png")
+    thumb_path = os.path.join(OUT_DIR, "branding", "cloud_thumbnail.jpg")
     music_path = os.path.join(OUT_DIR, "assets", "bg_music_thriller.wav")
     raw_mp4 = os.path.join(OUT_DIR, "cloud_raw.mp4")
     final_mp4 = os.path.join(OUT_DIR, "cloud.mp4")
@@ -1379,64 +1471,45 @@ def run_render_stage(issue_number: int):
             {
                 "stamp": "THE ONE TECHIE TAMIL",
                 "motion": "zoom_in",
-                "image_prompt": "London skyline at twilight with Big Ben and illuminated financial district in graphic novel cartoon style",
+                "image_prompt": "Modern colorful cityscape and technology workspace in daylight, vibrant animated cartoon style",
             }
         )
-
-    ffmpeg_bin_early = shutil.which("ffmpeg")
-    if not ffmpeg_bin_early:
-        import imageio_ffmpeg
-        ffmpeg_bin_early = imageio_ffmpeg.get_ffmpeg_exe()
-
-    issue_body = os.environ.get("ISSUE_BODY", "").strip()
-    if not issue_body:
-        try:
-            issue_obj = gh_request("GET", f"/issues/{issue_number}")
-            issue_body = (issue_obj.get("body") or "").strip()
-        except Exception:
-            pass
-    attached_urls = extract_issue_video_urls(issue_body, comments, latest_comment)
-    flow_clips = download_flow_clips(attached_urls, scenes_dir, ffmpeg_bin_early) if attached_urls else []
-    if flow_clips:
-        print(f"Using {len(flow_clips)} Google AI Flow moving-character clip(s) from Issue!")
-    else:
-        print("No Flow video clips downloaded; using generated cartoon scenes.")
 
     scene_entries = []
     n_scenes = len(raw_scenes)
     for i, sc in enumerate(raw_scenes):
-        if i < len(flow_clips):
-            clip_rel, img_rel = flow_clips[i]
-            entry = {
-                "start": round((total_dur / n_scenes) * i, 1),
-                "image": img_rel,
-                "video": clip_rel,
-                "motion": sc.get("motion", "zoom_in"),
-                "stamp": sc.get("stamp", "THE ONE TECHIE TAMIL"),
-            }
+        img_rel = f"output/cloud_story_scenes/scene_{i+1:02d}.png"
+        img_abs = os.path.join(ROOT, img_rel)
+        if i < len(uploaded_imgs):
+            fit_cover_rgb(uploaded_imgs[i], 1920, 1080).save(img_abs, "PNG")
+            print(f"Using user-uploaded picture #{i+1} for Scene {i+1} -> {img_abs}")
         else:
-            img_rel = f"output/cloud_story_scenes/scene_{i+1:02d}.png"
-            img_abs = os.path.join(ROOT, img_rel)
             generate_cartoon_scene(sc.get("image_prompt", ""), img_abs, i + 1, sc.get("stamp", ""))
-            entry = {
+        scene_entries.append(
+            {
                 "start": round((total_dur / n_scenes) * i, 1),
                 "image": img_rel,
                 "motion": sc.get("motion", "zoom_in"),
                 "stamp": sc.get("stamp", "THE ONE TECHIE TAMIL"),
             }
-        scene_entries.append(entry)
+        )
 
     with open(scenes_json_path, "w", encoding="utf-8") as f:
         json.dump(scene_entries, f, ensure_ascii=False, indent=2)
 
-    build_cartoon_thumbnail(
-        os.path.join(ROOT, scene_entries[0]["image"]),
-        meta_payload.get("thumbnail_left_text", "NEW "),
-        meta_payload.get("thumbnail_right_text", "UPDATE?"),
-        thumb_path,
-        tamil_hook=meta_payload.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?"),
-        title_hint=meta_payload.get("title", ""),
-    )
+    os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
+    if has_uploaded_thumb:
+        fit_cover_rgb(uploaded_imgs[6], 1280, 720).save(thumb_path, "JPEG", quality=93, optimize=True)
+        print(f"Using user-uploaded picture #7 as Custom YouTube Thumbnail -> {thumb_path}")
+    else:
+        build_cartoon_thumbnail(
+            os.path.join(ROOT, scene_entries[0]["image"]),
+            meta_payload.get("thumbnail_left_text", "NEW "),
+            meta_payload.get("thumbnail_right_text", "UPDATE?"),
+            thumb_path,
+            tamil_hook=meta_payload.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?"),
+            title_hint=meta_payload.get("title", ""),
+        )
 
     # Auto-append accurate YouTube Chapter Timestamps & Tamil SEO footer if not present
     base_desc = meta_payload.get("description", "").strip()
@@ -1634,10 +1707,15 @@ def run_render_stage(issue_number: int):
     shutil.rmtree(scenes_dir, ignore_errors=True)
 
     reel_md = f"\n- **YouTube Short / Reel:** {reel_url}" if reel_url else (f"\n- **YouTube Short / Reel Note:** Skipped ({reel_err})" if reel_err else "")
-    flow_note = f"\n- **AI Flow Clips Used:** `{len(flow_clips)} / {n_scenes} scenes`" if flow_clips else ""
+    pics_note = (
+        f"\n- **Uploaded Pictures Used:** `{n_uploaded_scenes}/6 scenes`"
+        + (" + `Custom Thumbnail (#7)`" if has_uploaded_thumb else "")
+        if uploaded_imgs
+        else ""
+    )
     post_issue_comment(
         issue_number,
-        f"🎉 **Uploaded to YouTube (Public)!**\n\n- **Watch Full Video:** {yt_url}{reel_md}{flow_note}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
+        f"🎉 **Uploaded to YouTube (Public)!**\n\n- **Watch Full Video:** {yt_url}{reel_md}{pics_note}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
     )
     close_issue(issue_number)
 
