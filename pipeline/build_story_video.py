@@ -116,7 +116,7 @@ def load_scene_video_frames(ffmpeg_exe, video_path, w, h, fps=FPS):
     return frames
 
 
-def get_scene_frame(scene_media, motion, prog, elapsed, w, h, fps=FPS):
+def get_scene_frame(scene_media, motion, prog, elapsed, w, h, fps=FPS, crop_mode="wide"):
     """Return a (w, h) RGB PIL frame from either a video clip (ping-pong looped) or a Ken Burns image."""
     if scene_media["type"] == "video":
         frames = scene_media["frames"]
@@ -129,13 +129,13 @@ def get_scene_frame(scene_media, motion, prog, elapsed, w, h, fps=FPS):
         pos = raw_idx % cycle
         idx = pos if pos < n else cycle - pos
         return frames[idx]
-    return camera_frame(scene_media["img"], motion, prog, w, h)
+    return camera_frame(scene_media["img"], motion, prog, w, h, crop_mode=crop_mode)
 
 
 def load_scene_image(path, w, h):
     """Load and cover-scale scene image with extra headroom for Ken Burns motion."""
     im = Image.open(path).convert("RGB")
-    tw, th = int(w * 1.18), int(h * 1.18)
+    tw, th = int(w * 1.24), int(h * 1.24)
     iw, ih = im.size
     scale = max(tw / iw, th / ih)
     nw, nh = int(iw * scale), int(ih * scale)
@@ -145,8 +145,8 @@ def load_scene_image(path, w, h):
     return im.crop((x0, y0, x0 + tw, y0 + th))
 
 
-def camera_frame(img_hi, motion, prog, w, h):
-    """Apply smooth Ken Burns camera move from pre-scaled 1.18x image to (w, h)."""
+def camera_frame(img_hi, motion, prog, w, h, crop_mode="wide"):
+    """Apply smooth Ken Burns camera move from pre-scaled 1.24x image to (w, h)."""
     # Ease in-out sine
     e = 0.5 - 0.5 * math.cos(math.pi * prog)
     bw, bh = img_hi.size
@@ -165,6 +165,11 @@ def camera_frame(img_hi, motion, prog, w, h):
     else:  # drama_push
         zoom = 1.02 + 0.16 * (prog ** 0.75)
         pan_x, pan_y = 0.0, -0.03 * e
+
+    if crop_mode == "tight":
+        zoom = min(1.23, zoom * 1.10)
+        pan_x = max(-0.85, min(0.85, pan_x * 0.7 + 0.18))
+        pan_y = max(-0.85, min(0.85, pan_y - 0.08))
 
     cw = int(bw / zoom)
     ch = int(bh / zoom)
@@ -212,7 +217,7 @@ def render_movie_caption(text, w, h):
     return ov
 
 
-def draw_story_branding(frame_rgba, t, total_dur, channel_name, chapter_title, elapsed, w, h, mid_sub_t=0.0):
+def draw_story_branding(frame_rgba, t, total_dur, channel_name, chapter_title, elapsed, w, h, mid_sub_t=0.0, callout_text=""):
     d = ImageDraw.Draw(frame_rgba)
     if channel_name:
         f_ch = load_font(20, bold=True)
@@ -237,6 +242,30 @@ def draw_story_branding(frame_rgba, t, total_dur, channel_name, chapter_title, e
         tw = d.textbbox((0, 0), chapter_title.upper(), font=f_loc)[2]
         d.rounded_rectangle([40, 24, 40 + tw + 44, 68], radius=10, fill=(8, 12, 22, alpha_bg), outline=(251, 191, 36, alpha_bg), width=2)
         d.text((62, 32), chapter_title.upper(), font=f_loc, fill=(251, 191, 36, alpha_txt))
+
+    # Animated Key Fact / Data Callout Card on secondary beats (0.35s -> 7.2s)
+    if callout_text and 0.35 <= elapsed <= 7.2:
+        if elapsed < 0.80:
+            ca = (elapsed - 0.35) / 0.45
+        elif elapsed > 6.6:
+            ca = (7.2 - elapsed) / 0.60
+        else:
+            ca = 1.0
+        ca = max(0.0, min(1.0, ca))
+        slide_x = int((1.0 - ca) * -60)
+        f_tag = load_font(17, bold=True)
+        f_val = load_font(30, bold=True)
+        c_str = callout_text.upper().strip()
+        tw_val = d.textbbox((0, 0), c_str, font=f_val)[2]
+        card_w = max(290, tw_val + 58)
+        cx0 = 44 + slide_x
+        cy0 = h - 248
+        bg_a = int(232 * ca)
+        txt_a = int(255 * ca)
+        d.rounded_rectangle([cx0, cy0, cx0 + card_w, cy0 + 88], radius=14, fill=(8, 14, 28, bg_a), outline=(56, 189, 248, bg_a), width=2)
+        d.rounded_rectangle([cx0, cy0, cx0 + 10, cy0 + 88], radius=5, fill=(251, 191, 36, txt_a))
+        d.text((cx0 + 24, cy0 + 12), "KEY FACT  •  HIGHLIGHT", font=f_tag, fill=(56, 189, 248, txt_a))
+        d.text((cx0 + 24, cy0 + 38), c_str, font=f_val, fill=(255, 255, 255, txt_a))
 
     # Subscribe promo pill: IN BETWEEN (mid-video for 8.5s) AND near end (last 10s)
     mid_start = mid_sub_t if mid_sub_t > 0 else (total_dur * 0.45)
@@ -400,12 +429,30 @@ def main():
         elapsed = t - s_start
         prog = min(1.0, max(0.0, elapsed / max(0.1, s_end - s_start)))
 
-        frame = get_scene_frame(scene_media[s_idx], scenes[s_idx].get("motion", "zoom_in"), prog, elapsed, w, h, FPS)
+        frame = get_scene_frame(
+            scene_media[s_idx],
+            scenes[s_idx].get("motion", "zoom_in"),
+            prog,
+            elapsed,
+            w,
+            h,
+            FPS,
+            crop_mode=scenes[s_idx].get("crop_mode", "wide"),
+        )
 
         # Smooth 0.45s crossfade between cartoon scenes
         if s_idx > 0 and elapsed < 0.45:
             prev_dur = max(0.1, starts[s_idx] - starts[s_idx - 1])
-            prev_frame = get_scene_frame(scene_media[s_idx - 1], scenes[s_idx - 1].get("motion", "zoom_in"), 1.0, prev_dur, w, h, FPS)
+            prev_frame = get_scene_frame(
+                scene_media[s_idx - 1],
+                scenes[s_idx - 1].get("motion", "zoom_in"),
+                1.0,
+                prev_dur,
+                w,
+                h,
+                FPS,
+                crop_mode=scenes[s_idx - 1].get("crop_mode", "wide"),
+            )
             frame = Image.blend(prev_frame, frame, elapsed / 0.45)
 
         # Check if we are inside a channel subscribe bumper window
@@ -428,7 +475,18 @@ def main():
         frame_rgba = frame.convert("RGBA")
         if not in_bumper:
             frame_rgba.alpha_composite(vignette)
-            frame_rgba = draw_story_branding(frame_rgba, t, total_dur, args.channel, scenes[s_idx].get("stamp", ""), elapsed, w, h, mid_sub_t=args.mid_sub_time)
+            frame_rgba = draw_story_branding(
+                frame_rgba,
+                t,
+                total_dur,
+                args.channel,
+                scenes[s_idx].get("stamp", ""),
+                elapsed,
+                w,
+                h,
+                mid_sub_t=args.mid_sub_time,
+                callout_text=scenes[s_idx].get("callout", ""),
+            )
 
         while cue_idx < len(cues) and cues[cue_idx][1] < t:
             cue_idx += 1

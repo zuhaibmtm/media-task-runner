@@ -136,16 +136,22 @@ def discover_gemini_text_models(api_key: str) -> list:
     return ordered
 
 
-def fetch_grounded_video_summary(vid: str, video_title: str, author_name: str) -> str:
-    """Use Gemini with Google Search Grounding when direct YouTube transcript is blocked on cloud IPs."""
+def fetch_grounded_video_summary(vid: str, video_title: str, author_name: str, topic_text: str = "") -> str:
+    """Use Gemini with Google Search Grounding (and YouTube video analysis when vid is given) to build an investigative dossier."""
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key or not video_title:
+    if not api_key:
         return ""
     models = discover_gemini_text_models(api_key)
+    subject = f"YouTube video '{video_title}' by '{author_name}' (https://www.youtube.com/watch?v={vid})" if vid else f"Topic: {topic_text}"
     query_prompt = (
-        f"Search Google and summarize in detail the key points, real-world examples, and explanations covered in the YouTube video "
-        f"titled '{video_title}' by '{author_name}' (https://www.youtube.com/watch?v={vid}). "
-        f"Provide a thorough 400-word factual breakdown of the exact concepts and metaphors discussed."
+        f"Conduct a deep investigative factual research breakdown on: {subject}.\n"
+        f"Additional user context: {topic_text}\n\n"
+        "Provide an exhaustive 700-word investigative research dossier covering:\n"
+        "1. EXACT TRIGGER EVENT & TIMELINE: Exact dates, official bodies (e.g., UK House of Lords, Migration Advisory Committee, Home Office, Parliament, company/CEO names), and session/announcement details.\n"
+        "2. EXACT NUMBERS & THRESHOLDS: Salaries (£/$/₹), years (e.g., 5 vs 10 years), fees, percentages, and before-vs-after comparisons.\n"
+        "3. KEY QUESTIONS ASKED & ANSWERS GIVEN: What specific questions or debates were raised, what answers were given, and any notable moments or contradictions (e.g., missing drafts or pending Impact Assessments).\n"
+        "4. WHO IS AFFECTED VS. EXEMPT: Specific visa/worker/user cohorts, cutoff dates (e.g. May 2025), transitional protection rules, and family/student/university fee impacts.\n"
+        "5. OPEN QUESTIONS & PRACTICAL ACTION STEPS: What is still unconfirmed vs. law, and what viewers should do right now."
     )
     for model in models[:4]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
@@ -160,11 +166,11 @@ def fetch_grounded_video_summary(vid: str, video_title: str, author_name: str) -
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=45) as resp:
+            with urllib.request.urlopen(req, timeout=60) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
             text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
-            if len(text) > 100:
-                print(f"Fetched Google-Search-grounded topic research via {model} ({len(text)} chars)")
+            if len(text) > 120:
+                print(f"Fetched Google-Search-grounded investigative dossier via {model} ({len(text)} chars)")
                 return text
         except Exception as e:
             print(f"Grounded search note on {model} ({e})")
@@ -173,51 +179,47 @@ def fetch_grounded_video_summary(vid: str, video_title: str, author_name: str) -
 
 def fetch_reference_transcript(text: str) -> str:
     vid = extract_youtube_id(text)
-    if not vid:
-        return ""
     parts = []
     video_title = ""
     author_name = ""
-    # 1. Always fetch video title & author via noembed.com (never blocked on cloud IPs)
-    try:
-        oembed_url = f"https://noembed.com/embed?url=https://www.youtube.com/watch?v={vid}"
-        req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            oe = json.loads(resp.read().decode("utf-8", errors="replace"))
-        video_title = oe.get("title", "")
-        author_name = oe.get("author_name", "")
-        if video_title:
-            parts.append(f"Reference YouTube Video Title: {video_title} (Channel: {author_name})")
-            print(f"Fetched oEmbed metadata for {vid}: {video_title}")
-    except Exception as e:
-        print(f"Note: oEmbed lookup failed for {vid}: {e}")
-
-    # 2. Try youtube_transcript_api (if not blocked by cloud IP)
-    transcript_found = False
-    try:
-        from youtube_transcript_api import YouTubeTranscriptApi
-
-        ytt = YouTubeTranscriptApi()
+    if vid:
+        # 1. Always fetch video title & author via noembed.com (never blocked on cloud IPs)
         try:
-            fetched = ytt.fetch(vid, languages=["ta", "en", "en-GB", "en-US"])
-        except Exception:
-            tlist = ytt.list(vid)
-            first_tr = next(iter(tlist))
-            fetched = first_tr.fetch()
-        lines = [getattr(item, "text", "") if not isinstance(item, dict) else item.get("text", "") for item in fetched]
-        joined = " ".join(lines)
-        if len(joined) > 100:
-            print(f"Fetched reference transcript for {vid} ({len(joined)} chars)")
-            parts.append(joined[:15000])
-            transcript_found = True
-    except Exception as e:
-        print(f"Note: Direct transcript fetch skipped on cloud IP for {vid} ({e}).")
+            oembed_url = f"https://noembed.com/embed?url=https://www.youtube.com/watch?v={vid}"
+            req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                oe = json.loads(resp.read().decode("utf-8", errors="replace"))
+            video_title = oe.get("title", "")
+            author_name = oe.get("author_name", "")
+            if video_title:
+                parts.append(f"Reference YouTube Video Title: {video_title} (Channel: {author_name})")
+                print(f"Fetched oEmbed metadata for {vid}: {video_title}")
+        except Exception as e:
+            print(f"Note: oEmbed lookup failed for {vid}: {e}")
 
-    # 3. If cloud IP blocked direct transcript, run Gemini Google Search Grounding on the video title
-    if not transcript_found and video_title:
-        grounded = fetch_grounded_video_summary(vid, video_title, author_name)
-        if grounded:
-            parts.append(f"Grounded Research Summary of Video Topic:\n{grounded}")
+        # 2. Try youtube_transcript_api (capture up to 35,000 chars for full 12-20 min deep-dive videos)
+        try:
+            from youtube_transcript_api import YouTubeTranscriptApi
+
+            ytt = YouTubeTranscriptApi()
+            try:
+                fetched = ytt.fetch(vid, languages=["ta", "en", "en-GB", "en-US"])
+            except Exception:
+                tlist = ytt.list(vid)
+                first_tr = next(iter(tlist))
+                fetched = first_tr.fetch()
+            lines = [getattr(item, "text", "") if not isinstance(item, dict) else item.get("text", "") for item in fetched]
+            joined = " ".join(lines)
+            if len(joined) > 100:
+                print(f"Fetched full reference transcript for {vid} ({len(joined)} chars)")
+                parts.append(f"Full Reference Video Transcript:\n{joined[:35000]}")
+        except Exception as e:
+            print(f"Note: Direct transcript fetch skipped on cloud IP for {vid} ({e}).")
+
+    # 3. Always run Gemini Google Search Grounding to enrich with verified dates, numbers, and Q&A details
+    grounded = fetch_grounded_video_summary(vid or "", video_title, author_name, topic_text=text)
+    if grounded:
+        parts.append(f"Deep Investigative Research Dossier (Google Search Grounded):\n{grounded}")
 
     return "\n\n".join(parts)
 
@@ -237,27 +239,38 @@ def _parse_llm_json(raw_text: str) -> dict:
 def call_gemini_json(topic_text: str, ref_transcript: str) -> dict:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
-    system_prompt = """You are the lead scriptwriter and storyboard director for the Tamil YouTube channel 'The One Techie Tamil'.
-Create a complete, deep-dive 3.5 to 4.5 minute Tamil voiceover script (MINIMUM 320 to 420 TAMIL WORDS) and a 6-scene illustrated cartoon storyboard plan.
+    system_prompt = """You are the lead investigative storyteller and voiceover director for the Tamil YouTube channel 'The One Techie Tamil'.
+Create a complete, deep-dive 7 to 10 minute Tamil voiceover script (MINIMUM 950 to 1,300 TAMIL WORDS) and a 6-scene illustrated cartoon storyboard plan that goes deeply into ONE specific topic (modeled after high-retention UK/Tech Tamil explainer channels like Rimaz VLOG).
 
-CRITICAL LENGTH & DEPTH RULES FOR 'script_tamil' (MUST BE 320–420 WORDS, NOT A SHORT SUMMARY):
-1. Write natural spoken Tamil for `ta-SG-AnbuNeural` voiceover, separated into 8 clear paragraphs with blank lines between paragraphs.
-2. Keep common short English terms/acronyms in Latin letters where natural (e.g., UK, EU, ILR, CAS, AI, Nokia 1100, Flip Phone, Google, Apple, CEO) so the TTS pronounces them cleanly.
-3. NEVER write 1-sentence body paragraphs! Every main section (Paragraphs 3, 4, 6, 7) MUST contain 4 to 5 full, detailed Tamil sentences (60 to 80 words per paragraph) with concrete real-world examples, comparisons, and practical takeaways.
-4. Paragraph 1 (Hook - 35-45 words): Strong 2-3 sentence opening hook explaining the core topic/metaphor and what viewers will learn in this video.
-5. Paragraph 2 (Channel Intro - 20-25 words): "நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil. முக்கிய செய்திகள் மற்றும் தொழில்நுட்ப தகவல்களை உடனுக்குடன் தெரிந்துகொள்ள நமது சேனலை சப்ஸ்கிரைப் செய்யுங்கள்."
-6. Paragraph 3 (Point 1 - 65-80 words, 4-5 detailed sentences): "முதலில், ..." — Explain the background, core concept, or comparison in full detail with real examples.
-7. Paragraph 4 (Point 2 - 65-80 words, 4-5 detailed sentences): "இரண்டாவதாக, ..." — Explain the first major real-world impact on daily life/users with concrete scenarios.
-8. Paragraph 5 (Mandatory Mid-Video Subscribe Callout - 20 words): "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள்."
-9. Paragraph 6 (Point 3 - 65-80 words, 4-5 detailed sentences): "மூன்றாவதாக, ..." — Explain the second major impact (e.g., education, universities, healthcare, media, or business) with specific details.
-10. Paragraph 7 (Point 4 - 65-80 words, 4-5 detailed sentences): "நான்காவதாக, ..." — Explain future outlook, jobs/skills, security/preparation, and what viewers should do.
-11. Paragraph 8 (Outro - 30-40 words): Summary note + comment question + subscribe callout: "... மறக்காமல் The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள். நன்றி, வணக்கம்."
+CRITICAL SPOKEN TAMIL STYLE ('பேச்சுத் தமிழ் + TANGLISH' — NEVER FORMAL NEWSREADER 'செந்தமிழ்'):
+1. Write in warm, natural, everyday conversational spoken Tamil (பேச்சுத் தமிழ்) — like a knowledgeable Tamil friend in the UK/India explaining the full inside story over tea.
+2. NEVER use stiff newsreader/textbook verb endings like 'பார்க்கப் போகிறோம்', 'தெரிந்துகொள்ளக் கூடியதாக உள்ளது', 'வருகிறார்கள்', 'கூறப்படுகிறது', 'என்பதால்', 'செய்ய வேண்டும்'.
+   Instead, ALWAYS use natural spoken Tamil forms:
+   - 'இருக்கு', 'இருந்துச்சு', 'நடந்துச்சு' (not 'உள்ளது / நடைபெற்றது')
+   - 'பார்க்கப் போறோம்', 'டீடைலா பார்ப்போம்', 'பார்க்கலாம்' (not 'பார்க்கப் போகிறோம்')
+   - 'சொல்றாங்க', 'வர்றாங்க', 'கேட்டாங்க', 'சொல்லியிருந்தாங்க' (not 'கூறுகிறார்கள் / கேட்டார்கள்')
+   - 'அப்படின்னு சொன்னா', 'அப்படிங்கறதுனால', 'அப்படின்ற கேள்வி' (not 'என்று கூறினால் / என்பதால்')
+   - 'பண்ணனும்', 'தெரிஞ்சுக்கணும்', 'கவனிக்கணும்' (not 'செய்ய வேண்டும் / அறிந்து கொள்ள வேண்டும்')
+   - Use natural conversational transitions: 'சரி, இதுல எல்லாரும் எதிர்பார்த்துட்டு இருந்த முக்கியமான விஷயம் என்னன்னா...', 'இங்கதான் நாம ஒரு விஷயத்தை நல்லா கவனிக்கணும்...', 'இதுல சுவாரசியமான விஷயம் என்ன அப்படின்னு சொன்னா...'
+3. Keep everyday English policy, legal, and tech terms in clean Latin letters (e.g., Home Office, House of Lords, Migration Advisory Committee, Impact Assessment, Transitional Protection, ILR, Skilled Worker, Care Worker, Exemption, Draft, University, Salary, AI, Google, CEO) so the voice engine pronounces them naturally like a real local vlogger.
 
-STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES):
+CRITICAL 9-ACT INVESTIGATIVE DEPTH STRUCTURE FOR 'script_tamil' (950–1,300 WORDS across 9 PARAGRAPHS separated by blank lines):
+- Paragraph 1 (Act 1: Relatable High-Stakes Hook — 80–100 words): Start directly with the real tension/questions people are asking right now, what was just announced or debated, and why this video breaks down every detail.
+- Paragraph 2 (Act 2: Conversational Channel Welcome — 25–30 words): "நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil. இந்த மாதிரி முக்கியமான அப்டேட்களை உடனுக்குடன் டீடைலா தெரிஞ்சுக்க நம்ம சேனலை மறக்காம சப்ஸ்கிரைப் பண்ணிக்கோங்க."
+- Paragraph 3 (Act 3: The Real Event, Timeline & Context — 150–180 words, 8–10 sentences): Explain the full background — exact dates, which committee/parliament/company session happened, who spoke, and separate official facts from WhatsApp rumors.
+- Paragraph 4 (Act 4: Deep Question #1 — Core Rule Change & Exact Numbers — 160–190 words, 8–10 sentences): Walk through the exact figures (£/$/₹ thresholds, years, percentages), compare the old rule vs. new proposal step-by-step, and explain the logic behind it.
+- Paragraph 5 (Act 5: Deep Question #2 — Who Is Affected vs. Exempt & Transitional Protection — 160–190 words, 8–10 sentences): Break down specific cohorts (e.g., people already in the country, cutoff dates, dependents, students going to university, skilled workers vs. care workers) with concrete examples.
+- Paragraph 6 (Act 6: Mid-Video Conversational Subscribe Check-In — 25 words): "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணிக்கோங்க."
+- Paragraph 7 (Act 7: Deep Question #3 — The Hidden Catch, Debate Moments & Unanswered Gaps — 160–190 words, 8–10 sentences): Reveal the fine print nobody talks about — what questions were asked in the hearing/report, where officials lacked a draft or Impact Assessment, and what contradictions exist.
+- Paragraph 8 (Act 8: Real-Life Financial / Career Calculation & Practical Action Plan — 150–180 words, 8–10 sentences): Work through a real person/family example (costs, visa fees, university fees, career move) and give a calm, clear 3-step checklist of what viewers should prepare right now.
+- Paragraph 9 (Act 9: Discussion Question & Warm Sign-Off — 50–65 words): Ask viewers a specific question to answer in the comments, tease the next deep-dive topic, and close warmly: "... மறக்காம The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணுங்க, உங்க நண்பர்களுக்கும் ஷேர் பண்ணுங்க. இன்னொரு முக்கியமான வீடியோவில சந்திக்கலாம், நன்றி வணக்கம்."
+
+STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES) & 'fact_callouts' (EXACTLY 6 CALLOUTS):
 Each scene object must have:
-- "stamp": Short uppercase English location/topic badge (e.g. "SILICON VALLEY  •  2030 AI REVOLUTION")
+- "stamp": Short uppercase English location/topic badge (e.g. "UK PARLIAMENT  •  MAC EVIDENCE SESSION")
 - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
-- "image_prompt": Detailed 16:9 vibrant colorful modern animated cartoon illustration prompt (bright daylight or warm studio lighting, expressive friendly characters, bold clean ink outlines, rich colorful background, cheerful high-contrast look, NO dark/scary horror mood, NO speech bubbles, NO long text).
+- "image_prompt": Detailed 16:9 vibrant colorful modern animated cartoon illustration prompt (bright daylight or warm studio lighting, expressive characters, bold clean outlines, rich detail, NO speech bubbles, NO long text).
+"fact_callouts": Array of 6 short uppercase data/number highlights (max 34 chars each, e.g. ["ILR WAIT: 5 YRS -> 10 YRS", "PRE-MAY 2025: EXEMPTION CHECK", "SALARY RULE: £25,000+ COHORT", "UNI FEES: HOME VS INTL IMPACT", "IMPACT ASSESSMENT PENDING", "3 STEPS TO PREPARE NOW"]) matching the 6 scenes.
 
 Return ONLY valid JSON with keys:
 {
@@ -268,8 +281,9 @@ Return ONLY valid JSON with keys:
   "thumbnail_right_text": "REDWORD?",
   "thumbnail_tamil_hook": "2-3 word catchy Tamil hook (e.g. முழு உண்மை என்ன?)",
   "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail illustration prompt specific to this topic: vibrant high-CTR Pixar/MrBeast style cartoon artwork, expressive surprised/curious character on the right reacting to topic visuals, bold giant 3D headline text '{SHORT 2-4 WORD ENGLISH HOOK}' on the left with thick black outline and glowing yellow/white colors, ultra-catchy composition",
-  "reel_script_tamil": "Punchy 45-60 word (~35 sec) Tamil summary script for YouTube Shorts/Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காமல் சப்ஸ்கிரைப் செய்யுங்கள்!",
-  "script_tamil": "Full 8-paragraph Tamil script (320-420 words)...",
+  "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
+  "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
+  "script_tamil": "Full 9-paragraph conversational spoken Tamil script (950-1,300 words)...",
   "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "..." } ]
 }"""
 
@@ -435,26 +449,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         f.write(header + "\n".join(events) + "\n")
 
 
-async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
-    """Generate ta-SG-AnbuNeural MP3 and exact word-boundary-synced Tamil SRT subtitles."""
-    communicate = edge_tts.Communicate(
-        script_text.strip(),
-        "ta-SG-AnbuNeural",
-        boundary="WordBoundary",
-    )
-    word_events = []
-    with open(mp3_path, "wb") as f:
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] == "WordBoundary":
-                st = chunk["offset"] / 10_000_000.0
-                dur = chunk["duration"] / 10_000_000.0
-                txt = chunk["text"].strip()
-                if txt:
-                    word_events.append((st, st + dur, txt))
-
-    # Group real word-boundary events into crisp 1-line movie captions (<=4 words, <=34 chars, break on pauses >=0.22s)
+def _finalize_word_events_to_srt(word_events: list, srt_path: str, fallback_dur: float = 180.0) -> tuple:
+    """Group word-boundary events into 1-line movie captions (<=4 words, <=34 chars) and write SRT."""
     chunks = []
     cur_words = []
     cur_start = 0.0
@@ -482,7 +478,6 @@ async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
     if cur_words:
         chunks.append((cur_start, cur_end, " ".join(cur_words)))
 
-    # Merge any 1-word orphan into its neighbor if they have no large pause gap (<0.18s) and fit <=40 chars
     merged = []
     for st, et, txt in chunks:
         if (
@@ -503,17 +498,323 @@ async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
     with open(srt_path, "w", encoding="utf-8") as f:
         f.write("\n".join(out_lines))
 
-    total_dur = (merged[-1][1] + 0.35) if merged else 180.0
+    total_dur = max(fallback_dur, (merged[-1][1] + 0.30) if merged else fallback_dur)
     intro_sub_time = -1.0
     mid_sub_time = total_dur * 0.46
     for st, _, txt in merged:
-        if intro_sub_time < 0 and st < 48.0 and ("பார்த்துக்கொண்டிருப்பது" in txt or "One Techie" in txt):
+        if intro_sub_time < 0 and st < 55.0 and ("பார்த்துக்கொண்டிருப்பது" in txt or "One Techie" in txt):
             intro_sub_time = max(0.0, st)
         if "பயனுள்ளதாக" in txt or "இரண்டு வினாடிகள்" in txt:
             mid_sub_time = st
             break
 
     return total_dur, mid_sub_time, intro_sub_time
+
+
+def _alignment_chars_to_words(chars: list, starts: list, ends: list, time_offset: float = 0.0) -> list:
+    """Convert ElevenLabs character alignment arrays into word-level (start_sec, end_sec, word) tuples."""
+    events = []
+    cur_chars = []
+    w_start = None
+    w_end = None
+    n = min(len(chars), len(starts), len(ends))
+    for i in range(n):
+        ch = str(chars[i])
+        st = float(starts[i]) + time_offset
+        et = float(ends[i]) + time_offset
+        if ch.isspace():
+            if cur_chars:
+                w_txt = "".join(cur_chars).strip()
+                if w_txt:
+                    events.append((w_start, w_end, w_txt))
+                cur_chars = []
+                w_start = None
+                w_end = None
+        else:
+            if w_start is None:
+                w_start = st
+            w_end = max(st + 0.02, et)
+            cur_chars.append(ch)
+    if cur_chars:
+        w_txt = "".join(cur_chars).strip()
+        if w_txt:
+            events.append((w_start, w_end, w_txt))
+    return events
+
+
+def _probe_audio_duration_sec(ffmpeg_bin: str, audio_path: str) -> float:
+    res = subprocess.run(
+        [ffmpeg_bin, "-i", audio_path],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", res.stderr)
+    if not m:
+        return 0.0
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+
+def _resolve_elevenlabs_voice_id(api_key: str) -> str:
+    configured = os.environ.get("ELEVENLABS_VOICE_ID", "").strip()
+    if configured:
+        return configured
+    try:
+        req = urllib.request.Request(
+            "https://api.elevenlabs.io/v1/voices",
+            headers={"xi-api-key": api_key, "User-Agent": "TheOneTechieTamil-Pipeline"},
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        voices = data.get("voices", [])
+        # Prefer any cloned/custom voice first, then first available voice
+        for v in voices:
+            if v.get("category") in ("cloned", "professional", "generated") and v.get("voice_id"):
+                return v["voice_id"]
+        if voices and voices[0].get("voice_id"):
+            return voices[0]["voice_id"]
+    except Exception as e:
+        print(f"Note: ElevenLabs voice auto-discovery fallback ({e})")
+    # Default expressive multilingual voice ID (Adam / standard multilingual)
+    return "pNInz6obpgDQGcFmaJgB"
+
+
+def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
+    """Tier 1: ElevenLabs conversational Tamil voiceover via /with-timestamps + paragraph request stitching."""
+    api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("ELEVENLABS_API_KEY not set")
+    voice_id = _resolve_elevenlabs_voice_id(api_key)
+    model_id = os.environ.get("ELEVENLABS_MODEL_ID", "").strip() or "eleven_multilingual_v2"
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        import imageio_ffmpeg
+        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", script_text.strip()) if p.strip()]
+    if not paragraphs:
+        paragraphs = [script_text.strip()]
+
+    tmp_dir = mp3_path + "_el_chunks"
+    os.makedirs(tmp_dir, exist_ok=True)
+    chunk_files = []
+    word_events = []
+    cum_offset = 0.0
+
+    try:
+        for idx, para in enumerate(paragraphs):
+            prev_txt = paragraphs[idx - 1][-400:] if idx > 0 else ""
+            next_txt = paragraphs[idx + 1][:400] if idx + 1 < len(paragraphs) else ""
+            url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/with-timestamps"
+            payload = {
+                "text": para,
+                "model_id": model_id,
+                "voice_settings": {
+                    "stability": 0.42,
+                    "similarity_boost": 0.78,
+                    "style": 0.32,
+                    "use_speaker_boost": True,
+                },
+            }
+            # Request stitching supported on eleven_multilingual_v2
+            if model_id != "eleven_v3":
+                if prev_txt:
+                    payload["previous_text"] = prev_txt
+                if next_txt:
+                    payload["next_text"] = next_txt
+
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "xi-api-key": api_key,
+                    "Content-Type": "application/json",
+                    "User-Agent": "TheOneTechieTamil-Pipeline",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+
+            audio_b64 = data.get("audio_base64") or ""
+            if not audio_b64:
+                raise RuntimeError(f"ElevenLabs returned empty audio_base64 on paragraph {idx+1}")
+            c_path = os.path.join(tmp_dir, f"chunk_{idx:03d}.mp3")
+            with open(c_path, "wb") as cf:
+                cf.write(base64.b64decode(audio_b64))
+            chunk_files.append(c_path)
+
+            align = data.get("alignment") or data.get("normalized_alignment") or {}
+            chars = align.get("characters") or []
+            c_starts = align.get("character_start_times_seconds") or []
+            c_ends = align.get("character_end_times_seconds") or []
+            p_dur = _probe_audio_duration_sec(ffmpeg_bin, c_path)
+            if chars and c_starts and c_ends:
+                p_events = _alignment_chars_to_words(chars, c_starts, c_ends, time_offset=cum_offset)
+                word_events.extend(p_events)
+                if p_dur <= 0 and c_ends:
+                    p_dur = float(c_ends[-1])
+            else:
+                # Proportional word fallback for this paragraph if alignment omitted
+                p_words = para.split()
+                p_dur = max(1.0, p_dur or (len(p_words) * 0.48))
+                total_ch = max(1, sum(len(w) for w in p_words))
+                t_cur = cum_offset
+                for w in p_words:
+                    w_d = p_dur * (len(w) / total_ch)
+                    word_events.append((t_cur, t_cur + w_d, w))
+                    t_cur += w_d
+
+            cum_offset += p_dur
+
+        concat_list = os.path.join(tmp_dir, "concat.txt")
+        with open(concat_list, "w", encoding="utf-8") as lf:
+            for c_path in chunk_files:
+                safe_p = c_path.replace("\\", "/")
+                lf.write(f"file '{safe_p}'\n")
+        subprocess.run(
+            [
+                ffmpeg_bin, "-y", "-f", "concat", "-safe", "0",
+                "-i", concat_list, "-c:a", "libmp3lame", "-q:a", "2", mp3_path,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        final_dur = _probe_audio_duration_sec(ffmpeg_bin, mp3_path) or cum_offset
+        print(f"Generated ElevenLabs conversational Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs, model={model_id})")
+        return _finalize_word_events_to_srt(word_events, srt_path, fallback_dur=final_dur)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
+    """Tier 2 Fallback: Gemini 2.5 Native Conversational Audio TTS (uses existing GEMINI_API_KEY)."""
+    import wave
+
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY not set")
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        import imageio_ffmpeg
+        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", script_text.strip()) if p.strip()]
+    if not paragraphs:
+        paragraphs = [script_text.strip()]
+
+    all_pcm = bytearray()
+    word_events = []
+    cum_offset = 0.0
+    sample_rate = 24000
+    bytes_per_sec = sample_rate * 2  # 16-bit mono PCM
+
+    for idx, para in enumerate(paragraphs):
+        directed_text = (
+            "Speak in a warm, natural, friendly everyday Tamil YouTuber voice (பேச்சுத் தமிழ்), "
+            "conversational and engaging like talking to a close friend, never like a formal news reader:\n\n"
+            + para
+        )
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
+        payload = {
+            "contents": [{"parts": [{"text": directed_text}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {"voiceName": "Orus"}
+                    }
+                },
+            },
+        }
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+
+        inline = data["candidates"][0]["content"]["parts"][0].get("inlineData") or {}
+        pcm_b64 = inline.get("data") or ""
+        if not pcm_b64:
+            raise RuntimeError(f"Gemini 2.5 TTS returned empty audio on paragraph {idx+1}")
+        pcm_chunk = base64.b64decode(pcm_b64)
+        p_dur = len(pcm_chunk) / float(bytes_per_sec)
+
+        # Distribute word timestamps proportionally by character weight across this paragraph's exact PCM duration
+        p_words = para.split()
+        total_weight = max(1, sum(len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0) for w in p_words))
+        t_cur = cum_offset
+        for w in p_words:
+            weight = len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0)
+            w_dur = p_dur * (weight / total_weight)
+            word_events.append((t_cur, t_cur + max(0.05, w_dur - 0.02), w))
+            t_cur += w_dur
+
+        all_pcm.extend(pcm_chunk)
+        # Add 0.22s natural breath silence between paragraphs
+        silence_bytes = int(0.22 * sample_rate) * 2
+        all_pcm.extend(b"\x00" * silence_bytes)
+        cum_offset += p_dur + 0.22
+
+    tmp_wav = mp3_path + ".gemini_tmp.wav"
+    try:
+        with wave.open(tmp_wav, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(bytes(all_pcm))
+        subprocess.run(
+            [ffmpeg_bin, "-y", "-i", tmp_wav, "-c:a", "libmp3lame", "-q:a", "2", mp3_path],
+            check=True,
+            capture_output=True,
+        )
+    finally:
+        if os.path.exists(tmp_wav):
+            os.remove(tmp_wav)
+
+    final_dur = _probe_audio_duration_sec(ffmpeg_bin, mp3_path) or cum_offset
+    print(f"Generated Gemini 2.5 Native Conversational Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs)")
+    return _finalize_word_events_to_srt(word_events, srt_path, fallback_dur=final_dur)
+
+
+async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
+    """Multi-engine conversational Tamil TTS: ElevenLabs Primary -> Gemini 2.5 Native TTS -> Edge-TTS fallback."""
+    # Tier 1: ElevenLabs (Conversational Tamil / Cloned Voice with character-level timestamp sync)
+    if os.environ.get("ELEVENLABS_API_KEY", "").strip():
+        try:
+            return generate_elevenlabs_tts(script_text, mp3_path, srt_path)
+        except Exception as e:
+            print(f"ElevenLabs TTS note ({e}); falling back to Gemini 2.5 Native Conversational TTS...")
+
+    # Tier 2: Gemini 2.5 Native Conversational Audio TTS (uses existing GEMINI_API_KEY)
+    if os.environ.get("GEMINI_API_KEY", "").strip():
+        try:
+            return generate_gemini_native_tts(script_text, mp3_path, srt_path)
+        except Exception as e:
+            print(f"Gemini 2.5 Native TTS note ({e}); falling back to Edge-TTS...")
+
+    # Tier 3: Edge-TTS emergency fallback
+    communicate = edge_tts.Communicate(
+        script_text.strip(),
+        "ta-SG-AnbuNeural",
+        boundary="WordBoundary",
+    )
+    word_events = []
+    with open(mp3_path, "wb") as f:
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                f.write(chunk["data"])
+            elif chunk["type"] == "WordBoundary":
+                st = chunk["offset"] / 10_000_000.0
+                dur = chunk["duration"] / 10_000_000.0
+                txt = chunk["text"].strip()
+                if txt:
+                    word_events.append((st, st + dur, txt))
+
+    return _finalize_word_events_to_srt(word_events, srt_path, fallback_dur=180.0)
 
 
 # ---------------------------------------------------------------------------
@@ -808,28 +1109,30 @@ Dialogue: 0,0:00:00.00,0:00:05.00,TamilBadge,,0,0,0,,  தமிழில் வ
 # ---------------------------------------------------------------------------
 def expand_tamil_script_if_short(script_tamil: str, topic_input: str, ref_transcript: str) -> str:
     words = script_tamil.split()
-    if len(words) >= 250:
+    if len(words) >= 820:
         return script_tamil
-    print(f"Initial script has {len(words)} words (<250); running deep-dive expansion pass...")
-    expand_prompt = f"""Expand the following Tamil voiceover script for 'The One Techie Tamil' into a full 340 to 420 word deep-dive script (~3.5 to 4.5 minutes).
-Keep the exact 8-paragraph structure:
-1. Hook (35-45 words)
-2. Channel Intro ("நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil...")
-3. Point 1 ("முதலில், ..." - expand to 4-5 detailed sentences, 70-85 words, with concrete real-world examples)
-4. Point 2 ("இரண்டாவதாக, ..." - expand to 4-5 detailed sentences, 70-85 words, with real scenarios)
-5. Mid-video Subscribe Callout ("இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள்.")
-6. Point 3 ("மூன்றாவதாக, ..." - expand to 4-5 detailed sentences, 70-85 words)
-7. Point 4 ("நான்காவதாக, ..." - expand to 4-5 detailed sentences, 70-85 words)
-8. Outro ("... மறக்காமல் The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள். நன்றி, வணக்கம்.")
+    print(f"Initial script has {len(words)} words (<820); running deep-dive 7-10 min expansion pass...")
+    expand_prompt = f"""Expand the following Tamil voiceover script for 'The One Techie Tamil' into a full 950 to 1,250 word deep-dive investigative script (~7.5 to 10 minutes) in natural everyday spoken Tamil + Tanglish ('பேச்சுத் தமிழ்': இருக்கு, பார்க்கப் போறோம், சொல்றாங்க, வர்றாங்க, பண்ணனும், தெரிஞ்சுக்கணும், அப்படின்னு சொன்னா).
 
-TOPIC & CONTEXT:
+Keep the 9-paragraph structure separated by blank lines:
+1. Relatable Hook (80-100 words)
+2. Channel Welcome ("நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil...")
+3. The Real Event, Exact Dates, Timeline & Context (160-185 words, 8-10 sentences with exact dates, committee/company names, and official context)
+4. Deep Question #1: Core Rule Change & Exact Numbers Before vs. After (170-195 words, 8-10 sentences)
+5. Deep Question #2: Who Is Affected vs. Exempt & Transitional Protection (170-195 words, 8-10 sentences with specific cohorts, dates, students/workers/families)
+6. Mid-video Subscribe Callout ("இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணிக்கோங்க.")
+7. Deep Question #3: The Hidden Catch, Real Debate Moments & Unanswered Questions (170-195 words, 8-10 sentences)
+8. Real-Life Financial / Career Calculation & 3-Step Practical Action Plan (160-185 words, 8-10 sentences)
+9. Discussion Question & Warm Sign-Off (50-65 words)
+
+TOPIC & RESEARCH DOSSIER:
 {topic_input}
-{ref_transcript[:6000]}
+{ref_transcript[:14000]}
 
-CURRENT SHORT DRAFT TO EXPAND:
+CURRENT DRAFT TO EXPAND DEEPLY:
 {script_tamil}
 
-Return ONLY valid JSON: {{"script_tamil": "expanded 8-paragraph Tamil script..."}}"""
+Return ONLY valid JSON: {{"script_tamil": "expanded 9-paragraph spoken Tamil script (950-1,250 words)..."}}"""
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if api_key:
@@ -846,14 +1149,14 @@ Return ONLY valid JSON: {{"script_tamil": "expanded 8-paragraph Tamil script..."
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
-                with urllib.request.urlopen(req, timeout=90) as resp:
+                with urllib.request.urlopen(req, timeout=110) as resp:
                     body = json.loads(resp.read().decode("utf-8"))
                 obj = _parse_llm_json(body["candidates"][0]["content"]["parts"][0]["text"])
                 expanded = obj.get("script_tamil", "")
                 if isinstance(expanded, list):
                     expanded = "\n\n".join(expanded)
                 if len(expanded.split()) > len(words):
-                    print(f"Expanded script to {len(expanded.split())} words via {model}")
+                    print(f"Expanded deep-dive script to {len(expanded.split())} words via {model}")
                     return expanded.strip()
             except Exception as e:
                 print(f"Expansion note on {model}: {e}")
@@ -861,25 +1164,31 @@ Return ONLY valid JSON: {{"script_tamil": "expanded 8-paragraph Tamil script..."
 
 
 def polish_tamil_literature_for_voiceover(script_tamil: str) -> str:
-    """Second Gemini pass: check Tamil literature, grammar, Sandhi (வல்லினம் மிகும்/மிகா இடங்கள்), and voiceover fluency."""
+    """Convert any stiff formal newsreader Tamil ('செந்தமிழ்') into natural everyday local spoken Tamil + Tanglish ('பேச்சுத் தமிழ்')."""
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key or not script_tamil.strip():
         return script_tamil
 
-    polish_prompt = f"""You are a senior Tamil literature editor and professional voiceover director for 'The One Techie Tamil'.
-Review and polish the Tamil script below so that it has flawless Tamil grammar, natural spoken fluency, and sounds crystal-clear when spoken by the `ta-SG-AnbuNeural` voice engine.
+    polish_prompt = f"""You are the lead conversational voice director for 'The One Techie Tamil'.
+Rewrite any stiff, formal newsreader Tamil ('செந்தமிழ்') in the script below into warm, natural, everyday local spoken Tamil + Tanglish ('பேச்சுத் தமிழ்'), while keeping 100% of the depth, numbers, dates, and 9-paragraph length (950–1,300 words).
 
-STRICT TAMIL LITERATURE & VOICEOVER POLISH RULES:
-1. Fix all Tamil grammar, Sandhi rules (வல்லினம் மிகும் மற்றும் மிகா இடங்கள்), verb endings, and awkward machine-translated sentence structures so it reads like natural, authoritative Tamil journalism (இயல்பான தமிழ் நடை).
-2. REMOVE all awkward hyphenated English+Tamil case suffixes such as 'AI-ஐ', 'Flip Phone-ஐ', 'UK-வில்', 'UK-க்கு', 'CEO-வின்', 'App-ஐ'. Instead, insert the proper Tamil classifier noun so the voiceover engine never stumbles (for example: 'AI-ஐ' -> 'AI தொழில்நுட்பத்தை', 'Flip Phone-ஐ' -> 'Flip Phone கருவியை', 'UK-வில்' -> 'UK நாட்டில்', 'CEO-வின்' -> 'CEO அவர்களின்').
-3. Keep short English proper nouns/acronyms in clean Latin letters (e.g., UK, EU, AI, Google, CEO, Sundar Pichai, Nokia 1100, Flip Phone, iPhone, Android, ChatGPT, Gemini, The One Techie Tamil).
-4. Place commas and full stops at natural breathing points for smooth voiceover pacing.
-5. Preserve the exact 8-paragraph structure (separated by blank lines), keep the 'The One Techie Tamil' intro, mid-video Subscribe callout, and closing intact, and maintain the full 320–420 word length (do NOT shorten the script).
+STRICT COLLOQUIAL SPOKEN TAMIL ('பேச்சுத் தமிழ்') RULES:
+1. Replace formal newsreader endings with natural spoken Tamil:
+   - 'உள்ளது / இருக்கிறது' -> 'இருக்கு'
+   - 'நடைபெற்றது / இருந்தது' -> 'நடந்துச்சு / இருந்துச்சு'
+   - 'பார்க்கப் போகிறோம்' -> 'பார்க்கப் போறோம்' or 'டீடைலா பார்ப்போம்'
+   - 'கூறுகிறார்கள் / வருகிறார்கள் / கேட்டார்கள்' -> 'சொல்றாங்க / வர்றாங்க / கேட்டாங்க'
+   - 'என்று கூறினால் / என்பதால் / எனப்படும்' -> 'அப்படின்னு சொன்னா / அப்படிங்கறதுனால / அப்படின்ற'
+   - 'செய்ய வேண்டும் / அறிந்து கொள்ள வேண்டும்' -> 'பண்ணனும் / தெரிஞ்சுக்கணும்'
+   - 'சப்ஸ்கிரைப் செய்யுங்கள்' -> 'சப்ஸ்கிரைப் பண்ணுங்க' or 'சப்ஸ்கிரைப் பண்ணிக்கோங்க'
+2. Keep everyday English policy & tech terms in clean Latin letters (e.g., Home Office, House of Lords, Migration Advisory Committee, Impact Assessment, Transitional Protection, ILR, Skilled Worker, Care Worker, Exemption, Draft, University, Salary, AI, Google, CEO, The One Techie Tamil). Remove hyphenated suffixes like 'UK-வில்' -> 'UK-ல' or 'UK நாட்டுல', 'AI-ஐ' -> 'AI தொழில்நுட்பத்தை'.
+3. Place commas and full stops at natural conversational breathing points.
+4. Preserve all 9 paragraphs (separated by blank lines), keep the 'The One Techie Tamil' welcome and mid-video Subscribe callout intact, and DO NOT shorten or summarize any paragraph.
 
-TAMIL SCRIPT TO POLISH:
+SCRIPT TO MAKE CONVERSATIONAL ('பேச்சுத் தமிழ்'):
 {script_tamil}
 
-Return ONLY valid JSON: {{"script_tamil": "polished 8-paragraph Tamil script..."}}"""
+Return ONLY valid JSON: {{"script_tamil": "polished conversational spoken Tamil script..."}}"""
 
     for model in discover_gemini_text_models(api_key)[:4]:
         try:
@@ -1221,6 +1530,11 @@ def run_draft_stage(issue_number: int):
     elif "16:9" not in thumb_prompt_raw:
         thumb_prompt_raw = f"16:9 YouTube thumbnail, ultra-vibrant high-CTR cartoon style: {thumb_prompt_raw}"
 
+    fact_callouts = [str(x).strip() for x in (plan.get("fact_callouts") or []) if str(x).strip()][:6]
+    while len(fact_callouts) < 6:
+        sc_stamp = scenes_list[len(fact_callouts)].get("stamp", f"KEY POINT {len(fact_callouts)+1}")
+        fact_callouts.append(sc_stamp[:34])
+
     meta_payload = {
         "title": plan.get("title", "UK & Tech Update in Tamil | The One Techie Tamil"),
         "description": plan.get("description", ""),
@@ -1230,6 +1544,7 @@ def run_draft_stage(issue_number: int):
         "thumbnail_tamil_hook": plan.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?"),
         "thumbnail_prompt": thumb_prompt_raw,
         "reel_script_tamil": plan.get("reel_script_tamil", ""),
+        "fact_callouts": fact_callouts,
         "scenes": scenes_list,
     }
 
@@ -1478,6 +1793,138 @@ def download_issue_images(urls: list) -> list:
     return images
 
 
+def _ig_json_request(method: str, url: str, payload: dict = None, extra_headers: dict = None, raw_bytes: bytes = None) -> dict:
+    """Helper for Meta / Instagram Graph API requests with clear error reporting."""
+    headers = {"User-Agent": "TheOneTechieTamil-Pipeline"}
+    data = None
+    if raw_bytes is not None:
+        data = raw_bytes
+    elif payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    if extra_headers:
+        headers.update(extra_headers)
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+            return json.loads(body) if body.strip() else {}
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Instagram API HTTP {e.code}: {err_body[:320]}")
+
+
+def upload_instagram_reel(video_path: str, caption: str) -> str:
+    """Upload vertical 9:16 MP4 directly to Instagram Reels via Official Meta Resumable Upload API."""
+    ig_token = os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()
+    ig_user_id = os.environ.get("INSTAGRAM_USER_ID", "").strip()
+    if not ig_token:
+        return ""
+
+    api_host = "graph.instagram.com" if ig_token.startswith("IG") else "graph.facebook.com"
+    api_ver = "v21.0"
+
+    # Auto-discover numeric Instagram Professional User ID if not provided
+    if not ig_user_id or not ig_user_id.isdigit():
+        if api_host == "graph.instagram.com":
+            me_url = f"https://{api_host}/{api_ver}/me?fields=user_id,id,username&access_token={urllib.parse.quote(ig_token)}"
+            me = _ig_json_request("GET", me_url)
+            ig_user_id = str(me.get("user_id") or me.get("id") or "").strip()
+            print(f"Resolved Instagram account @{me.get('username', '')} -> ID {ig_user_id}")
+        else:
+            try:
+                acc_url = f"https://{api_host}/{api_ver}/me/accounts?fields=instagram_business_account{{id,username}}&access_token={urllib.parse.quote(ig_token)}"
+                acc = _ig_json_request("GET", acc_url)
+                for page in acc.get("data", []):
+                    iba = page.get("instagram_business_account") or {}
+                    if iba.get("id"):
+                        ig_user_id = str(iba["id"]).strip()
+                        print(f"Resolved Instagram Business account @{iba.get('username', '')} -> ID {ig_user_id}")
+                        break
+            except Exception:
+                pass
+            if not ig_user_id:
+                # Unified Login fallback (Instagram account without Facebook Page)
+                uni_url = f"https://{api_host}/{api_ver}/me/instagram_accounts?fields=id,username&access_token={urllib.parse.quote(ig_token)}"
+                uni = _ig_json_request("GET", uni_url)
+                for ia in uni.get("data", []):
+                    if ia.get("id"):
+                        ig_user_id = str(ia["id"]).strip()
+                        print(f"Resolved Unified Instagram account @{ia.get('username', '')} -> ID {ig_user_id}")
+                        break
+    if not ig_user_id:
+        raise RuntimeError("Could not resolve INSTAGRAM_USER_ID; please set INSTAGRAM_USER_ID secret.")
+
+    # 1. Initialize Resumable Reels Container (no external public video hosting needed!)
+    init_url = f"https://{api_host}/{api_ver}/{ig_user_id}/media"
+    init_resp = _ig_json_request(
+        "POST",
+        init_url,
+        payload={
+            "media_type": "REELS",
+            "upload_type": "resumable",
+            "caption": caption[:2100],
+            "share_to_feed": True,
+            "access_token": ig_token,
+        },
+    )
+    creation_id = str(init_resp.get("id") or "").strip()
+    if not creation_id:
+        raise RuntimeError(f"Instagram container init returned no id: {init_resp}")
+    upload_uri = init_resp.get("uri") or f"https://rupload.facebook.com/ig-api-upload/{api_ver}/{creation_id}"
+
+    # 2. Stream local MP4 bytes directly to Meta's rupload endpoint
+    with open(video_path, "rb") as vf:
+        video_bytes = vf.read()
+    _ig_json_request(
+        "POST",
+        upload_uri,
+        raw_bytes=video_bytes,
+        extra_headers={
+            "Authorization": f"OAuth {ig_token}",
+            "offset": "0",
+            "file_size": str(len(video_bytes)),
+            "Content-Type": "application/octet-stream",
+        },
+    )
+    print(f"Uploaded Reel bytes ({len(video_bytes)//1024} KB) to Instagram container {creation_id}, waiting for processing...")
+
+    # 3. Poll container status until FINISHED
+    status_url = f"https://{api_host}/{api_ver}/{creation_id}?fields=status_code,status&access_token={urllib.parse.quote(ig_token)}"
+    for _ in range(24):
+        time.sleep(5)
+        st_resp = _ig_json_request("GET", status_url)
+        scode = (st_resp.get("status_code") or "").upper()
+        print(f"  Instagram Reel container status: {scode or 'IN_PROGRESS'}")
+        if scode == "FINISHED":
+            break
+        if scode in ("ERROR", "EXPIRED"):
+            raise RuntimeError(f"Instagram video processing {scode}: {st_resp.get('status', '')}")
+    else:
+        raise RuntimeError("Instagram Reel processing timed out after 120s.")
+
+    # 4. Publish the Reel
+    pub_url = f"https://{api_host}/{api_ver}/{ig_user_id}/media_publish"
+    pub_resp = _ig_json_request(
+        "POST",
+        pub_url,
+        payload={"creation_id": creation_id, "access_token": ig_token},
+    )
+    media_id = str(pub_resp.get("id") or "").strip()
+    if not media_id:
+        raise RuntimeError(f"Instagram media_publish returned no id: {pub_resp}")
+
+    # 5. Fetch live Instagram Reel permalink
+    perm_url = f"https://{api_host}/{api_ver}/{media_id}?fields=permalink&access_token={urllib.parse.quote(ig_token)}"
+    try:
+        perm_resp = _ig_json_request("GET", perm_url)
+        permalink = perm_resp.get("permalink") or f"https://www.instagram.com/reel/{media_id}/"
+    except Exception:
+        permalink = f"https://www.instagram.com/"
+    print(f"Published Instagram Reel! Link: {permalink}")
+    return permalink
+
+
 def run_render_stage(issue_number: int):
     comments = list_issue_comments(issue_number)
     script_tamil = ""
@@ -1508,11 +1955,16 @@ def run_render_stage(issue_number: int):
     n_uploaded_scenes = min(6, len(uploaded_imgs))
     has_uploaded_thumb = len(uploaded_imgs) >= 7
 
+    active_voice_label = (
+        "ElevenLabs Conversational Tamil"
+        if os.environ.get("ELEVENLABS_API_KEY", "").strip()
+        else ("Gemini 2.5 Native Conversational TTS" if os.environ.get("GEMINI_API_KEY", "").strip() else "ta-SG-AnbuNeural")
+    )
     post_issue_comment(
         issue_number,
         f"⏳ **Confirmed!** Found **`{n_uploaded_scenes}/6` uploaded scene picture(s)**"
         f"{' + **Custom Thumbnail (#7)**' if has_uploaded_thumb else ''}. "
-        "Generating `ta-SG-AnbuNeural` MP3, rendering `1920×1080` storyboard video + YouTube Short, and uploading to **The One Techie Tamil**...",
+        f"Generating **`{active_voice_label}`** voiceover, rendering 12-beat `1920×1080` deep-dive video + YouTube Short + Instagram Reel, and uploading to **The One Techie Tamil**...",
     )
 
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -1545,8 +1997,21 @@ def run_render_stage(issue_number: int):
             }
         )
 
+    fact_callouts = list(meta_payload.get("fact_callouts") or [])
+    while len(fact_callouts) < 6:
+        fact_callouts.append(raw_scenes[len(fact_callouts)].get("stamp", f"KEY FACT {len(fact_callouts)+1}")[:34])
+
+    alt_motions = {
+        "zoom_in": "pan_right",
+        "pan_right": "drama_push",
+        "drama_push": "pan_left",
+        "pan_left": "zoom_out",
+        "zoom_out": "zoom_in",
+    }
+    base_scene_images = []
     scene_entries = []
     n_scenes = len(raw_scenes)
+    total_beats = n_scenes * 2
     for i, sc in enumerate(raw_scenes):
         img_rel = f"output/cloud_story_scenes/scene_{i+1:02d}.png"
         img_abs = os.path.join(ROOT, img_rel)
@@ -1555,12 +2020,31 @@ def run_render_stage(issue_number: int):
             print(f"Using user-uploaded picture #{i+1} for Scene {i+1} -> {img_abs}")
         else:
             generate_cartoon_scene(sc.get("image_prompt", ""), img_abs, i + 1, sc.get("stamp", ""))
+        base_scene_images.append(img_rel)
+        m1 = sc.get("motion", "zoom_in")
+        m2 = alt_motions.get(m1, "drama_push")
+        stamp_txt = sc.get("stamp", "THE ONE TECHIE TAMIL")
+
+        # Beat 1 (Wide Establishing Shot)
         scene_entries.append(
             {
-                "start": round((total_dur / n_scenes) * i, 1),
+                "start": round((total_dur / total_beats) * (2 * i), 1),
                 "image": img_rel,
-                "motion": sc.get("motion", "zoom_in"),
-                "stamp": sc.get("stamp", "THE ONE TECHIE TAMIL"),
+                "motion": m1,
+                "crop_mode": "wide",
+                "stamp": stamp_txt,
+                "callout": "",
+            }
+        )
+        # Beat 2 (Tight Detail Focal Crop + Animated Key Fact Callout Card)
+        scene_entries.append(
+            {
+                "start": round((total_dur / total_beats) * (2 * i + 1), 1),
+                "image": img_rel,
+                "motion": m2,
+                "crop_mode": "tight",
+                "stamp": "",
+                "callout": str(fact_callouts[i])[:38],
             }
         )
 
@@ -1573,7 +2057,7 @@ def run_render_stage(issue_number: int):
         print(f"Using user-uploaded picture #7 as Custom YouTube Thumbnail -> {thumb_path}")
     else:
         build_cartoon_thumbnail(
-            os.path.join(ROOT, scene_entries[0]["image"]),
+            os.path.join(ROOT, base_scene_images[0]),
             meta_payload.get("thumbnail_left_text", "NEW "),
             meta_payload.get("thumbnail_right_text", "UPDATE?"),
             thumb_path,
@@ -1581,13 +2065,14 @@ def run_render_stage(issue_number: int):
             title_hint=meta_payload.get("title", ""),
         )
 
-    # Auto-append accurate YouTube Chapter Timestamps & Tamil SEO footer if not present
+    # Auto-append accurate YouTube Chapter Timestamps (6 main chapters) & Tamil SEO footer if not present
     base_desc = meta_payload.get("description", "").strip()
     if "00:00" not in base_desc:
         ch_lines = ["\n\n🕒 வீடியோ பகுதிகள் (Chapters):"]
-        for idx_s, sc_e in enumerate(scene_entries):
-            mm, ss = divmod(int(sc_e["start"]), 60)
-            stamp_clean = sc_e.get("stamp", f"Part {idx_s+1}").replace("•", "-")
+        for idx_s, sc_raw in enumerate(raw_scenes):
+            ch_sec = int(round((total_dur / n_scenes) * idx_s))
+            mm, ss = divmod(ch_sec, 60)
+            stamp_clean = sc_raw.get("stamp", f"Part {idx_s+1}").replace("•", "-")
             ch_lines.append(f"{mm:02d}:{ss:02d} {stamp_clean}")
         base_desc = (base_desc + "\n" + "\n".join(ch_lines)).strip()
     if "#TheOneTechieTamil" not in base_desc:
@@ -1689,10 +2174,14 @@ def run_render_stage(issue_number: int):
     vid = m_vid.group(1) if m_vid else ""
     yt_url = f"https://www.youtube.com/watch?v={vid}" if vid else "(check workflow logs)"
 
-    # Build & Upload Companion 9:16 Summary YouTube Short / Reel (reusing generated cartoon scenes!)
+    # Build & Upload Companion 9:16 Summary YouTube Short + Instagram Reel (reusing generated cartoon scenes!)
     reel_url = ""
     reel_vid = ""
     reel_err = ""
+    ig_reel_url = ""
+    ig_reel_err = ""
+    reel_mp4 = os.path.join(OUT_DIR, "cloud_reel.mp4")
+    reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
     try:
         reel_script = (meta_payload.get("reel_script_tamil") or "").strip()
         if len(reel_script.split()) < 20:
@@ -1714,14 +2203,12 @@ def run_render_stage(issue_number: int):
                 + " இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், சப்ஸ்கிரைப் செய்யுங்கள்!"
             )
 
-        reel_mp4 = os.path.join(OUT_DIR, "cloud_reel.mp4")
-        reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
         scene_media_paths = [
             {
-                "image": os.path.join(ROOT, se["image"]),
-                "video": os.path.join(ROOT, se["video"]) if se.get("video") else "",
+                "image": os.path.join(ROOT, img_rel),
+                "video": "",
             }
-            for se in scene_entries
+            for img_rel in base_scene_images
         ]
 
         reel_dur = build_vertical_reel(
@@ -1734,68 +2221,98 @@ def run_render_stage(issue_number: int):
         )
         print(f"Rendered companion YouTube Short/Reel ({reel_dur:.1f}s, 1080x1920) -> {reel_mp4}")
 
-        # Enforce YouTube Data API v3 strict <= 100 UTF-8 byte limit on Tamil Short titles
-        short_title_base = meta_payload["title"].split("|")[0].strip()
-        suffix = " #Shorts"
-        max_base_bytes = 98 - len(suffix.encode("utf-8"))
-        base_words = short_title_base.split()
-        kept_words = []
-        for w in base_words:
-            cand = " ".join(kept_words + [w])
-            if len(cand.encode("utf-8")) > max_base_bytes:
-                break
-            kept_words.append(w)
-        if kept_words:
-            short_title_base = " ".join(kept_words).rstrip("|-:, ")
-        else:
-            short_title_base = short_title_base.encode("utf-8")[:max_base_bytes].decode("utf-8", errors="ignore").strip()
-        short_title = f"{short_title_base}{suffix}"
-        short_desc = (
-            f"🎬 முழு வீடியோ (Watch Full Video): {yt_url}\n\n"
-            f"{reel_script}\n\n"
-            "#Shorts #TheOneTechieTamil #TamilShorts #TamilTech #TamilNews"
-        )
-        reel_meta = {
-            "title": short_title,
-            "description": short_desc,
-            "tags": ["Shorts", "Tamil Shorts", "The One Techie Tamil", *base_tags[:6]],
-            "categoryId": "25",
-            "privacyStatus": "public",
-            "defaultLanguage": "ta",
-            "defaultAudioLanguage": "ta",
-        }
-        with open(reel_meta_path, "w", encoding="utf-8") as f:
-            json.dump(reel_meta, f, ensure_ascii=False, indent=2)
+        # 1) Upload to YouTube Shorts (without --cleanup yet so Instagram Reel can use the same MP4!)
+        try:
+            short_title_base = meta_payload["title"].split("|")[0].strip()
+            suffix = " #Shorts"
+            max_base_bytes = 98 - len(suffix.encode("utf-8"))
+            base_words = short_title_base.split()
+            kept_words = []
+            for w in base_words:
+                cand = " ".join(kept_words + [w])
+                if len(cand.encode("utf-8")) > max_base_bytes:
+                    break
+                kept_words.append(w)
+            if kept_words:
+                short_title_base = " ".join(kept_words).rstrip("|-:, ")
+            else:
+                short_title_base = short_title_base.encode("utf-8")[:max_base_bytes].decode("utf-8", errors="ignore").strip()
+            short_title = f"{short_title_base}{suffix}"
+            short_desc = (
+                f"🎬 முழு வீடியோ (Watch Full Video): {yt_url}\n\n"
+                f"{reel_script}\n\n"
+                "#Shorts #TheOneTechieTamil #TamilShorts #TamilTech #TamilNews"
+            )
+            reel_meta = {
+                "title": short_title,
+                "description": short_desc,
+                "tags": ["Shorts", "Tamil Shorts", "The One Techie Tamil", *base_tags[:6]],
+                "categoryId": "25",
+                "privacyStatus": "public",
+                "defaultLanguage": "ta",
+                "defaultAudioLanguage": "ta",
+            }
+            with open(reel_meta_path, "w", encoding="utf-8") as f:
+                json.dump(reel_meta, f, ensure_ascii=False, indent=2)
 
-        up_reel = subprocess.run(
-            [
-                sys.executable,
-                os.path.join(HERE, "upload_youtube.py"),
-                "--video", reel_mp4,
-                "--meta", reel_meta_path,
-                "--cleanup",
-            ],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        print(up_reel.stdout)
-        m_rv = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up_reel.stdout)
-        reel_vid = m_rv.group(1) if m_rv else ""
-        if reel_vid:
-            reel_url = f"https://www.youtube.com/shorts/{reel_vid}"
-    except subprocess.CalledProcessError as e:
-        err_lines = [ln.strip() for ln in ((e.stderr or "") + "\n" + (e.stdout or "")).splitlines() if ln.strip()]
-        reel_err = " | ".join(err_lines[-2:]) if err_lines else str(e)
-        print(f"Note: Companion Short/Reel upload failed: {e.stdout}\n{e.stderr}", file=sys.stderr)
+            up_reel = subprocess.run(
+                [
+                    sys.executable,
+                    os.path.join(HERE, "upload_youtube.py"),
+                    "--video", reel_mp4,
+                    "--meta", reel_meta_path,
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            print(up_reel.stdout)
+            m_rv = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up_reel.stdout)
+            reel_vid = m_rv.group(1) if m_rv else ""
+            if reel_vid:
+                reel_url = f"https://www.youtube.com/shorts/{reel_vid}"
+        except subprocess.CalledProcessError as e:
+            err_lines = [ln.strip() for ln in ((e.stderr or "") + "\n" + (e.stdout or "")).splitlines() if ln.strip()]
+            reel_err = " | ".join(err_lines[-2:]) if err_lines else str(e)
+            print(f"Note: Companion YouTube Short upload failed: {e.stdout}\n{e.stderr}", file=sys.stderr)
+        except Exception as e:
+            reel_err = str(e)
+            print(f"Note: Companion YouTube Short upload skipped: {e}", file=sys.stderr)
+
+        # 2) Upload the same 9:16 MP4 to Instagram Reels (if INSTAGRAM_ACCESS_TOKEN secret is configured)
+        if os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip() and os.path.exists(reel_mp4):
+            try:
+                ig_caption = (
+                    f"{meta_payload['title'].split('|')[0].strip()} 🔥\n\n"
+                    f"{reel_script}\n\n"
+                    f"🎬 முழு வீடியோ YouTube-ல் (The One Techie Tamil): {yt_url}\n\n"
+                    "#TheOneTechieTamil #TamilReels #TamilTech #TamilNews #UKTamil #AITamil #ReelsTamil"
+                )
+                ig_reel_url = upload_instagram_reel(reel_mp4, ig_caption)
+            except Exception as ie:
+                ig_reel_err = str(ie)
+                print(f"Note: Instagram Reel upload skipped/failed: {ie}", file=sys.stderr)
     except Exception as e:
         reel_err = str(e)
-        print(f"Note: Companion Short/Reel upload skipped due to error: {e}", file=sys.stderr)
+        print(f"Note: Companion Reel render failed: {e}", file=sys.stderr)
+    finally:
+        for rf in (
+            reel_mp4,
+            reel_meta_path,
+            os.path.join(OUT_DIR, "cloud_reel_voiceover.mp3"),
+            os.path.join(OUT_DIR, "cloud_reel_transcript.srt"),
+        ):
+            if os.path.exists(rf):
+                try:
+                    os.remove(rf)
+                except OSError:
+                    pass
 
     shutil.rmtree(scenes_dir, ignore_errors=True)
 
-    reel_md = f"\n- **YouTube Short / Reel:** {reel_url}" if reel_url else (f"\n- **YouTube Short / Reel Note:** Skipped ({reel_err})" if reel_err else "")
+    reel_md = f"\n- **YouTube Short:** {reel_url}" if reel_url else (f"\n- **YouTube Short Note:** Skipped ({reel_err})" if reel_err else "")
+    ig_md = f"\n- **Instagram Reel:** {ig_reel_url}" if ig_reel_url else (f"\n- **Instagram Reel Note:** Skipped ({ig_reel_err})" if ig_reel_err else "")
     pics_note = (
         f"\n- **Uploaded Pictures Used:** `{n_uploaded_scenes}/6 scenes`"
         + (" + `Custom Thumbnail (#7)`" if has_uploaded_thumb else "")
@@ -1804,7 +2321,7 @@ def run_render_stage(issue_number: int):
     )
     post_issue_comment(
         issue_number,
-        f"🎉 **Uploaded to YouTube (Public)!**\n\n- **Watch Full Video:** {yt_url}{reel_md}{pics_note}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
+        f"🎉 **Uploaded to YouTube{' & Instagram' if ig_reel_url else ''} (Public)!**\n\n- **Watch Full Video:** {yt_url}{reel_md}{ig_md}{pics_note}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
     )
     close_issue(issue_number)
 

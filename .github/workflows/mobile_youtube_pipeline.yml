@@ -44,6 +44,7 @@ jobs:
   render_and_upload:
     if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '/approve')
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -63,12 +64,17 @@ jobs:
         run: |
           pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib
 
-      - name: Generate MP3, Render Storyboard Video & Upload to YouTube
+      - name: Generate MP3, Render Storyboard Video & Upload to YouTube + Instagram
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+          ELEVENLABS_MODEL_ID: ${{ secrets.ELEVENLABS_MODEL_ID }}
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
           COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           python -u pipeline/cloud_mobile_pipeline.py --mode render --issue ${{ github.event.issue.number }}
