@@ -848,12 +848,13 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
                     active_tts_model = model
                     chunk_success = True
-                    time.sleep(1.5)  # Stay safely within Gemini free RPM rate limits
+                    time.sleep(2.0)  # Stay safely within Gemini free RPM rate limits
                     break
                 except urllib.error.HTTPError as he:
                     if he.code == 429:
-                        print(f"Gemini TTS 429 on paragraph {idx+1} (attempt {attempt+1}/3), pausing 5s...")
-                        time.sleep(5.0)
+                        wait_s = 10.0 * (attempt + 1)
+                        print(f"Gemini TTS 429 on paragraph {idx+1} (attempt {attempt+1}/3), pausing {wait_s:.0f}s...")
+                        time.sleep(wait_s)
                         continue
                     last_chunk_err = he
                     break
@@ -898,7 +899,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                                 cum_offset += p_dur + 0.20
                                 active_tts_model = model
                                 chunk_success = True
-                                time.sleep(1.5)
+                                time.sleep(2.0)
                                 break
                         except Exception as e_fb:
                             last_chunk_err = e_fb
@@ -906,6 +907,12 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                     break
             if chunk_success:
                 break
+
+        if not chunk_success:
+            raise RuntimeError(f"All Gemini TTS models failed on paragraph {idx+1}: {last_chunk_err}")
+
+    if not all_pcm or len(all_pcm) < bytes_per_sec * 3:
+        raise RuntimeError("Gemini TTS produced empty or negligible audio (<3s)")
 
     tmp_wav = mp3_path + ".gemini_tmp.wav"
     try:
@@ -922,6 +929,9 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     finally:
         if os.path.exists(tmp_wav):
             os.remove(tmp_wav)
+
+    if not os.path.exists(mp3_path) or os.path.getsize(mp3_path) < 1000:
+        raise RuntimeError(f"Failed to generate Gemini TTS MP3 ({mp3_path})")
 
     final_dur = _probe_audio_duration_sec(ffmpeg_bin, mp3_path) or cum_offset
     intro_t, mid_t = _detect_paragraph_sub_times(paragraphs, para_starts)
@@ -964,6 +974,9 @@ async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
                 txt = chunk["text"].strip()
                 if txt:
                     word_events.append((st, st + dur, txt))
+
+    if not os.path.exists(mp3_path) or os.path.getsize(mp3_path) < 1000:
+        raise RuntimeError(f"Edge-TTS produced empty or missing MP3: {mp3_path}")
 
     return _finalize_word_events_to_srt(word_events, srt_path, fallback_dur=180.0)
 

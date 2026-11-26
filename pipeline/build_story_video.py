@@ -86,13 +86,20 @@ def load_srt(path, max_words=7):
 
 
 def get_audio_duration(ffmpeg_exe, audio_path):
+    if not os.path.exists(audio_path):
+        raise RuntimeError(f"Audio file not found: {audio_path}")
+    fsize = os.path.getsize(audio_path)
+    if fsize < 500:
+        raise RuntimeError(f"Audio file is too small or empty ({fsize} bytes): {audio_path}")
     res = subprocess.run(
         [ffmpeg_exe, "-i", audio_path],
         capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
     m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", res.stderr)
     if not m:
-        raise RuntimeError(f"Could not read duration from {audio_path}")
+        raise RuntimeError(
+            f"Could not read duration from {audio_path} ({fsize} bytes). FFmpeg output:\n{res.stderr[-1000:]}"
+        )
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
 
 

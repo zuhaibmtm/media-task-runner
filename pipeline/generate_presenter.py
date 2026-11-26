@@ -208,12 +208,24 @@ def run_sadtalker(args):
             "--driven_audio", abs_audio,
             "--source_image", abs_image,
             "--checkpoint_dir", checkpoint_dir,
-            "--enhancer", "gfpgan",
             "--still",
             "--preprocess", "full",
             "--result_dir", temp_res,
         ]
-        res = subprocess.run(cmd, cwd=sadtalker_dir, check=True)
+        # Check if GFPGAN enhancer is available in python environment
+        try:
+            chk_enh = subprocess.run([py_bin, "-c", "import gfpgan; print('ok')"], capture_output=True, text=True)
+            if "ok" in chk_enh.stdout:
+                cmd.extend(["--enhancer", "gfpgan"])
+        except Exception:
+            pass
+
+        print(f"Executing: {' '.join(cmd[:6])}...")
+        p = subprocess.run(cmd, cwd=sadtalker_dir, capture_output=True, text=True)
+        if p.returncode != 0:
+            print(f"SadTalker stdout:\n{p.stdout[-1500:]}\nSadTalker stderr:\n{p.stderr[-1500:]}")
+            raise RuntimeError(f"SadTalker failed with code {p.returncode}")
+
         # Find generated mp4 in result_dir
         mp4_files = glob.glob(os.path.join(temp_res, "**", "*.mp4"), recursive=True)
         if not mp4_files:
