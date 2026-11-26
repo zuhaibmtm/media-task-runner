@@ -834,7 +834,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
     VALID_GEMINI_VOICES = {"Knox", "Puck", "Charon", "Aoede", "Kore", "Fenrir", "Orus"}
     voice_env = os.environ.get("GEMINI_TTS_VOICE", "").strip()
-    voice_name = voice_env if voice_env in VALID_GEMINI_VOICES else "Puck"
+    voice_name = voice_env if voice_env in VALID_GEMINI_VOICES else "Knox"
 
     # Google AI Studio Gemini TTS models supporting prebuilt voice
     tts_models = [
@@ -1237,11 +1237,18 @@ def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out
     td = ImageDraw.Draw(th)
 
     font_candidates = [
+        # PRIORITY 1: Repository bundled dual-script fonts (Latin + Tamil full coverage)
+        os.path.join(HERE, "assets", "fonts", "NirmalaB.ttf"),
+        os.path.join(HERE, "assets", "fonts", "HindMadurai-Bold.ttf"),
+        os.path.join(HERE, "assets", "fonts", "MuktaMalar-Bold.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "NirmalaB.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "HindMadurai-Bold.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "MuktaMalar-Bold.ttf"),
+        # System fonts
+        r"C:\Windows\Fonts\NirmalaB.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Bold.ttf",
         "/usr/share/fonts/opentype/noto/NotoSansTamil-Bold.otf",
-        "/usr/share/fonts/truetype/lohit-tamil/Lohit-Tamil.ttf",
-        r"C:\Windows\Fonts\NirmalaB.ttf",
         r"C:\Windows\Fonts\ariblk.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -1587,20 +1594,32 @@ def build_vertical_reel(
         od.line([(0, H - 480 + i), (W, H - 480 + i)], fill=(5, 9, 20, a))
 
     blk_fonts = [
+        # PRIORITY 1: Repository bundled dual-script fonts (Latin + Tamil full coverage)
+        os.path.join(HERE, "assets", "fonts", "NirmalaB.ttf"),
+        os.path.join(HERE, "assets", "fonts", "HindMadurai-Bold.ttf"),
+        os.path.join(HERE, "assets", "fonts", "MuktaMalar-Bold.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "NirmalaB.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "HindMadurai-Bold.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "MuktaMalar-Bold.ttf"),
+        # System fonts
+        r"C:\Windows\Fonts\NirmalaB.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Bold.ttf",
         "/usr/share/fonts/opentype/noto/NotoSansTamil-Bold.otf",
-        "/usr/share/fonts/truetype/lohit-tamil/Lohit-Tamil.ttf",
-        r"C:\Windows\Fonts\NirmalaB.ttf",
         r"C:\Windows\Fonts\ariblk.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
     ]
     ui_fonts = [
+        os.path.join(HERE, "assets", "fonts", "NirmalaB.ttf"),
+        os.path.join(HERE, "assets", "fonts", "HindMadurai-Bold.ttf"),
+        os.path.join(HERE, "assets", "fonts", "MuktaMalar-Bold.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "NirmalaB.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "HindMadurai-Bold.ttf"),
+        r"C:\Windows\Fonts\NirmalaB.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Bold.ttf",
-        r"C:\Windows\Fonts\NirmalaB.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
@@ -2301,7 +2320,7 @@ def run_render_stage(issue_number: int):
         custom_thumb_img = uploaded_imgs[6] if has_uploaded_thumb else None
         n_uploaded_scenes = 6 if has_moving_video else min(6, len(uploaded_imgs))
 
-    gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE", "Puck").strip() or "Puck"
+    gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE", "Knox").strip() or "Knox"
     active_voice_label = (
         f"Google AI Studio Gemini TTS ('{gemini_tts_voice}' - Friendly)"
         if os.environ.get("GEMINI_API_KEY", "").strip()
@@ -2531,6 +2550,7 @@ def run_render_stage(issue_number: int):
         os.path.join(HERE, "build_story_video.py"),
         "--scenes", scenes_json_path,
         "--audio", mp3_path,
+        "--srt", srt_path,
         "--music", music_path,
         "--music-vol", "0.14",
         "--channel", "The One Techie Tamil",

@@ -29,28 +29,38 @@ TEXT = (248, 250, 252)
 AMBER = (251, 191, 36)
 ACCENT = (56, 189, 248)
 RED = (220, 38, 38)
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 
 
 @functools.lru_cache(maxsize=64)
 def load_font(size, bold=True):
-    """Load bold or regular font with prioritized Tamil Unicode support to eliminate tofu boxes (□□□)."""
+    """Load bold or regular font with prioritized Tamil & Latin Unicode support to eliminate tofu boxes (□□□)."""
     candidates = [
-        # Linux / Ubuntu GitHub Actions runner (Noto Sans Tamil)
+        # PRIORITY 1: Repository bundled dual-script fonts (Latin + Tamil full coverage)
+        os.path.join(HERE, "assets", "fonts", "NirmalaB.ttf"),
+        os.path.join(HERE, "assets", "fonts", "HindMadurai-Bold.ttf"),
+        os.path.join(HERE, "assets", "fonts", "MuktaMalar-Bold.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "NirmalaB.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "HindMadurai-Bold.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "MuktaMalar-Bold.ttf"),
+
+        # Windows system fonts
+        r"C:\Windows\Fonts\NirmalaB.ttf" if bold else r"C:\Windows\Fonts\Nirmala.ttf",
+        r"C:\Windows\Fonts\NirmalaS.ttf",
+
+        # Linux / Ubuntu system fonts (Noto Sans Tamil)
         "/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Regular.ttf",
         "/usr/share/fonts/opentype/noto/NotoSansTamil-Bold.otf" if bold else "/usr/share/fonts/opentype/noto/NotoSansTamil-Regular.otf",
         "/usr/share/fonts/opentype/noto/NotoSansTamilUI-Bold.otf" if bold else "/usr/share/fonts/opentype/noto/NotoSansTamilUI-Regular.otf",
-        "/usr/share/fonts/truetype/lohit-tamil/Lohit-Tamil.ttf",
-        # Windows 10/11 native Indic font (Nirmala UI)
-        r"C:\Windows\Fonts\NirmalaB.ttf" if bold else r"C:\Windows\Fonts\Nirmala.ttf",
-        r"C:\Windows\Fonts\NirmalaS.ttf",
     ]
-    # Dynamic glob scan on Linux for Tamil font files in case path varies
+    # Dynamic glob scan for bundled or installed Tamil fonts
     for pattern in (
+        os.path.join(HERE, "assets", "fonts", "*Tamil*.ttf"),
+        os.path.join(ROOT, "output", "assets", "fonts", "*Tamil*.ttf"),
         "/usr/share/fonts/truetype/noto/*Tamil*.ttf",
         "/usr/share/fonts/opentype/noto/*Tamil*.otf",
-        "/usr/share/fonts/truetype/*tamil*/*.ttf",
-        "/usr/share/fonts/*tamil*/*.ttf",
     ):
         for matched in glob.glob(pattern):
             if matched not in candidates:
