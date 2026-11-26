@@ -704,7 +704,7 @@ def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> t
 
 
 def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
-    """Gemini Flash Conversational TTS using Google AI Studio 'Bodi' (Friendly) voice."""
+    """Gemini Flash Conversational TTS using Google AI Studio voice (default 'Knox' - Friendly)."""
     import wave
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -727,7 +727,9 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     sample_rate = 24000
     bytes_per_sec = sample_rate * 2  # 16-bit mono PCM
 
-    # Google AI Studio Gemini TTS models supporting prebuilt voice 'Bodi'
+    voice_name = os.environ.get("GEMINI_TTS_VOICE", "Knox").strip() or "Knox"
+
+    # Google AI Studio Gemini TTS models supporting prebuilt voice
     tts_models = ["gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"]
     active_tts_model = None
 
@@ -744,7 +746,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                 "responseModalities": ["AUDIO"],
                 "speechConfig": {
                     "voiceConfig": {
-                        "prebuiltVoiceConfig": {"voiceName": "Bodi"}
+                        "prebuiltVoiceConfig": {"voiceName": voice_name}
                     }
                 },
             },
@@ -817,20 +819,20 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
     final_dur = _probe_audio_duration_sec(ffmpeg_bin, mp3_path) or cum_offset
     intro_t, mid_t = _detect_paragraph_sub_times(paragraphs, para_starts)
-    print(f"Generated Google AI Studio Gemini TTS 'Bodi' (Friendly) Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs, model={active_tts_model})")
+    print(f"Generated Google AI Studio Gemini TTS '{voice_name}' (Friendly) Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs, model={active_tts_model})")
     return _finalize_word_events_to_srt(
         word_events, srt_path, fallback_dur=final_dur, exact_intro_time=intro_t, exact_mid_time=mid_t
     )
 
 
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
-    """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Bodi' - Friendly) -> ElevenLabs -> Edge-TTS fallback."""
-    # Tier 1: Google AI Studio Gemini TTS ('Bodi' - Friendly conversational Tamil)
+    """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Knox' - Friendly) -> ElevenLabs -> Edge-TTS fallback."""
+    # Tier 1: Google AI Studio Gemini TTS ('Knox' - Friendly conversational Tamil)
     if os.environ.get("GEMINI_API_KEY", "").strip():
         try:
             return generate_gemini_native_tts(script_text, mp3_path, srt_path)
         except Exception as e:
-            print(f"Gemini TTS 'Bodi' note ({e}); trying ElevenLabs...")
+            print(f"Gemini TTS note ({e}); trying ElevenLabs...")
 
     # Tier 2: ElevenLabs (Conversational Tamil with specified voice ID)
     if os.environ.get("ELEVENLABS_API_KEY", "").strip():
@@ -2019,8 +2021,9 @@ def run_render_stage(issue_number: int):
         custom_thumb_img = uploaded_imgs[6] if has_uploaded_thumb else None
         n_uploaded_scenes = 6 if has_moving_video else min(6, len(uploaded_imgs))
 
+    gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE", "Knox").strip() or "Knox"
     active_voice_label = (
-        "Google AI Studio Gemini TTS ('Bodi' - Friendly)"
+        f"Google AI Studio Gemini TTS ('{gemini_tts_voice}' - Friendly)"
         if os.environ.get("GEMINI_API_KEY", "").strip()
         else (
             f"ElevenLabs Tamil ({os.environ.get('ELEVENLABS_VOICE_ID', DEFAULT_ELEVENLABS_VOICE_ID)})"
