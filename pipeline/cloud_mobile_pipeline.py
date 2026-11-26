@@ -265,11 +265,12 @@ CRITICAL 9-ACT INVESTIGATIVE DEPTH STRUCTURE FOR 'script_tamil' (950–1,300 WOR
 - Paragraph 8 (Act 8: Real-Life Financial / Career Calculation & Practical Action Plan — 150–180 words, 8–10 sentences): Work through a real person/family example (costs, visa fees, university fees, career move) and give a calm, clear 3-step checklist of what viewers should prepare right now.
 - Paragraph 9 (Act 9: Discussion Question & Warm Sign-Off — 50–65 words): Ask viewers a specific question to answer in the comments, tease the next deep-dive topic, and close warmly: "... மறக்காம The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணுங்க, உங்க நண்பர்களுக்கும் ஷேர் பண்ணுங்க. இன்னொரு முக்கியமான வீடியோவில சந்திக்கலாம், நன்றி வணக்கம்."
 
-STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES) & 'fact_callouts' (EXACTLY 6 CALLOUTS):
+STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES), 'video_prompt', & 'fact_callouts' (EXACTLY 6 CALLOUTS):
 Each scene object must have:
 - "stamp": Short uppercase English location/topic badge (e.g. "UK PARLIAMENT  •  MAC EVIDENCE SESSION")
 - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
-- "image_prompt": Detailed 16:9 vibrant colorful modern animated cartoon illustration prompt (bright daylight or warm studio lighting, expressive characters, bold clean outlines, rich detail, NO speech bubbles, NO long text).
+- "image_prompt": Detailed 16:9 Google Flow animated cartoon video/scene prompt (bright daylight or warm studio lighting, expressive characters in motion gesturing/reacting, animated background details, smooth camera movement, bold clean outlines, rich detail, NO speech bubbles, NO long text).
+"video_prompt": A master 16:9 Google Flow moving animation video prompt combining the core visual story of this topic (expressive animated characters moving naturally, dynamic glowing holographic/policy/tech visual icons in motion, cinematic camera dolly-in and pan, vibrant Pixar-style 3D/2D animated explainer aesthetic, NO text or speech bubbles).
 "fact_callouts": Array of 6 short uppercase data/number highlights (max 34 chars each, e.g. ["ILR WAIT: 5 YRS -> 10 YRS", "PRE-MAY 2025: EXEMPTION CHECK", "SALARY RULE: £25,000+ COHORT", "UNI FEES: HOME VS INTL IMPACT", "IMPACT ASSESSMENT PENDING", "3 STEPS TO PREPARE NOW"]) matching the 6 scenes.
 
 Return ONLY valid JSON with keys:
@@ -280,7 +281,8 @@ Return ONLY valid JSON with keys:
   "thumbnail_left_text": "SHORT WHITE ",
   "thumbnail_right_text": "REDWORD?",
   "thumbnail_tamil_hook": "2-3 word catchy Tamil hook (e.g. முழு உண்மை என்ன?)",
-  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail illustration prompt specific to this topic: vibrant high-CTR Pixar/MrBeast style cartoon artwork, expressive surprised/curious character on the right reacting to topic visuals, bold giant 3D headline text '{SHORT 2-4 WORD ENGLISH HOOK}' on the left with thick black outline and glowing yellow/white colors, ultra-catchy composition",
+  "video_prompt": "Detailed 16:9 Google Flow moving animation video prompt specific to this topic...",
+  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail photo prompt specific to this topic: vibrant high-CTR Pixar/MrBeast style cartoon artwork, expressive surprised/curious character on the right reacting to topic visuals, bold giant 3D headline text '{SHORT 2-4 WORD ENGLISH HOOK}' on the left with thick black outline and glowing yellow/white colors, ultra-catchy composition",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
   "script_tamil": "Full 9-paragraph conversational spoken Tamil script (950-1,300 words)...",
@@ -449,8 +451,31 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         f.write(header + "\n".join(events) + "\n")
 
 
-def _finalize_word_events_to_srt(word_events: list, srt_path: str, fallback_dur: float = 180.0) -> tuple:
-    """Group word-boundary events into 1-line movie captions (<=4 words, <=34 chars) and write SRT."""
+def _detect_paragraph_sub_times(paragraphs: list, para_starts: list) -> tuple:
+    """Return exact (intro_sub_time, mid_sub_time) from paragraph start offsets."""
+    intro_t = -1.0
+    mid_t = -1.0
+    n = len(paragraphs)
+    for idx, (para, st) in enumerate(zip(paragraphs, para_starts)):
+        p_low = para.lower()
+        has_sub = ("சப்ஸ்கிரைப்" in para) or ("subscribe" in p_low)
+        has_brand = ("one techie" in p_low) or ("பார்த்துக்கொண்டிருப்பது" in para)
+        if intro_t < 0 and idx <= 2 and (has_brand or has_sub):
+            intro_t = st
+        elif idx >= 2 and idx < n - 1 and (has_sub or "பயனுள்ளதாக" in para or "இரண்டு வினாடிகள்" in para):
+            mid_t = st
+            break
+    return intro_t, mid_t
+
+
+def _finalize_word_events_to_srt(
+    word_events: list,
+    srt_path: str,
+    fallback_dur: float = 180.0,
+    exact_intro_time: float = -1.0,
+    exact_mid_time: float = -1.0,
+) -> tuple:
+    """Group word-boundary events and compute exact audio duration + intro/mid subscribe timestamps."""
     chunks = []
     cur_words = []
     cur_start = 0.0
@@ -491,22 +516,23 @@ def _finalize_word_events_to_srt(word_events: list, srt_path: str, fallback_dur:
         else:
             merged.append((st, et, txt))
 
-    out_lines = [
-        f"{idx}\n{fmt_srt_time(st)} --> {fmt_srt_time(et)}\n{txt}\n"
-        for idx, (st, et, txt) in enumerate(merged, 1)
-    ]
-    with open(srt_path, "w", encoding="utf-8") as f:
-        f.write("\n".join(out_lines))
+    # Subtitle (.srt) file generation deactivated
 
     total_dur = max(fallback_dur, (merged[-1][1] + 0.30) if merged else fallback_dur)
-    intro_sub_time = -1.0
-    mid_sub_time = total_dur * 0.46
+    intro_sub_time = exact_intro_time
+    mid_sub_time = exact_mid_time
+
     for st, _, txt in merged:
-        if intro_sub_time < 0 and st < 55.0 and ("பார்த்துக்கொண்டிருப்பது" in txt or "One Techie" in txt):
+        t_low = txt.lower()
+        if intro_sub_time < 0 and st < 75.0 and ("பார்த்துக்கொண்டிருப்பது" in txt or "one techie" in t_low):
             intro_sub_time = max(0.0, st)
-        if "பயனுள்ளதாக" in txt or "இரண்டு வினாடிகள்" in txt:
-            mid_sub_time = st
-            break
+        if mid_sub_time < 0 and (total_dur * 0.20) <= st <= (total_dur * 0.82):
+            if "பயனுள்ளதாக" in txt or "இரண்டு வினாடிகள்" in txt or "சப்ஸ்கிரைப்" in txt or "subscribe" in t_low:
+                mid_sub_time = max(0.0, st - 2.0)
+                break
+
+    if mid_sub_time < 0:
+        mid_sub_time = total_dur * 0.50
 
     return total_dur, mid_sub_time, intro_sub_time
 
@@ -598,10 +624,12 @@ def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> t
     os.makedirs(tmp_dir, exist_ok=True)
     chunk_files = []
     word_events = []
+    para_starts = []
     cum_offset = 0.0
 
     try:
         for idx, para in enumerate(paragraphs):
+            para_starts.append(cum_offset)
             prev_txt = paragraphs[idx - 1][-400:] if idx > 0 else ""
             next_txt = paragraphs[idx + 1][:400] if idx + 1 < len(paragraphs) else ""
             url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/with-timestamps"
@@ -680,8 +708,11 @@ def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> t
             capture_output=True,
         )
         final_dur = _probe_audio_duration_sec(ffmpeg_bin, mp3_path) or cum_offset
+        intro_t, mid_t = _detect_paragraph_sub_times(paragraphs, para_starts)
         print(f"Generated ElevenLabs conversational Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs, model={model_id})")
-        return _finalize_word_events_to_srt(word_events, srt_path, fallback_dur=final_dur)
+        return _finalize_word_events_to_srt(
+            word_events, srt_path, fallback_dur=final_dur, exact_intro_time=intro_t, exact_mid_time=mid_t
+        )
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -705,11 +736,13 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
     all_pcm = bytearray()
     word_events = []
+    para_starts = []
     cum_offset = 0.0
     sample_rate = 24000
     bytes_per_sec = sample_rate * 2  # 16-bit mono PCM
 
     for idx, para in enumerate(paragraphs):
+        para_starts.append(cum_offset)
         directed_text = (
             "Speak in a warm, natural, friendly everyday Tamil YouTuber voice (பேச்சுத் தமிழ்), "
             "conversational and engaging like talking to a close friend, never like a formal news reader:\n\n"
@@ -776,8 +809,11 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
             os.remove(tmp_wav)
 
     final_dur = _probe_audio_duration_sec(ffmpeg_bin, mp3_path) or cum_offset
+    intro_t, mid_t = _detect_paragraph_sub_times(paragraphs, para_starts)
     print(f"Generated Gemini 2.5 Native Conversational Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs)")
-    return _finalize_word_events_to_srt(word_events, srt_path, fallback_dur=final_dur)
+    return _finalize_word_events_to_srt(
+        word_events, srt_path, fallback_dur=final_dur, exact_intro_time=intro_t, exact_mid_time=mid_t
+    )
 
 
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
@@ -1257,43 +1293,7 @@ def build_vertical_reel(
     # Cap Shorts cleanly under 58s and never exceed actual audio stream duration
     total_dur = min(58.0, max(1.0, exact_mp3_dur))
 
-    # Build vertical 1080x1920 Option 4 mobile-safe ASS subtitles (above Shorts bottom UI)
-    raw = open(reel_srt, encoding="utf-8").read().replace("\r\n", "\n")
-    pattern = re.compile(
-        r"(\d+)\s+(\d{2}:\d{2}:\d{2},\d{3})\s+-->\s+(\d{2}:\d{2}:\d{2},\d{3})\s+([\s\S]*?)(?=\n\n|\Z)"
-    )
-
-    def to_sec(t_str: str) -> float:
-        hh, mm, rest = t_str.split(":")
-        ss, mss = rest.split(",")
-        return int(hh) * 3600 + int(mm) * 60 + int(ss) + int(mss) / 1000.0
-
-    ass_header = """[Script Info]
-ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
-ScaledBorderAndShadow: yes
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: ReelPill,Nirmala UI,52,&H00FFFFFF,&H000000FF,&H28080C14,&HB8080C18,-1,0,0,0,100,100,0,0,3,14.0,0.0,2,60,110,390,1
-
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    events = []
-    for m in pattern.finditer(raw):
-        st = fmt_ass_time(to_sec(m.group(2)))
-        et = fmt_ass_time(to_sec(m.group(3)))
-        txt = " ".join(m.group(4).strip().split()).replace(",", " ")
-        words = txt.split()
-        if len(txt) > 24 and len(words) >= 3:
-            mid = len(words) // 2
-            txt = " ".join(words[:mid]) + r"\N" + " ".join(words[mid:])
-        if txt:
-            events.append(f"Dialogue: 0,{st},{et},ReelPill,,0,0,0,,  {txt}  ")
-    with open(reel_ass, "w", encoding="utf-8") as f:
-        f.write(ass_header + "\n".join(events) + "\n")
+    # Subtitle generation deactivated for Reels/Shorts
 
     def load_vscene(path):
         im = Image.open(path).convert("RGB")
@@ -1305,17 +1305,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         y0 = (im.size[1] - th) // 2
         return im.crop((x0, y0, x0 + tw, y0 + th))
 
-    def load_vclip_frames(ffmpeg_exe, vpath):
+    def load_vclip_frames(ffmpeg_exe, vpath, max_frames=160):
         cmd_v = [
             ffmpeg_exe, "-i", vpath,
             "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS}",
+            "-frames:v", str(max_frames),
             "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
         ]
         res_v = subprocess.run(cmd_v, capture_output=True)
         if res_v.returncode != 0 or not res_v.stdout:
             return []
         fsize = W * H * 3
-        n = len(res_v.stdout) // fsize
+        n = min(max_frames, len(res_v.stdout) // fsize)
         return [Image.frombytes("RGB", (W, H), res_v.stdout[i * fsize : (i + 1) * fsize]) for i in range(n)]
 
     ffmpeg_bin_pre = shutil.which("ffmpeg")
@@ -1324,11 +1325,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         ffmpeg_bin_pre = imageio_ffmpeg.get_ffmpeg_exe()
 
     v_media = []
+    vclip_cache = {}
     for item in scene_paths:
         if isinstance(item, dict):
             vp = item.get("video", "")
             ip = item.get("image", "")
-            vf = load_vclip_frames(ffmpeg_bin_pre, vp) if (vp and os.path.exists(vp)) else []
+            if vp and os.path.exists(vp):
+                if vp not in vclip_cache:
+                    vclip_cache[vp] = load_vclip_frames(ffmpeg_bin_pre, vp)
+                vf = vclip_cache[vp]
+            else:
+                vf = []
             if vf:
                 v_media.append({"type": "video", "frames": vf})
             elif ip and os.path.exists(ip):
@@ -1425,7 +1432,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         "-t", f"{total_dur:.2f}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
-        reel_raw,
+        out_mp4,
     ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     def v_frame(media, motion, prog, el_sec):
@@ -1464,26 +1471,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         proc.stdin.close()
     except Exception:
         pass
-    if proc.wait() != 0 and not os.path.exists(reel_raw):
-        raise RuntimeError("ffmpeg raw reel render failed")
+    if proc.wait() != 0 and not os.path.exists(out_mp4):
+        raise RuntimeError("ffmpeg reel render failed")
 
-    # Burn vertical ASS subtitles (fallback to raw reel if ASS filter fails)
-    try:
-        subprocess.run(
-            [
-                ffmpeg_bin, "-y",
-                "-i", reel_raw,
-                "-vf", "ass=output/cloud_reel_transcript.ass:fontsdir=output/assets/fonts",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                "-c:a", "copy",
-                out_mp4,
-            ],
-            cwd=ROOT,
-            check=True,
-        )
-    except Exception as e:
-        print(f"Note: Reel subtitle burn warning ({e}), using clean rendered reel...")
-        shutil.copy(reel_raw, out_mp4)
     for tmpf in (reel_raw, reel_ass):
         if os.path.exists(tmpf):
             os.remove(tmpf)
@@ -1530,6 +1520,19 @@ def run_draft_stage(issue_number: int):
     elif "16:9" not in thumb_prompt_raw:
         thumb_prompt_raw = f"16:9 YouTube thumbnail, ultra-vibrant high-CTR cartoon style: {thumb_prompt_raw}"
 
+    default_video_prompt = (
+        f"16:9 widescreen moving animated cartoon explainer video for '{plan.get('title', topic_input[:70])}': "
+        f"vibrant colorful 3D/2D Pixar-meets-modern-explainer animation, expressive characters in natural motion gesturing and reacting, "
+        f"animated glowing visual icons and environment details moving smoothly in the background, "
+        f"{(scenes_list[0].get('image_prompt') or '').strip()}, "
+        f"smooth cinematic camera dolly and gentle pan motion, bright warm studio and daylight lighting, no text, no speech bubbles"
+    )
+    video_prompt_raw = (plan.get("video_prompt") or "").strip()
+    if not video_prompt_raw:
+        video_prompt_raw = default_video_prompt
+    elif "16:9" not in video_prompt_raw:
+        video_prompt_raw = f"16:9 widescreen moving animated cartoon explainer video, smooth cinematic camera motion, no text: {video_prompt_raw}"
+
     fact_callouts = [str(x).strip() for x in (plan.get("fact_callouts") or []) if str(x).strip()][:6]
     while len(fact_callouts) < 6:
         sc_stamp = scenes_list[len(fact_callouts)].get("stamp", f"KEY POINT {len(fact_callouts)+1}")
@@ -1542,6 +1545,7 @@ def run_draft_stage(issue_number: int):
         "thumbnail_left_text": plan.get("thumbnail_left_text", "NEW "),
         "thumbnail_right_text": plan.get("thumbnail_right_text", "UPDATE?"),
         "thumbnail_tamil_hook": plan.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?"),
+        "video_prompt": video_prompt_raw,
         "thumbnail_prompt": thumb_prompt_raw,
         "reel_script_tamil": plan.get("reel_script_tamil", ""),
         "fact_callouts": fact_callouts,
@@ -1550,38 +1554,52 @@ def run_draft_stage(issue_number: int):
 
     delete_previous_bot_drafts(issue_number)
 
-    prompt_blocks = []
+    scene_prompt_blocks = []
     for i, sc in enumerate(scenes_list, start=1):
         stamp_label = sc.get("stamp", f"SCENE {i}")
         raw_p = (sc.get("image_prompt") or "").strip()
         full_scene_p = (
-            "16:9 widescreen vibrant colorful modern animated cartoon illustration, bright natural daylight or warm studio lighting, "
-            f"bold clean outlines, cheerful high-contrast colors, expressive characters, no speech bubbles, no text: {raw_p}"
+            "16:9 widescreen moving animated cartoon video scene, bright natural daylight or warm studio lighting, "
+            f"expressive characters moving naturally, smooth cinematic camera motion, bold clean outlines, no speech bubbles, no text: {raw_p}"
         )
-        prompt_blocks.append(f"**{i} — Scene {i} (`{stamp_label}`)**\n```text\n{full_scene_p}\n```")
+        scene_prompt_blocks.append(f"**Scene {i} (`{stamp_label}`)**\n```text\n{full_scene_p}\n```")
 
-    prompt_blocks.append(f"**7 — YouTube Thumbnail (`{hook_en}`)**\n```text\n{thumb_prompt_raw}\n```")
-    copyable_prompts_md = "\n\n".join(prompt_blocks)
+    optional_scenes_md = "\n\n".join(scene_prompt_blocks)
 
-    comment_md = f"""### 📝 Tamil Script & 7 Picture Prompts Ready (`The One Techie Tamil`)
+    comment_md = f"""### 📝 Tamil Script + Video & Thumbnail Prompts Ready (`The One Techie Tamil`)
 
 - **Proposed Title:** `{meta_payload['title']}`
 - **Script Length:** `{word_count} Tamil words` (Estimated video duration: **`~{est_min}m {est_rem:02d}s`**)
 
 ---
 
-#### ✏️ How to Generate Pictures (`1`–`7`) & Render from Mobile:
-1. **Copy each prompt (`1` to `7`) below:** Tap the **Copy icon (`📋`)** on the top-right of each box below and generate the **7 `16:9` pictures** in Gemini (`1`–`6` = Storyboard Scenes, `7` = YouTube Thumbnail).
-2. **Upload Pictures `1` to `7` in exact order & approve:**
-   - ⚠️ **Phone Gallery Tip:** Your phone gallery shows your **newest** saved photo (`#7 Thumbnail`) first! Upload **one by one from `#1` (oldest) to `#7` (newest)** — OR type **`1`**, **`2`**, **`3`**, **`4`**, **`5`**, **`6`**, **`7`** above each picture in your comment so the pipeline locks every picture to its exact number!
-   - Type **`/approve`** at the bottom of the comment and send.
-3. **Optional script edit:** Tap **`⋯` → Edit** on this comment to tweak any Tamil words between `SCRIPT_START` and `SCRIPT_END` before replying `/approve`.
+#### ✏️ 2-Step Mobile Workflow (1 Moving Video + 1 Thumbnail Photo):
+1. **Copy Prompt `1` (Moving Video) & Prompt `2` (Thumbnail Photo) below:**
+   - Paste **Prompt `1`** into **Google Flow** to generate **1 moving animation video (`.mp4`)** *(or expand the optional 6-scene block below if you use Flow's Scenebuilder to combine 6 clips into 1 video)*.
+   - Paste **Prompt `2`** into **Gemini** to generate **1 YouTube Thumbnail photo (`.png`/`.jpg`)**.
+2. **Upload your `1 Video` + `1 Thumbnail Photo` & reply `/approve`:**
+   - Attach the **1 `.mp4` video** and **1 `.png`/`.jpg` thumbnail photo** in any order (the pipeline automatically detects which file is the Video and which is the Thumbnail Photo!).
+   - Type **`/approve`** and send.
 
 ---
 
-#### 🎨 7 One-Tap Copyable Picture Prompts (`1`–`6` Scenes + `7` Thumbnail)
+#### 🎬 1 — Moving Animation Video Prompt (Copy & Paste in Google Flow)
 
-{copyable_prompts_md}
+```text
+{video_prompt_raw}
+```
+
+#### 🖼️ 2 — YouTube Thumbnail Photo Prompt (`{hook_en}` — Copy & Paste in Gemini)
+
+```text
+{thumb_prompt_raw}
+```
+
+<details>
+<summary>➕ Optional: 6 Individual Scene Prompts (If using Google Flow Scenebuilder "+ Add Scene")</summary>
+
+{optional_scenes_md}
+</details>
 
 ---
 
@@ -1600,7 +1618,7 @@ def run_draft_stage(issue_number: int):
 </details>
 """
     post_issue_comment(issue_number, comment_md)
-    print(f"Posted draft Tamil script ({word_count} words) + 7 copyable prompts to Issue #{issue_number}")
+    print(f"Posted draft Tamil script ({word_count} words) + 1 Video Prompt & 1 Thumbnail Photo Prompt to Issue #{issue_number}")
 
 
 def fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
@@ -1638,14 +1656,18 @@ def extract_issue_image_urls(comments: list, latest_comment_body: str = "") -> l
             seen_norm.add(base_key)
             urls.append(u)
 
-    img_html_pat = re.compile(r'<img\b[^>]*?\bsrc=["\'](https://[^"\']+)["\']', re.IGNORECASE)
+    img_html_pat = re.compile(
+        r'<(?:img|video|source)\b[^>]*?\bsrc=["\'](https://[^"\']+)["\']'
+        r'|<a\b[^>]*?\bhref=["\'](https://[^"\']+\.(?:mp4|mov|webm)(?:\?[^"\']*)?)["\']',
+        re.IGNORECASE,
+    )
     md_img_pat = re.compile(
         r"https://(?:"
         r"private-user-images\.githubusercontent\.com/[^\s\)\"'>]+"
         r"|user-images\.githubusercontent\.com/[^\s\)\"'>]+"
         r"|github\.com/user-attachments/assets/[A-Za-z0-9-]+"
         r"|github\.com/[^/\s]+/[^/\s]+/assets/\d+/[A-Za-z0-9-]+"
-        r"|[^\s\)\"'>]+\.(?:png|jpg|jpeg|webp)(?:\?[^\s\)\"'>]*)?"
+        r"|[^\s\)\"'>]+\.(?:png|jpg|jpeg|webp|mp4|mov|webm)(?:\?[^\s\)\"'>]*)?"
         r")",
         re.IGNORECASE,
     )
@@ -1654,11 +1676,11 @@ def extract_issue_image_urls(comments: list, latest_comment_body: str = "") -> l
     numbered_slots = {}
 
     def extract_numbered_from_text(raw_text: str, resolved_urls: list):
-        """If the user typed slot numbers (1..7) before each image in markdown, map each image to its explicit slot."""
-        # Find image positions in raw markdown body in order
+        """If the user typed slot numbers (1..7) before each image/video in markdown, map each item to its explicit slot."""
         raw_imgs = list(
             re.finditer(
-                r"!\[[^\]]*\]\((https://[^\)]+)\)|<img\b[^>]*?\bsrc=[\"'](https://[^\"']+)[\"']",
+                r"!\[[^\]]*\]\((https://[^\)]+)\)|<(?:img|video|source)\b[^>]*?\bsrc=[\"'](https://[^\"']+)[\"']"
+                r"|(https://github\.com/user-attachments/assets/[A-Za-z0-9-]+)",
                 raw_text,
                 re.IGNORECASE,
             )
@@ -1667,7 +1689,7 @@ def extract_issue_image_urls(comments: list, latest_comment_body: str = "") -> l
             return
         for idx_m, m_im in enumerate(raw_imgs):
             prev_seg = raw_text[raw_imgs[idx_m - 1].end() if idx_m > 0 else 0 : m_im.start()]
-            # Look for standalone slot label 1..7 right before this image
+            # Look for standalone slot label 1..7 right before this attachment
             nums = re.findall(r"(?:^|[\s#*(-])([1-7])(?:\s*[:.)-])?\s*$", prev_seg.strip())
             if nums:
                 slot = int(nums[-1])
@@ -1686,9 +1708,9 @@ def extract_issue_image_urls(comments: list, latest_comment_body: str = "") -> l
 
         body_html = c.get("body_html") or ""
         html_matches = [
-            u.strip().rstrip(".,;:")
-            for u in img_html_pat.findall(body_html)
-            if u and "githubassets.com" not in u and "avatars.githubusercontent.com" not in u
+            (m[0] or m[1]).strip().rstrip(".,;:")
+            for m in img_html_pat.findall(body_html)
+            if (m[0] or m[1]) and "githubassets.com" not in (m[0] or m[1]) and "avatars.githubusercontent.com" not in (m[0] or m[1])
         ]
         # Deduplicate within this comment preserving order
         comment_urls = []
@@ -1759,38 +1781,77 @@ def _fetch_url_bytes_clean_redirect(url: str, token: str = "") -> tuple:
         return resp.read(), ctype
 
 
-def download_issue_images(urls: list) -> list:
-    """Download user-uploaded pictures from Issue comments and return opened PIL RGB Images in order."""
+def _is_video_payload(raw: bytes, ctype: str = "", url: str = "") -> bool:
+    """Return True if the downloaded attachment bytes or MIME type indicate a video (MP4/MOV/WebM)."""
+    if not raw or len(raw) < 16:
+        return False
+    ctype_low = (ctype or "").lower()
+    if ctype_low.startswith("video/"):
+        return True
+    base_u = url.split("?")[0].lower()
+    if base_u.endswith((".mp4", ".mov", ".webm", ".m4v")):
+        return True
+    # ISO Base Media / MP4 / QuickTime 'ftyp' box in first 32 bytes, or WebM/EBML magic header
+    if b"ftyp" in raw[:32] or raw[:4] == b"\x1a\x45\xdf\xa3":
+        return True
+    return False
+
+
+def _extract_video_poster_rgb(ffmpeg_bin: str, video_path: str, seek_sec: float = 0.5) -> Image.Image:
+    """Extract a 1920x1080 RGB PIL Image poster frame from a video clip via FFmpeg."""
+    for t_seek in (seek_sec, 0.0):
+        cmd = [
+            ffmpeg_bin, "-y",
+            "-ss", f"{max(0.0, t_seek):.2f}",
+            "-i", video_path,
+            "-frames:v", "1",
+            "-vf", "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ]
+        res = subprocess.run(cmd, capture_output=True)
+        if res.returncode == 0 and len(res.stdout) >= 1920 * 1080 * 3:
+            return Image.frombytes("RGB", (1920, 1080), res.stdout[: 1920 * 1080 * 3])
+    return Image.new("RGB", (1920, 1080), (15, 23, 42))
+
+
+def download_issue_media(urls: list) -> tuple:
+    """Download user-uploaded attachments from Issue comments and separate into (videos_bytes_list, images_pil_list)."""
     token = os.environ.get("GITHUB_TOKEN", "").strip()
+    videos = []
     images = []
     for idx, url in enumerate(urls, start=1):
         raw = b""
+        ctype = ""
         try:
-            # Try without token first for signed JWT / camo URLs, then with token
             if "githubusercontent.com" in url:
-                raw, _ = _fetch_url_bytes_clean_redirect(url, "")
+                raw, ctype = _fetch_url_bytes_clean_redirect(url, "")
             else:
-                raw, _ = _fetch_url_bytes_clean_redirect(url, "")
+                raw, ctype = _fetch_url_bytes_clean_redirect(url, "")
                 if len(raw) < 1000 and token:
-                    raw, _ = _fetch_url_bytes_clean_redirect(url, token)
+                    raw, ctype = _fetch_url_bytes_clean_redirect(url, token)
         except Exception as e:
             if token:
                 try:
-                    raw, _ = _fetch_url_bytes_clean_redirect(url, token)
+                    raw, ctype = _fetch_url_bytes_clean_redirect(url, token)
                 except Exception as e2:
-                    print(f"Note: could not download picture {idx} ({e2})")
+                    print(f"Note: could not download attachment {idx} ({e2})")
                     continue
             else:
-                print(f"Note: could not download picture {idx} ({e})")
+                print(f"Note: could not download attachment {idx} ({e})")
                 continue
+
+        if _is_video_payload(raw, ctype, url):
+            videos.append(raw)
+            print(f"Downloaded uploaded VIDEO #{len(videos)} ({len(raw)//1024} KB, type={ctype or 'mp4'})")
+            continue
 
         try:
             im = Image.open(io.BytesIO(raw)).convert("RGB")
             images.append(im)
-            print(f"Downloaded uploaded picture #{len(images)} ({im.size[0]}x{im.size[1]}, {len(raw)//1024} KB)")
+            print(f"Downloaded uploaded PHOTO #{len(images)} ({im.size[0]}x{im.size[1]}, {len(raw)//1024} KB)")
         except Exception as e:
-            print(f"Note: skipped attachment #{idx} (not a valid image: {e})")
-    return images
+            print(f"Note: skipped attachment #{idx} (neither video nor valid image: {e})")
+    return videos, images
 
 
 def _ig_json_request(method: str, url: str, payload: dict = None, extra_headers: dict = None, raw_bytes: bytes = None) -> dict:
@@ -1951,20 +2012,35 @@ def run_render_stage(issue_number: int):
         raise RuntimeError("Could not find draft Tamil script or metadata in Issue comments.")
 
     img_urls = extract_issue_image_urls(comments, latest_comment)
-    uploaded_imgs = download_issue_images(img_urls) if img_urls else []
-    n_uploaded_scenes = min(6, len(uploaded_imgs))
-    has_uploaded_thumb = len(uploaded_imgs) >= 7
+    uploaded_videos, uploaded_imgs = download_issue_media(img_urls) if img_urls else ([], [])
+    has_moving_video = len(uploaded_videos) >= 1
+
+    # Option A: If user uploaded 1+ moving video AND 1+ photo, the photo is automatically the Custom Thumbnail!
+    # Or if user uploaded 7 photos without video, photo #7 is the Custom Thumbnail.
+    if has_moving_video and len(uploaded_imgs) >= 1:
+        has_uploaded_thumb = True
+        custom_thumb_img = uploaded_imgs[-1]
+        n_uploaded_scenes = 6
+    else:
+        has_uploaded_thumb = len(uploaded_imgs) >= 7
+        custom_thumb_img = uploaded_imgs[6] if has_uploaded_thumb else None
+        n_uploaded_scenes = 6 if has_moving_video else min(6, len(uploaded_imgs))
 
     active_voice_label = (
         "ElevenLabs Conversational Tamil"
         if os.environ.get("ELEVENLABS_API_KEY", "").strip()
         else ("Gemini 2.5 Native Conversational TTS" if os.environ.get("GEMINI_API_KEY", "").strip() else "ta-SG-AnbuNeural")
     )
+    media_status_str = (
+        f"**`{len(uploaded_videos)} moving animation video(s)`**"
+        if has_moving_video
+        else f"**`{n_uploaded_scenes}/6` uploaded scene picture(s)**"
+    )
     post_issue_comment(
         issue_number,
-        f"⏳ **Confirmed!** Found **`{n_uploaded_scenes}/6` uploaded scene picture(s)**"
-        f"{' + **Custom Thumbnail (#7)**' if has_uploaded_thumb else ''}. "
-        f"Generating **`{active_voice_label}`** voiceover, rendering 12-beat `1920×1080` deep-dive video + YouTube Short + Instagram Reel, and uploading to **The One Techie Tamil**...",
+        f"⏳ **Confirmed!** Found {media_status_str}"
+        f"{' + **Custom Thumbnail Photo**' if has_uploaded_thumb else ''}. "
+        f"Generating **`{active_voice_label}`** voiceover, rendering 12-beat `1920×1080` animated deep-dive video + YouTube Short + Instagram Reel, and uploading to **The One Techie Tamil**...",
     )
 
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -2008,20 +2084,83 @@ def run_render_stage(issue_number: int):
         "pan_left": "zoom_out",
         "zoom_out": "zoom_in",
     }
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        import imageio_ffmpeg
+        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+
     base_scene_images = []
+    base_scene_videos = []
     scene_entries = []
     n_scenes = len(raw_scenes)
     total_beats = n_scenes * 2
+
+    # Prepare per-scene video clips if user uploaded 1 combined moving video (Option A) or multiple video clips
+    prepared_scene_vids = [""] * n_scenes
+    if len(uploaded_videos) == 1:
+        master_vpath = os.path.join(scenes_dir, "master_upload.mp4")
+        with open(master_vpath, "wb") as vf:
+            vf.write(uploaded_videos[0])
+        master_dur = _probe_audio_duration_sec(ffmpeg_bin, master_vpath)
+        print(f"Uploaded master moving video duration: {master_dur:.1f}s")
+        if master_dur >= 12.0:
+            # Slice combined multi-scene video into 6 distinct scene segments
+            seg_dur = master_dur / n_scenes
+            for i in range(n_scenes):
+                seg_rel = f"output/cloud_story_scenes/scene_{i+1:02d}.mp4"
+                seg_abs = os.path.join(ROOT, seg_rel)
+                st_sec = i * seg_dur
+                subprocess.run(
+                    [
+                        ffmpeg_bin, "-y",
+                        "-ss", f"{st_sec:.2f}",
+                        "-t", f"{max(2.0, min(8.0, seg_dur)):.2f}",
+                        "-i", master_vpath,
+                        "-an",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                        seg_abs,
+                    ],
+                    capture_output=True,
+                )
+                if os.path.exists(seg_abs) and os.path.getsize(seg_abs) > 1000:
+                    prepared_scene_vids[i] = seg_rel
+                else:
+                    prepared_scene_vids[i] = "output/cloud_story_scenes/master_upload.mp4"
+        else:
+            # Single moving video clip (<12s): share across all 6 scenes (decoded once in RAM, 12 camera angles applied)
+            shared_rel = "output/cloud_story_scenes/scene_01.mp4"
+            shared_abs = os.path.join(ROOT, shared_rel)
+            shutil.copy(master_vpath, shared_abs)
+            for i in range(n_scenes):
+                prepared_scene_vids[i] = shared_rel
+    elif len(uploaded_videos) > 1:
+        for i in range(n_scenes):
+            v_rel = f"output/cloud_story_scenes/scene_{i+1:02d}.mp4"
+            v_abs = os.path.join(ROOT, v_rel)
+            with open(v_abs, "wb") as vf:
+                vf.write(uploaded_videos[i % len(uploaded_videos)])
+            prepared_scene_vids[i] = v_rel
+
+    varied_motions = ["zoom_in", "pan_right", "drama_push", "pan_left", "zoom_out", "drama_push"]
     for i, sc in enumerate(raw_scenes):
         img_rel = f"output/cloud_story_scenes/scene_{i+1:02d}.png"
         img_abs = os.path.join(ROOT, img_rel)
-        if i < len(uploaded_imgs):
+        vid_rel = prepared_scene_vids[i]
+        vid_abs = os.path.join(ROOT, vid_rel) if vid_rel else ""
+
+        if vid_rel and os.path.exists(vid_abs):
+            poster_im = _extract_video_poster_rgb(ffmpeg_bin, vid_abs, seek_sec=0.5 + (i * 0.2))
+            poster_im.save(img_abs, "PNG")
+            print(f"Scene {i+1}: using moving animation clip {vid_rel} (+ poster {img_rel})")
+        elif i < len(uploaded_imgs) and not has_moving_video:
             fit_cover_rgb(uploaded_imgs[i], 1920, 1080).save(img_abs, "PNG")
             print(f"Using user-uploaded picture #{i+1} for Scene {i+1} -> {img_abs}")
         else:
             generate_cartoon_scene(sc.get("image_prompt", ""), img_abs, i + 1, sc.get("stamp", ""))
+
         base_scene_images.append(img_rel)
-        m1 = sc.get("motion", "zoom_in")
+        base_scene_videos.append(vid_rel)
+        m1 = sc.get("motion") or varied_motions[i % len(varied_motions)]
         m2 = alt_motions.get(m1, "drama_push")
         stamp_txt = sc.get("stamp", "THE ONE TECHIE TAMIL")
 
@@ -2030,6 +2169,7 @@ def run_render_stage(issue_number: int):
             {
                 "start": round((total_dur / total_beats) * (2 * i), 1),
                 "image": img_rel,
+                "video": vid_rel,
                 "motion": m1,
                 "crop_mode": "wide",
                 "stamp": stamp_txt,
@@ -2041,6 +2181,7 @@ def run_render_stage(issue_number: int):
             {
                 "start": round((total_dur / total_beats) * (2 * i + 1), 1),
                 "image": img_rel,
+                "video": vid_rel,
                 "motion": m2,
                 "crop_mode": "tight",
                 "stamp": "",
@@ -2052,9 +2193,9 @@ def run_render_stage(issue_number: int):
         json.dump(scene_entries, f, ensure_ascii=False, indent=2)
 
     os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
-    if has_uploaded_thumb:
-        fit_cover_rgb(uploaded_imgs[6], 1280, 720).save(thumb_path, "JPEG", quality=93, optimize=True)
-        print(f"Using user-uploaded picture #7 as Custom YouTube Thumbnail -> {thumb_path}")
+    if has_uploaded_thumb and custom_thumb_img is not None:
+        fit_cover_rgb(custom_thumb_img, 1280, 720).save(thumb_path, "JPEG", quality=93, optimize=True)
+        print(f"Using user-uploaded photo as Custom YouTube Thumbnail -> {thumb_path}")
     else:
         build_cartoon_thumbnail(
             os.path.join(ROOT, base_scene_images[0]),
@@ -2097,13 +2238,13 @@ def run_render_stage(issue_number: int):
 
     ensure_thriller_music(music_path)
 
-    # Render storyboard video (with automatic channel Subscribe animation bumper at intro & mid-video callouts)
+    # Render storyboard video:
+    # - Full-screen subscribe_bumper.mp4 ONLY at the intro channel welcome (Paragraph 2)
+    # - Mid-video subscribe callout (Paragraph 6) shows ONLY the sleek top pop-up Subscribe pill banner
     bumper_path = os.path.join(OUT_DIR, "assets", "subscribe_bumper.mp4")
     b_times = []
     if intro_sub_time >= 0:
         b_times.append(f"{intro_sub_time:.1f}")
-    if mid_sub_time > 0:
-        b_times.append(f"{mid_sub_time:.1f}")
     story_cmd = [
         sys.executable,
         os.path.join(HERE, "build_story_video.py"),
@@ -2113,39 +2254,12 @@ def run_render_stage(issue_number: int):
         "--music-vol", "0.14",
         "--channel", "The One Techie Tamil",
         "--mid-sub-time", f"{mid_sub_time:.1f}",
-        "--out", raw_mp4,
+        "--out", final_mp4,
     ]
     if os.path.exists(bumper_path) and b_times:
         story_cmd.extend(["--bumper", bumper_path, "--bumper-times", ",".join(b_times)])
 
     subprocess.run(story_cmd, cwd=ROOT, check=True)
-
-    # Convert SRT to native 1920x1080 ASS with Option 4 (Dark Pill Background Box + 56px Bold White Text)
-    ass_path = os.path.join(OUT_DIR, "cloud_transcript.ass")
-    write_option4_ass_from_srt(srt_path, ass_path)
-
-    ffmpeg_bin = shutil.which("ffmpeg")
-    if not ffmpeg_bin:
-        import imageio_ffmpeg
-        ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
-
-    vf = "ass=output/cloud_transcript.ass:fontsdir=output/assets/fonts"
-    subprocess.run(
-        [
-            ffmpeg_bin, "-y",
-            "-i", raw_mp4,
-            "-vf", vf,
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
-            "-c:a", "copy",
-            final_mp4,
-        ],
-        cwd=ROOT,
-        check=True,
-    )
-    if os.path.exists(raw_mp4):
-        os.remove(raw_mp4)
-    if os.path.exists(ass_path):
-        os.remove(ass_path)
 
     # Upload Full Video to YouTube as Public & Clean Up
     try:
@@ -2206,9 +2320,9 @@ def run_render_stage(issue_number: int):
         scene_media_paths = [
             {
                 "image": os.path.join(ROOT, img_rel),
-                "video": "",
+                "video": os.path.join(ROOT, vid_rel) if vid_rel else "",
             }
-            for img_rel in base_scene_images
+            for img_rel, vid_rel in zip(base_scene_images, base_scene_videos)
         ]
 
         reel_dur = build_vertical_reel(
@@ -2314,10 +2428,15 @@ def run_render_stage(issue_number: int):
     reel_md = f"\n- **YouTube Short:** {reel_url}" if reel_url else (f"\n- **YouTube Short Note:** Skipped ({reel_err})" if reel_err else "")
     ig_md = f"\n- **Instagram Reel:** {ig_reel_url}" if ig_reel_url else (f"\n- **Instagram Reel Note:** Skipped ({ig_reel_err})" if ig_reel_err else "")
     pics_note = (
-        f"\n- **Uploaded Pictures Used:** `{n_uploaded_scenes}/6 scenes`"
-        + (" + `Custom Thumbnail (#7)`" if has_uploaded_thumb else "")
-        if uploaded_imgs
-        else ""
+        f"\n- **Uploaded Media Used:** `{len(uploaded_videos)} moving video(s)`"
+        + (" + `Custom Thumbnail Photo`" if has_uploaded_thumb else "")
+        if has_moving_video
+        else (
+            f"\n- **Uploaded Pictures Used:** `{n_uploaded_scenes}/6 scenes`"
+            + (" + `Custom Thumbnail (#7)`" if has_uploaded_thumb else "")
+            if uploaded_imgs
+            else ""
+        )
     )
     post_issue_comment(
         issue_number,

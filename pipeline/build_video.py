@@ -860,7 +860,7 @@ def main():
 
     w, h = (1080, 1920) if args.aspect == "9:16" else (1920, 1080)
     slides = json.load(open(args.slides, encoding="utf-8"))
-    cues = load_srt(args.srt)
+    cues = []  # Subtitle generation deactivated
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     full_dur = get_audio_duration(ffmpeg_exe, args.audio)
     total_dur = min(full_dur, args.max_seconds) if args.max_seconds > 0 else full_dur
