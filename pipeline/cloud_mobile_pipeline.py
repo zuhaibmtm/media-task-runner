@@ -821,9 +821,26 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
         import imageio_ffmpeg
         ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
 
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", script_text.strip()) if p.strip()]
-    if not paragraphs:
-        paragraphs = [script_text.strip()]
+    raw_paras = [p.strip() for p in re.split(r"\n\s*\n", script_text.strip()) if p.strip()]
+    if not raw_paras:
+        raw_paras = [script_text.strip()]
+
+    # Group into balanced chunks (~110-150 words each) to drastically reduce total API calls (e.g. from 14 down to 5-6).
+    # This prevents hitting Google Gemini 429 quota limits completely while preserving natural sentence flow.
+    paragraphs = []
+    curr_chunk = []
+    curr_words = 0
+    for p in raw_paras:
+        w_cnt = len(p.split())
+        if curr_words + w_cnt > 140 and curr_chunk:
+            paragraphs.append("\n\n".join(curr_chunk))
+            curr_chunk = [p]
+            curr_words = w_cnt
+        else:
+            curr_chunk.append(p)
+            curr_words += w_cnt
+    if curr_chunk:
+        paragraphs.append("\n\n".join(curr_chunk))
 
     all_pcm = bytearray()
     word_events = []
@@ -837,12 +854,15 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     voice_name = voice_env if voice_env in VALID_GEMINI_VOICES else "Knox"
 
     # Google AI Studio Gemini TTS models supporting prebuilt voice
+    # gemini-3.8-flash-lite-tts has highest RPM quota and lowest latency
     tts_models = [
-        "gemini-3.8-flash-tts",
         "gemini-3.8-flash-lite-tts",
-        "gemini-2.5-flash-preview-tts",
-        "gemini-2.5-pro-preview-tts",
+        "gemini-3.8-flash-tts",
     ]
+    # Only include 2.5 preview if voice is compatible (2.5 does NOT support Knox)
+    if voice_name != "Knox":
+        tts_models.extend(["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"])
+
     active_tts_model = None
 
     for idx, para in enumerate(paragraphs):
@@ -869,7 +889,8 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
         )
 
         for model in candidate_models:
-            for attempt in range(3):
+            # Retry up to 5 times per model with backoff spanning the full 60s quota reset window
+            for attempt in range(5):
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
                 req = urllib.request.Request(
                     url,
@@ -898,7 +919,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
                     p_dur = len(pcm_chunk) / float(bytes_per_sec)
 
-                    # Distribute word timestamps proportionally by character weight across this paragraph's exact PCM duration
+                    # Distribute word timestamps proportionally by character weight across this chunk's duration
                     p_words = para.split()
                     total_weight = max(1, sum(len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0) for w in p_words))
                     t_cur = cum_offset
@@ -915,7 +936,8 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
                     active_tts_model = model
                     chunk_success = True
-                    time.sleep(2.0)  # Stay safely within Gemini free RPM rate limits
+                    # Healthy pause between chunks to stay safely under Gemini RPM rate limits
+                    time.sleep(6.0)
                     break
                 except urllib.error.HTTPError as he:
                     err_body = ""
@@ -924,11 +946,11 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                     except Exception:
                         pass
                     if he.code == 429:
-                        wait_s = 6.0 * (attempt + 1)
-                        print(f"Gemini TTS 429 on {model} paragraph {idx+1} (attempt {attempt+1}/3), pausing {wait_s:.0f}s: {err_body[:140]}...")
+                        wait_s = min(60.0, 15.0 * (attempt + 1))
+                        print(f"Gemini TTS 429 on {model} chunk {idx+1}/{len(paragraphs)} (attempt {attempt+1}/5), pausing {wait_s:.0f}s to reset quota: {err_body[:100]}...")
                         time.sleep(wait_s)
                         continue
-                    print(f"Gemini TTS {model} HTTP {he.code} on paragraph {idx+1}: {err_body[:200]}")
+                    print(f"Gemini TTS {model} HTTP {he.code} on chunk {idx+1}: {err_body[:200]}")
                     last_chunk_err = f"HTTP {he.code}: {err_body[:180]}"
                     # If endpoint rejected request with 400, retry without systemInstruction and with safe voice Puck
                     if he.code == 400:
@@ -976,14 +998,14 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                                 cum_offset += p_dur + 0.20
                                 active_tts_model = model
                                 chunk_success = True
-                                time.sleep(2.0)
+                                time.sleep(6.0)
                                 break
                         except Exception as e_fb:
                             last_chunk_err = e_fb
                     break
                 except Exception as e:
                     last_chunk_err = e
-                    print(f"Gemini TTS {model} note for paragraph {idx+1} ({e}), trying next model...")
+                    print(f"Gemini TTS {model} note for chunk {idx+1} ({e}), trying next model...")
                     break
             if chunk_success:
                 break
@@ -1029,7 +1051,18 @@ async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
         try:
             return generate_gemini_native_tts(script_text, mp3_path, srt_path)
         except Exception as e:
-            print(f"Gemini TTS note ({e}); trying ElevenLabs...")
+            print(f"Gemini TTS initial attempt failed ({e}); retrying with voice 'Puck'...")
+            try:
+                orig_v = os.environ.get("GEMINI_TTS_VOICE", "")
+                os.environ["GEMINI_TTS_VOICE"] = "Puck"
+                res = generate_gemini_native_tts(script_text, mp3_path, srt_path)
+                if orig_v:
+                    os.environ["GEMINI_TTS_VOICE"] = orig_v
+                return res
+            except Exception as e2:
+                print(f"Gemini TTS fallback failed ({e2}); checking secondary engines...")
+                if not os.environ.get("ELEVENLABS_API_KEY", "").strip():
+                    raise RuntimeError(f"Gemini TTS failed ({e2}) and ELEVENLABS_API_KEY not configured. Refusing silent fallback to robotic voice.") from e2
 
     # Tier 2: ElevenLabs (Conversational Tamil with specified voice ID)
     if os.environ.get("ELEVENLABS_API_KEY", "").strip():
