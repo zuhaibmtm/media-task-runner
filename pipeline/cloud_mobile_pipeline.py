@@ -832,12 +832,17 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     sample_rate = 24000
     bytes_per_sec = sample_rate * 2  # 16-bit mono PCM
 
-    VALID_GEMINI_VOICES = {"Puck", "Charon", "Aoede", "Kore", "Fenrir", "Orus"}
+    VALID_GEMINI_VOICES = {"Knox", "Puck", "Charon", "Aoede", "Kore", "Fenrir", "Orus"}
     voice_env = os.environ.get("GEMINI_TTS_VOICE", "").strip()
     voice_name = voice_env if voice_env in VALID_GEMINI_VOICES else "Puck"
 
     # Google AI Studio Gemini TTS models supporting prebuilt voice
-    tts_models = ["gemini-2.5-flash-preview-tts", "gemini-2.0-flash", "gemini-2.0-flash-exp"]
+    tts_models = [
+        "gemini-3.8-flash-tts",
+        "gemini-3.8-flash-lite-tts",
+        "gemini-2.5-flash-preview-tts",
+        "gemini-2.5-pro-preview-tts",
+    ]
     active_tts_model = None
 
     for idx, para in enumerate(paragraphs):
@@ -866,7 +871,11 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
         chunk_success = False
         last_chunk_err = None
-        candidate_models = [active_tts_model] if active_tts_model else tts_models
+        candidate_models = (
+            [active_tts_model] + [m for m in tts_models if m != active_tts_model]
+            if active_tts_model
+            else tts_models
+        )
 
         for model in candidate_models:
             for attempt in range(3):
@@ -924,18 +933,25 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                     except Exception:
                         pass
                     if he.code == 429:
-                        wait_s = 10.0 * (attempt + 1)
-                        print(f"Gemini TTS 429 on paragraph {idx+1} (attempt {attempt+1}/3), pausing {wait_s:.0f}s...")
+                        wait_s = 6.0 * (attempt + 1)
+                        print(f"Gemini TTS 429 on {model} paragraph {idx+1} (attempt {attempt+1}/3), pausing {wait_s:.0f}s: {err_body[:140]}...")
                         time.sleep(wait_s)
                         continue
                     print(f"Gemini TTS {model} HTTP {he.code} on paragraph {idx+1}: {err_body[:200]}")
                     last_chunk_err = f"HTTP {he.code}: {err_body[:180]}"
-                    # If endpoint rejected systemInstruction with 400, retry without it
-                    if he.code == 400 and "systemInstruction" in payload:
+                    # If endpoint rejected request with 400, retry without systemInstruction and with safe voice Puck
+                    if he.code == 400:
                         try:
                             payload_no_sys = {
                                 "contents": [{"parts": [{"text": para}]}],
-                                "generationConfig": payload["generationConfig"],
+                                "generationConfig": {
+                                    "responseModalities": ["AUDIO"],
+                                    "speechConfig": {
+                                        "voiceConfig": {
+                                            "prebuiltVoiceConfig": {"voiceName": "Puck" if voice_name == "Knox" else voice_name}
+                                        }
+                                    },
+                                },
                             }
                             req_fb = urllib.request.Request(
                                 url,
