@@ -2545,12 +2545,12 @@ def run_render_stage(issue_number: int):
     b_times = []
     if intro_sub_time >= 0:
         b_times.append(f"{intro_sub_time:.1f}")
+    # Note: Omit --srt to keep video clean and avoid voice/subtitle sync drift
     story_cmd = [
         sys.executable,
         os.path.join(HERE, "build_story_video.py"),
         "--scenes", scenes_json_path,
         "--audio", mp3_path,
-        "--srt", srt_path,
         "--music", music_path,
         "--music-vol", "0.14",
         "--channel", "The One Techie Tamil",
