@@ -1643,7 +1643,7 @@ def extract_issue_image_urls(comments: list, latest_comment_body: str = "") -> l
 
     img_html_pat = re.compile(
         r'<(?:img|video|source)\b[^>]*?\bsrc=["\'](https://[^"\']+)["\']'
-        r'|<a\b[^>]*?\bhref=["\'](https://[^"\']+\.(?:mp4|mov|webm)(?:\?[^"\']*)?)["\']',
+        r'|<a\b[^>]*?\bhref=["\'](https://(?:[^"\']+\.(?:mp4|mov|webm)(?:\?[^"\']*)?|github\.com/user-attachments/assets/[A-Za-z0-9-]+))["\']',
         re.IGNORECASE,
     )
     md_img_pat = re.compile(
@@ -1711,13 +1711,14 @@ def extract_issue_image_urls(comments: list, latest_comment_body: str = "") -> l
             extract_numbered_from_text(body, comment_urls)
             for u in comment_urls:
                 add_url(u)
-        else:
-            md_urls = [m.group(0).strip().rstrip(".,;:") for m in md_img_pat.finditer(body)]
-            if md_urls:
-                found_in_api_comments = True
+        # If raw markdown has more attachments than body_html (e.g. video links), include the remaining ones
+        md_urls = [m.group(0).strip().rstrip(".,;:") for m in md_img_pat.finditer(body)]
+        if md_urls and len(md_urls) > len(comment_urls):
+            found_in_api_comments = True
+            if not comment_urls:
                 extract_numbered_from_text(body, md_urls)
-                for u in md_urls:
-                    add_url(u)
+            for u in (md_urls[len(comment_urls):] if comment_urls else md_urls):
+                add_url(u)
 
     # Fallback to COMMENT_BODY env var if webhook comment wasn't indexed in list_issue_comments yet
     if not found_in_api_comments and latest_comment_body:
