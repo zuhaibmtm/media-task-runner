@@ -1554,7 +1554,7 @@ def run_draft_stage(issue_number: int):
 
     delete_previous_bot_drafts(issue_number)
 
-    scene_prompt_blocks = []
+    all_prompt_lines = []
     for i, sc in enumerate(scenes_list, start=1):
         stamp_label = sc.get("stamp", f"SCENE {i}")
         raw_p = (sc.get("image_prompt") or "").strip()
@@ -1562,44 +1562,29 @@ def run_draft_stage(issue_number: int):
             "16:9 widescreen moving animated cartoon video scene, bright natural daylight or warm studio lighting, "
             f"expressive characters moving naturally, smooth cinematic camera motion, bold clean outlines, no speech bubbles, no text: {raw_p}"
         )
-        scene_prompt_blocks.append(f"**Scene {i} (`{stamp_label}`)**\n```text\n{full_scene_p}\n```")
+        all_prompt_lines.append(f"=== VIDEO {i} of 6 ({stamp_label}) - paste in Google Flow ===\n{full_scene_p}")
+    all_prompt_lines.append(f"=== THUMBNAIL PHOTO ({hook_en}) - paste in Gemini ===\n{thumb_prompt_raw}")
+    all_prompts_block = "\n\n".join(all_prompt_lines)
 
-    optional_scenes_md = "\n\n".join(scene_prompt_blocks)
-
-    comment_md = f"""### 📝 Tamil Script + Video & Thumbnail Prompts Ready (`The One Techie Tamil`)
+    comment_md = f"""### 📝 Tamil Script + 6 Video Prompts & Thumbnail Prompt Ready (`The One Techie Tamil`)
 
 - **Proposed Title:** `{meta_payload['title']}`
 - **Script Length:** `{word_count} Tamil words` (Estimated video duration: **`~{est_min}m {est_rem:02d}s`**)
 
 ---
 
-#### ✏️ 2-Step Mobile Workflow (1 Moving Video + 1 Thumbnail Photo):
-1. **Copy Prompt `1` (Moving Video) & Prompt `2` (Thumbnail Photo) below:**
-   - Paste **Prompt `1`** into **Google Flow** to generate **1 moving animation video (`.mp4`)** *(or expand the optional 6-scene block below if you use Flow's Scenebuilder to combine 6 clips into 1 video)*.
-   - Paste **Prompt `2`** into **Gemini** to generate **1 YouTube Thumbnail photo (`.png`/`.jpg`)**.
-2. **Upload your `1 Video` + `1 Thumbnail Photo` & reply `/approve`:**
-   - Attach the **1 `.mp4` video** and **1 `.png`/`.jpg` thumbnail photo** in any order (the pipeline automatically detects which file is the Video and which is the Thumbnail Photo!).
-   - Type **`/approve`** and send.
+#### ✏️ Mobile Workflow:
+1. **Tap the Copy icon (`📋`) on the single box below** to copy all 7 prompts at once (6 video prompts + 1 thumbnail prompt).
+2. **Generate:** paste each `VIDEO 1`–`VIDEO 6` prompt into **Google Flow** (6 `.mp4` clips) and the `THUMBNAIL` prompt into **Gemini** (1 photo).
+3. **Upload the 6 videos in order (`1` → `6`) + the 1 thumbnail photo, then reply `/approve`.** Videos and the photo are told apart automatically.
 
 ---
 
-#### 🎬 1 — Moving Animation Video Prompt (Copy & Paste in Google Flow)
+#### 🎬 All Prompts — One Tap Copy
 
 ```text
-{video_prompt_raw}
+{all_prompts_block}
 ```
-
-#### 🖼️ 2 — YouTube Thumbnail Photo Prompt (`{hook_en}` — Copy & Paste in Gemini)
-
-```text
-{thumb_prompt_raw}
-```
-
-<details>
-<summary>➕ Optional: 6 Individual Scene Prompts (If using Google Flow Scenebuilder "+ Add Scene")</summary>
-
-{optional_scenes_md}
-</details>
 
 ---
 
@@ -1618,7 +1603,7 @@ def run_draft_stage(issue_number: int):
 </details>
 """
     post_issue_comment(issue_number, comment_md)
-    print(f"Posted draft Tamil script ({word_count} words) + 1 Video Prompt & 1 Thumbnail Photo Prompt to Issue #{issue_number}")
+    print(f"Posted draft Tamil script ({word_count} words) + 6 Video Prompts & 1 Thumbnail Prompt (single copy box) to Issue #{issue_number}")
 
 
 def fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
