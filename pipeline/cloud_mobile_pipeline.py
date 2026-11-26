@@ -279,11 +279,11 @@ Return ONLY valid JSON with keys:
   "title": "Concise High-CTR Tamil + English Title (MUST be under 92 characters) | The One Techie Tamil",
   "description": "YouTube description with Tamil summary, key takeaways, and Tamil/English hashtags",
   "tags": ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "... 12-18 Tamil script + Tanglish + English search tags ..."],
-  "thumbnail_left_text": "SHORT WHITE ",
-  "thumbnail_right_text": "REDWORD?",
-  "thumbnail_tamil_hook": "2-3 word catchy Tamil hook (e.g. முழு உண்மை என்ன?)",
+  "thumbnail_left_text": "1-3 uppercase English/Tanglish topic keywords with trailing space (e.g. 'ILR RULE ', 'UK VISA ', 'CARE WORKER ', 'SALARY LIMIT ', 'STUDENT VISA ')",
+  "thumbnail_right_text": "MANDATORY HIGH-CTR SPOKEN TAMIL / TANGLISH WORD ending with '?' or '!': The LAST word of the thumbnail headline MUST be in Tamil/Tanglish (e.g. 'MAATRAMA?', 'UNMAIYA?', 'SICKAL?', 'ECHARIKKAI!', 'MUDIVU?', 'PAYAMA?', 'AABATHA?', 'POYYA?'). NEVER use plain English words like 'CHANGED?' or 'UPDATE?'. For example: 'ILR RULE ' + 'MAATRAMA?' -> 'ILR RULE MAATRAMA?'",
+  "thumbnail_tamil_hook": "2-3 word catchy Tamil hook in Tamil script (e.g. முழு உண்மை என்ன?, புதிய விதி அமல், யாருக்கு பாதிப்பு?)",
   "video_prompt": "Detailed 16:9 Google Flow moving animation video prompt specific to this topic...",
-  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail photo prompt specific to this topic: vibrant high-CTR Pixar/MrBeast style cartoon artwork, expressive surprised/curious character on the right reacting to topic visuals, bold giant 3D headline text '{SHORT 2-4 WORD ENGLISH HOOK}' on the left with thick black outline and glowing yellow/white colors, ultra-catchy composition",
+  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail photo prompt specific to this topic: vibrant high-CTR Pixar/MrBeast style cartoon artwork, expressive surprised/curious character on the right reacting to topic visuals, bold giant 3D headline text '{thumbnail_left_text + thumbnail_right_text, e.g. ILR RULE MAATRAMA? where the last word is in punchy spoken Tamil/Tanglish}' on the left with thick black outline and glowing yellow/white colors, ultra-catchy composition",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
   "script_tamil": "Full 9-paragraph conversational spoken Tamil script (950-1,300 words)...",
@@ -1722,12 +1722,55 @@ def run_draft_stage(issue_number: int):
         )
 
     left_h = (plan.get("thumbnail_left_text") or "BIG ").strip()
-    right_h = (plan.get("thumbnail_right_text") or "UPDATE!").strip()
-    hook_en = f"{left_h} {right_h}".strip()
+    right_h = (plan.get("thumbnail_right_text") or "MAATRAMA?").strip()
+
+    # Ensure the last word of thumbnail headline is in spoken Tamil/Tanglish (e.g. 'ILR RULE MAATRAMA?')
+    tamil_hook_map = {
+        "CHANGED": "MAATRAMA?",
+        "CHANGED?": "MAATRAMA?",
+        "CHANGE": "MAATRAMA?",
+        "CHANGE?": "MAATRAMA?",
+        "UPDATE": "MAATRAMA?",
+        "UPDATE?": "MAATRAMA?",
+        "UPDATE!": "MAATRAMA?",
+        "UPDATES": "MAATRAMA?",
+        "TRUE?": "UNMAIYA?",
+        "REAL?": "UNMAIYA?",
+        "FACT?": "UNMAIYA?",
+        "WARNING": "ECHARIKKAI!",
+        "WARNING!": "ECHARIKKAI!",
+        "ALERT!": "ECHARIKKAI!",
+        "PROBLEM?": "SICKAL?",
+        "RISK?": "SICKAL?",
+        "DANGER?": "AABATHA?",
+        "DECISION?": "MUDIVU?",
+        "END?": "MUDIVU?",
+        "FAKE?": "POYYA?",
+        "GOOD?": "NALLADHA?",
+        "RULES": "VIDHIGAL?",
+        "RULES?": "VIDHIGAL?",
+    }
+    clean_r = right_h.upper().strip()
+    if clean_r in tamil_hook_map:
+        right_h = tamil_hook_map[clean_r]
+    elif not any(clean_r.endswith(sfx) for sfx in ("MA?", "YA?", "AL?", "AI!", "VU?", "HA?", "GA?", "KU?")):
+        if clean_r.endswith("?"):
+            right_h = "MAATRAMA?"
+        elif clean_r.endswith("!"):
+            right_h = "ECHARIKKAI!"
+        else:
+            right_h = "MAATRAMA?"
+
+    if not left_h.endswith(" "):
+        left_h += " "
+    plan["thumbnail_left_text"] = left_h
+    plan["thumbnail_right_text"] = right_h
+    hook_en = f"{left_h.strip()} {right_h}".strip()
+
     default_thumb_prompt = (
         f"16:9 YouTube thumbnail, ultra-vibrant high-CTR Pixar & MrBeast 3D/2D cartoon style for '{plan.get('title', topic_input[:70])}': "
         f"expressive surprised Indian tech narrator character on the right side pointing at glowing visual icons of the topic, "
-        f"bold giant 3D yellow and white headline text \"{hook_en}\" on the left side with thick black outline, "
+        f"bold giant 3D yellow and white headline text \"{hook_en}\" on the left side with thick black outline (last word in punchy Tanglish/Tamil), "
         f"dramatic rim lighting, vivid saturated colors, clean clickable YouTube thumbnail composition"
     )
     thumb_prompt_raw = (plan.get("thumbnail_prompt") or "").strip()
@@ -1735,6 +1778,15 @@ def run_draft_stage(issue_number: int):
         thumb_prompt_raw = default_thumb_prompt
     elif "16:9" not in thumb_prompt_raw:
         thumb_prompt_raw = f"16:9 YouTube thumbnail, ultra-vibrant high-CTR cartoon style: {thumb_prompt_raw}"
+
+    # Ensure thumbnail_prompt explicitly features the headline with Tamil last word (e.g. "ILR RULE MAATRAMA?")
+    if "headline text" in thumb_prompt_raw:
+        thumb_prompt_raw = re.sub(
+            r'headline text\s*["\'][^"\']+["\']',
+            f'headline text "{hook_en}"',
+            thumb_prompt_raw,
+            flags=re.IGNORECASE,
+        )
 
     default_video_prompt = (
         f"16:9 widescreen moving animated cartoon explainer video for '{plan.get('title', topic_input[:70])}': "
