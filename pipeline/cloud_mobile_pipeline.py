@@ -579,28 +579,14 @@ def _probe_audio_duration_sec(ffmpeg_bin: str, audio_path: str) -> float:
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
 
 
+DEFAULT_ELEVENLABS_VOICE_ID = "ZofX6WAg9ztroizmikb1"
+
+
 def _resolve_elevenlabs_voice_id(api_key: str) -> str:
     configured = os.environ.get("ELEVENLABS_VOICE_ID", "").strip()
     if configured:
         return configured
-    try:
-        req = urllib.request.Request(
-            "https://api.elevenlabs.io/v1/voices",
-            headers={"xi-api-key": api_key, "User-Agent": "TheOneTechieTamil-Pipeline"},
-        )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        voices = data.get("voices", [])
-        # Prefer any cloned/custom voice first, then first available voice
-        for v in voices:
-            if v.get("category") in ("cloned", "professional", "generated") and v.get("voice_id"):
-                return v["voice_id"]
-        if voices and voices[0].get("voice_id"):
-            return voices[0]["voice_id"]
-    except Exception as e:
-        print(f"Note: ElevenLabs voice auto-discovery fallback ({e})")
-    # Default expressive multilingual voice ID (Adam / standard multilingual)
-    return "pNInz6obpgDQGcFmaJgB"
+    return DEFAULT_ELEVENLABS_VOICE_ID
 
 
 def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
@@ -817,22 +803,15 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
 
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
-    """Multi-engine conversational Tamil TTS: ElevenLabs Primary -> Gemini 2.5 Native TTS -> Edge-TTS fallback."""
-    # Tier 1: ElevenLabs (Conversational Tamil / Cloned Voice with character-level timestamp sync)
+    """Multi-engine conversational Tamil TTS: ElevenLabs Primary (ZofX6WAg9ztroizmikb1) -> Edge-TTS fallback."""
+    # Tier 1: ElevenLabs (Conversational Tamil with specified voice ID)
     if os.environ.get("ELEVENLABS_API_KEY", "").strip():
         try:
             return generate_elevenlabs_tts(script_text, mp3_path, srt_path)
         except Exception as e:
-            print(f"ElevenLabs TTS note ({e}); falling back to Gemini 2.5 Native Conversational TTS...")
+            print(f"ElevenLabs TTS note ({e}); falling back to ta-SG-AnbuNeural (Edge-TTS)...")
 
-    # Tier 2: Gemini 2.5 Native Conversational Audio TTS (uses existing GEMINI_API_KEY)
-    if os.environ.get("GEMINI_API_KEY", "").strip():
-        try:
-            return generate_gemini_native_tts(script_text, mp3_path, srt_path)
-        except Exception as e:
-            print(f"Gemini 2.5 Native TTS note ({e}); falling back to Edge-TTS...")
-
-    # Tier 3: Edge-TTS emergency fallback
+    # Tier 2: Microsoft Edge-TTS ta-SG-AnbuNeural (reliable, clean, native Tamil)
     communicate = edge_tts.Communicate(
         script_text.strip(),
         "ta-SG-AnbuNeural",
@@ -2013,9 +1992,9 @@ def run_render_stage(issue_number: int):
         n_uploaded_scenes = 6 if has_moving_video else min(6, len(uploaded_imgs))
 
     active_voice_label = (
-        "ElevenLabs Conversational Tamil"
+        f"ElevenLabs Tamil ({os.environ.get('ELEVENLABS_VOICE_ID', DEFAULT_ELEVENLABS_VOICE_ID)})"
         if os.environ.get("ELEVENLABS_API_KEY", "").strip()
-        else ("Gemini 2.5 Native Conversational TTS" if os.environ.get("GEMINI_API_KEY", "").strip() else "ta-SG-AnbuNeural")
+        else "ta-SG-AnbuNeural"
     )
     media_status_str = (
         f"**`{len(uploaded_videos)} moving animation video(s)`**"
