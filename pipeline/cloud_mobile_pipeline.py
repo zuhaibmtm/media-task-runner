@@ -1694,29 +1694,25 @@ def run_draft_stage(issue_number: int):
     all_prompt_lines.append(f"=== THUMBNAIL PHOTO ({hook_en}) - paste in Gemini ===\n{thumb_prompt_raw}")
     all_prompts_block = "\n\n".join(all_prompt_lines)
 
-    comment_md = f"""### 📝 Tamil Script & YouTube Thumbnail Ready (`The One Techie Tamil`)
+    comment_md = f"""### 📝 Tamil Script + 6 Video Prompts & Thumbnail Prompt Ready (`The One Techie Tamil`)
 
 - **Proposed Title:** `{meta_payload['title']}`
 - **Script Length:** `{word_count} Tamil words` (Estimated video duration: **`~{est_min}m {est_rem:02d}s`**)
 
 ---
 
-#### 🖼️ 1. YouTube Thumbnail Prompt (Copy & Paste in Gemini / Imagen 3)
-
-```text
-{thumb_prompt_raw}
-```
+#### ✏️ Mobile Workflow:
+1. **Tap the Copy icon (`📋`) on the single box below** to copy all 7 prompts at once (6 video prompts + 1 thumbnail prompt).
+2. **Generate:** paste each `VIDEO 1`–`VIDEO 6` prompt into **Google Flow** (6 `.mp4` clips) and the `THUMBNAIL` prompt into **Gemini** (1 photo).
+3. **Upload the 6 videos in order (`1` → `6`) + the 1 thumbnail photo, then reply `/approve`.** Videos and the photo are told apart automatically.
 
 ---
 
-#### 🚀 How to Approve:
-1. Paste the prompt above into **Gemini / Imagen 3** to generate your **1 Thumbnail Photo**.
-2. Reply **`/approve`** and attach **ONLY that 1 Thumbnail Photo**!
-3. The pipeline automatically:
-   - Generates the **Knox Tamil voiceover** via Google AI Studio.
-   - Lip-syncs the realistic presenter character via **SadTalker GPU**.
-   - Composites dynamic tech studio infographics, key statistics, and news tickers.
-   - Publishes the full 1080p video + Short to **The One Techie Tamil** on YouTube!
+#### 🎬 All Prompts — One Tap Copy
+
+```text
+{all_prompts_block}
+```
 
 ---
 
@@ -1725,16 +1721,7 @@ def run_draft_stage(issue_number: int):
 <!-- SCRIPT_END -->
 
 <details>
-<summary>🎬 Optional: Google Flow Scene Prompts (if creating custom B-roll clips)</summary>
-
-```text
-{all_prompts_block}
-```
-
-</details>
-
-<details>
-<summary>📋 Video Metadata & Storyboard Configuration (Auto-used on /approve)</summary>
+<summary>🎬 Storyboard Scenes & YouTube Metadata (Auto-used on /approve)</summary>
 
 ```json
 <!-- META_JSON_START -->
@@ -1744,109 +1731,7 @@ def run_draft_stage(issue_number: int):
 </details>
 """
     post_issue_comment(issue_number, comment_md)
-    print(f"Posted draft Tamil script ({word_count} words) + Thumbnail Prompt to Issue #{issue_number}")
-
-
-def _load_studio_font(size: int, bold: bool = False):
-    cands = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-        "arialbd.ttf" if bold else "arial.ttf",
-        "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",
-        "C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/arial.ttf",
-    ]
-    for c in cands:
-        try:
-            return ImageFont.truetype(c, size)
-        except Exception:
-            continue
-    return ImageFont.load_default()
-
-
-def build_presenter_studio_scene(portrait_path: str, out_png: str, stamp: str, fact_callout: str):
-    """Render a 1920x1080 high-tech news studio frame with the channel's official presenter character and glassmorphism HUD card."""
-    w, h = 1920, 1080
-    base = Image.new("RGB", (w, h), (7, 11, 22))
-    draw = ImageDraw.Draw(base)
-
-    # 1. Studio Lighting Radial Glow
-    for r in range(600, 0, -25):
-        draw.ellipse([800 - r, 300 - r // 2, 800 + r, 300 + r // 2], fill=(12, 35, 75))
-
-    # 2. Studio Floor Cyber Grid
-    for y in range(700, h, 35):
-        prog = (y - 700) / (h - 700)
-        col = (int(15 + 40 * prog), int(25 + 70 * prog), int(45 + 110 * prog))
-        draw.line([(0, y), (w, y)], fill=col, width=1)
-    for x in range(0, w, 90):
-        draw.line([(x, 700), (int(w // 2 + (x - w // 2) * 1.8), h)], fill=(20, 45, 80), width=1)
-
-    # Studio vertical pillar accents on left
-    for lx in [60, 80, 100]:
-        draw.line([(lx, 0), (lx, 650)], fill=(16, 36, 68), width=2)
-
-    # 3. Presenter Character on right side (clean alpha composite, no green screen artifacts)
-    try:
-        p_im = Image.open(portrait_path).convert("RGBA")
-        ph = int(h * 0.88)
-        pw = int(p_im.width * (ph / p_im.height))
-        p_resized = p_im.resize((pw, ph), Image.LANCZOS)
-        px = w - pw - 40
-        py = h - ph
-        base.paste(p_resized, (px, py), p_resized)
-    except Exception as e:
-        print(f"Presenter paste note ({e})")
-
-    # 4. Floating Glassmorphism Data HUD Card on Left
-    hud_x0, hud_y0, hud_x1, hud_y1 = 90, 160, 960, 720
-    card_overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    cdraw = ImageDraw.Draw(card_overlay)
-    cdraw.rounded_rectangle([hud_x0, hud_y0, hud_x1, hud_y1], radius=24, fill=(12, 19, 36, 215), outline=(56, 189, 248, 220), width=3)
-    cdraw.rounded_rectangle([hud_x0 + 4, hud_y0 + 4, hud_x1 - 4, hud_y0 + 12], radius=4, fill=(56, 189, 248, 255))
-    base = Image.alpha_composite(base.convert("RGBA"), card_overlay).convert("RGB")
-    draw = ImageDraw.Draw(base)
-
-    f_huge = _load_studio_font(70, bold=True)
-    f_lg = _load_studio_font(36, bold=True)
-    f_md = _load_studio_font(25, bold=True)
-    f_reg = _load_studio_font(23, bold=False)
-
-    # Category Tag
-    tag_x, tag_y = hud_x0 + 40, hud_y0 + 36
-    draw.rounded_rectangle([tag_x, tag_y, tag_x + 240, tag_y + 44], radius=8, fill=(2, 132, 199))
-    draw.text((tag_x + 14, tag_y + 9), stamp[:24] if stamp else "THE ONE TECHIE TAMIL", font=f_md, fill=(255, 255, 255))
-
-    # Hero Headline / Stat
-    hero_text = fact_callout if fact_callout else "UK VISA & TECH UPDATES"
-    if len(hero_text) <= 15:
-        draw.text((hud_x0 + 40, hud_y0 + 105), hero_text, font=f_huge, fill=(255, 255, 255))
-        draw.text((hud_x0 + 42, hud_y0 + 190), "Important Key Requirement / Baseline", font=f_md, fill=(56, 189, 248))
-        div_y = hud_y0 + 235
-    else:
-        draw.text((hud_x0 + 40, hud_y0 + 105), hero_text[:38], font=f_lg, fill=(255, 255, 255))
-        div_y = hud_y0 + 175
-
-    draw.line([(hud_x0 + 40, div_y), (hud_x1 - 40, div_y)], fill=(30, 58, 95), width=2)
-
-    # Bullet Points
-    bullets = [
-        "Official guidelines verified and updated",
-        "Direct impact on applicants and professionals",
-        "Complete step-by-step breakdown in this video",
-    ]
-    by = div_y + 25
-    for b in bullets:
-        draw.ellipse([hud_x0 + 40, by + 6, hud_x0 + 54, by + 20], fill=(56, 189, 248))
-        draw.text((hud_x0 + 70, by), b, font=f_reg, fill=(226, 232, 240))
-        by += 48
-
-    # 5. Top Channel Header Badge
-    draw.rounded_rectangle([50, 30, 480, 85], radius=27, fill=(10, 16, 30), outline=(245, 158, 11), width=2)
-    draw.ellipse([75, 47, 93, 65], fill=(239, 68, 68))
-    draw.text((110, 43), "THE ONE TECHIE TAMIL", font=f_md, fill=(255, 255, 255))
-
-    base.save(out_png, "PNG")
-    print(f"Generated Studio Presenter Scene -> {out_png}")
+    print(f"Posted draft Tamil script ({word_count} words) + 6 Video Prompts & 1 Thumbnail Prompt (single copy box) to Issue #{issue_number}")
 
 
 def fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
@@ -2244,15 +2129,16 @@ def run_render_stage(issue_number: int):
     uploaded_videos, uploaded_imgs = download_issue_media(img_urls) if img_urls else ([], [])
     has_moving_video = len(uploaded_videos) >= 1
 
-    # In Presenter Studio mode: if user uploaded 1 photo, it is automatically the Custom Thumbnail!
-    if len(uploaded_imgs) >= 1:
+    # Option A: If user uploaded 1+ moving video AND 1+ photo, the photo is automatically the Custom Thumbnail!
+    # Or if user uploaded 7 photos without video, photo #7 is the Custom Thumbnail.
+    if has_moving_video and len(uploaded_imgs) >= 1:
         has_uploaded_thumb = True
         custom_thumb_img = uploaded_imgs[-1]
         n_uploaded_scenes = 6
     else:
-        has_uploaded_thumb = False
-        custom_thumb_img = None
-        n_uploaded_scenes = 6 if has_moving_video else 0
+        has_uploaded_thumb = len(uploaded_imgs) >= 7
+        custom_thumb_img = uploaded_imgs[6] if has_uploaded_thumb else None
+        n_uploaded_scenes = 6 if has_moving_video else min(6, len(uploaded_imgs))
 
     gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE", "Knox").strip() or "Knox"
     active_voice_label = (
@@ -2328,29 +2214,6 @@ def run_render_stage(issue_number: int):
     n_scenes = len(raw_scenes)
     total_beats = n_scenes * 2
 
-    # Automated Presenter Generation (Optional Replicate Cloud API if configured)
-    if not has_moving_video and bool(os.environ.get("REPLICATE_API_TOKEN", "").strip()):
-        presenter_vpath = os.path.join(scenes_dir, "sadtalker_presenter.mp4")
-        portrait_src = os.path.join(ROOT, "output", "assets", "avatar_3d", "presenter_greenscreen.png")
-        print("🌐 Calling Cloud Presenter API via Replicate...")
-        try:
-            gen_cmd = [
-                sys.executable,
-                os.path.join(HERE, "generate_presenter.py"),
-                "--provider", "sadtalker",
-                "--audio-path", mp3_path,
-                "--image-path", portrait_src,
-                "--out", presenter_vpath,
-            ]
-            subprocess.run(gen_cmd, check=True)
-            if os.path.exists(presenter_vpath) and os.path.getsize(presenter_vpath) > 1000:
-                with open(presenter_vpath, "rb") as pvf:
-                    uploaded_videos.append(pvf.read())
-                has_moving_video = True
-                print(f"✅ Generated Cloud Presenter video ({os.path.getsize(presenter_vpath)} bytes)")
-        except Exception as e:
-            print(f"Cloud presenter note ({e}); proceeding with Modern Tech Studio layout...")
-
     # Prepare per-scene video clips if user uploaded 1 combined moving video (Option A) or multiple video clips
     prepared_scene_vids = [""] * n_scenes
     if len(uploaded_videos) == 1:
@@ -2412,19 +2275,7 @@ def run_render_stage(issue_number: int):
             fit_cover_rgb(uploaded_imgs[i], 1920, 1080).save(img_abs, "PNG")
             print(f"Using user-uploaded picture #{i+1} for Scene {i+1} -> {img_abs}")
         else:
-            # Use channel's official presenter portrait (Option 2) on high-tech studio backdrop!
-            portrait_path = os.path.join(ROOT, "output", "assets", "avatar_3d", "presenter_greenscreen.png")
-            if not os.path.exists(portrait_path):
-                try:
-                    os.makedirs(os.path.dirname(portrait_path), exist_ok=True)
-                    raw_url = "https://raw.githubusercontent.com/zuhaibmtm/youtube_Automation/main/output/assets/avatar_3d/presenter_greenscreen.png"
-                    urllib.request.urlretrieve(raw_url, portrait_path)
-                except Exception:
-                    pass
-            if os.path.exists(portrait_path):
-                build_presenter_studio_scene(portrait_path, img_abs, sc.get("stamp", "THE ONE TECHIE TAMIL"), str(fact_callouts[i])[:38])
-            else:
-                generate_cartoon_scene(sc.get("image_prompt", ""), img_abs, i + 1, sc.get("stamp", ""))
+            generate_cartoon_scene(sc.get("image_prompt", ""), img_abs, i + 1, sc.get("stamp", ""))
 
         base_scene_images.append(img_rel)
         base_scene_videos.append(vid_rel)
