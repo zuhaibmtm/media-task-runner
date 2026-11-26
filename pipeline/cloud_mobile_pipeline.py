@@ -802,100 +802,110 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
         candidate_models = [active_tts_model] if active_tts_model else tts_models
 
         for model in candidate_models:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=120) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
+            for attempt in range(3):
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=120) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
 
-                inline = data["candidates"][0]["content"]["parts"][0].get("inlineData") or {}
-                pcm_b64 = inline.get("data") or ""
-                if not pcm_b64:
-                    raise RuntimeError(f"Model {model} returned empty audio")
+                    inline = data["candidates"][0]["content"]["parts"][0].get("inlineData") or {}
+                    pcm_b64 = inline.get("data") or ""
+                    if not pcm_b64:
+                        raise RuntimeError(f"Model {model} returned empty audio")
 
-                raw_chunk = base64.b64decode(pcm_b64)
-                # BUG FIX: Strip WAV/RIFF headers to prevent loud 'eeeek' clicks between paragraphs
-                pcm_chunk, detected_sr = _clean_pcm_chunk(raw_chunk, sample_rate)
-                if detected_sr:
-                    sample_rate = detected_sr
-                    bytes_per_sec = sample_rate * 2
+                    raw_chunk = base64.b64decode(pcm_b64)
+                    # BUG FIX: Strip WAV/RIFF headers to prevent loud 'eeeek' clicks between paragraphs
+                    pcm_chunk, detected_sr = _clean_pcm_chunk(raw_chunk, sample_rate)
+                    if detected_sr:
+                        sample_rate = detected_sr
+                        bytes_per_sec = sample_rate * 2
 
-                # Apply smooth 5ms boundary fades to eliminate DC offset / abrupt transition squeaks
-                pcm_chunk = _apply_pcm_boundary_fades(pcm_chunk, fade_samples=120)
+                    # Apply smooth 5ms boundary fades to eliminate DC offset / abrupt transition squeaks
+                    pcm_chunk = _apply_pcm_boundary_fades(pcm_chunk, fade_samples=120)
 
-                p_dur = len(pcm_chunk) / float(bytes_per_sec)
+                    p_dur = len(pcm_chunk) / float(bytes_per_sec)
 
-                # Distribute word timestamps proportionally by character weight across this paragraph's exact PCM duration
-                p_words = para.split()
-                total_weight = max(1, sum(len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0) for w in p_words))
-                t_cur = cum_offset
-                for w in p_words:
-                    weight = len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0)
-                    w_dur = p_dur * (weight / total_weight)
-                    word_events.append((t_cur, t_cur + max(0.05, w_dur - 0.02), w))
-                    t_cur += w_dur
+                    # Distribute word timestamps proportionally by character weight across this paragraph's exact PCM duration
+                    p_words = para.split()
+                    total_weight = max(1, sum(len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0) for w in p_words))
+                    t_cur = cum_offset
+                    for w in p_words:
+                        weight = len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0)
+                        w_dur = p_dur * (weight / total_weight)
+                        word_events.append((t_cur, t_cur + max(0.05, w_dur - 0.02), w))
+                        t_cur += w_dur
 
-                all_pcm.extend(pcm_chunk)
-                silence_bytes = int(0.20 * sample_rate) * 2
-                all_pcm.extend(b"\x00" * silence_bytes)
-                cum_offset += p_dur + 0.20
+                    all_pcm.extend(pcm_chunk)
+                    silence_bytes = int(0.20 * sample_rate) * 2
+                    all_pcm.extend(b"\x00" * silence_bytes)
+                    cum_offset += p_dur + 0.20
 
-                active_tts_model = model
-                chunk_success = True
+                    active_tts_model = model
+                    chunk_success = True
+                    time.sleep(1.5)  # Stay safely within Gemini free RPM rate limits
+                    break
+                except urllib.error.HTTPError as he:
+                    if he.code == 429:
+                        print(f"Gemini TTS 429 on paragraph {idx+1} (attempt {attempt+1}/3), pausing 5s...")
+                        time.sleep(5.0)
+                        continue
+                    last_chunk_err = he
+                    break
+                except Exception as e:
+                    last_chunk_err = e
+                    # If endpoint rejected systemInstruction, retry without it
+                    if "systemInstruction" in payload:
+                        try:
+                            payload_no_sys = {
+                                "contents": [{"parts": [{"text": para}]}],
+                                "generationConfig": payload["generationConfig"],
+                            }
+                            req_fb = urllib.request.Request(
+                                url,
+                                data=json.dumps(payload_no_sys).encode("utf-8"),
+                                headers={"Content-Type": "application/json"},
+                                method="POST",
+                            )
+                            with urllib.request.urlopen(req_fb, timeout=120) as resp_fb:
+                                data_fb = json.loads(resp_fb.read().decode("utf-8"))
+                            inline_fb = data_fb["candidates"][0]["content"]["parts"][0].get("inlineData") or {}
+                            pcm_b64_fb = inline_fb.get("data") or ""
+                            if pcm_b64_fb:
+                                raw_chunk = base64.b64decode(pcm_b64_fb)
+                                pcm_chunk, detected_sr = _clean_pcm_chunk(raw_chunk, sample_rate)
+                                if detected_sr:
+                                    sample_rate = detected_sr
+                                    bytes_per_sec = sample_rate * 2
+                                pcm_chunk = _apply_pcm_boundary_fades(pcm_chunk, fade_samples=120)
+                                p_dur = len(pcm_chunk) / float(bytes_per_sec)
+                                p_words = para.split()
+                                total_weight = max(1, sum(len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0) for w in p_words))
+                                t_cur = cum_offset
+                                for w in p_words:
+                                    weight = len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0)
+                                    w_dur = p_dur * (weight / total_weight)
+                                    word_events.append((t_cur, t_cur + max(0.05, w_dur - 0.02), w))
+                                    t_cur += w_dur
+                                all_pcm.extend(pcm_chunk)
+                                silence_bytes = int(0.20 * sample_rate) * 2
+                                all_pcm.extend(b"\x00" * silence_bytes)
+                                cum_offset += p_dur + 0.20
+                                active_tts_model = model
+                                chunk_success = True
+                                time.sleep(1.5)
+                                break
+                        except Exception as e_fb:
+                            last_chunk_err = e_fb
+                    print(f"Gemini TTS {model} note for paragraph {idx+1} ({e}), trying next model...")
+                    break
+            if chunk_success:
                 break
-            except Exception as e:
-                # If endpoint rejected systemInstruction, retry without it
-                if "systemInstruction" in payload:
-                    try:
-                        payload_no_sys = {
-                            "contents": [{"parts": [{"text": para}]}],
-                            "generationConfig": payload["generationConfig"],
-                        }
-                        req_fb = urllib.request.Request(
-                            url,
-                            data=json.dumps(payload_no_sys).encode("utf-8"),
-                            headers={"Content-Type": "application/json"},
-                            method="POST",
-                        )
-                        with urllib.request.urlopen(req_fb, timeout=120) as resp_fb:
-                            data_fb = json.loads(resp_fb.read().decode("utf-8"))
-                        inline_fb = data_fb["candidates"][0]["content"]["parts"][0].get("inlineData") or {}
-                        pcm_b64_fb = inline_fb.get("data") or ""
-                        if pcm_b64_fb:
-                            raw_chunk = base64.b64decode(pcm_b64_fb)
-                            pcm_chunk, detected_sr = _clean_pcm_chunk(raw_chunk, sample_rate)
-                            if detected_sr:
-                                sample_rate = detected_sr
-                                bytes_per_sec = sample_rate * 2
-                            pcm_chunk = _apply_pcm_boundary_fades(pcm_chunk, fade_samples=120)
-                            p_dur = len(pcm_chunk) / float(bytes_per_sec)
-                            p_words = para.split()
-                            total_weight = max(1, sum(len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0) for w in p_words))
-                            t_cur = cum_offset
-                            for w in p_words:
-                                weight = len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0)
-                                w_dur = p_dur * (weight / total_weight)
-                                word_events.append((t_cur, t_cur + max(0.05, w_dur - 0.02), w))
-                                t_cur += w_dur
-                            all_pcm.extend(pcm_chunk)
-                            silence_bytes = int(0.20 * sample_rate) * 2
-                            all_pcm.extend(b"\x00" * silence_bytes)
-                            cum_offset += p_dur + 0.20
-                            active_tts_model = model
-                            chunk_success = True
-                            break
-                    except Exception as e_fb:
-                        last_chunk_err = e_fb
-                last_chunk_err = e
-                print(f"Gemini TTS {model} note for paragraph {idx+1} ({e}), trying next model...")
-
-        if not chunk_success:
-            raise RuntimeError(f"All Gemini TTS models failed on paragraph {idx+1}: {last_chunk_err}")
 
     tmp_wav = mp3_path + ".gemini_tmp.wav"
     try:
@@ -1724,6 +1734,40 @@ def run_draft_stage(issue_number: int):
     print(f"Posted draft Tamil script ({word_count} words) + Thumbnail Prompt to Issue #{issue_number}")
 
 
+def build_presenter_studio_scene(portrait_path: str, out_png: str, stamp: str, fact_callout: str):
+    """Render a 1920x1080 high-tech news studio frame with the channel's official presenter character."""
+    w, h = 1920, 1080
+    bg = Image.new("RGB", (w, h), (10, 15, 26))
+    draw = ImageDraw.Draw(bg)
+    # Subtle tech studio grid
+    for y in range(0, h, 60):
+        draw.line([(0, y), (w, y)], fill=(18, 28, 48), width=1)
+    for x in range(0, w, 80):
+        draw.line([(x, 0), (x, h)], fill=(18, 28, 48), width=1)
+
+    # Official Presenter Character on right/center side
+    try:
+        p_im = Image.open(portrait_path).convert("RGBA")
+        ph = int(h * 0.90)
+        pw = int(p_im.width * (ph / p_im.height))
+        p_resized = p_im.resize((pw, ph), Image.LANCZOS)
+        px = w - pw - 60
+        py = h - ph
+        bg.paste(p_resized, (px, py), p_resized)
+    except Exception as e:
+        print(f"Presenter paste note ({e})")
+
+    # Side Data HUD Card on left
+    draw.rounded_rectangle([70, 200, 780, 520], radius=16, fill=(15, 23, 42), outline=(56, 189, 248), width=3)
+    draw.rounded_rectangle([90, 220, 420, 275], radius=8, fill=(2, 132, 199))
+    draw.text((110, 235), stamp[:28] if stamp else "THE ONE TECHIE TAMIL", fill=(255, 255, 255))
+    if fact_callout:
+        draw.text((100, 310), fact_callout[:45], fill=(248, 250, 252))
+
+    bg.save(out_png, "PNG")
+    print(f"Generated Studio Presenter Scene -> {out_png}")
+
+
 def fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
     """Proportionally resize and center-crop an image to exact (target_w, target_h) without stretching."""
     im = im.convert("RGB")
@@ -2295,11 +2339,16 @@ def run_render_stage(issue_number: int):
             poster_im = _extract_video_poster_rgb(ffmpeg_bin, vid_abs, seek_sec=0.5 + (i * 0.2))
             poster_im.save(img_abs, "PNG")
             print(f"Scene {i+1}: using moving animation clip {vid_rel} (+ poster {img_rel})")
-        elif i < len(uploaded_imgs) and not has_moving_video:
+        elif i < len(uploaded_imgs) and not has_moving_video and not has_uploaded_thumb:
             fit_cover_rgb(uploaded_imgs[i], 1920, 1080).save(img_abs, "PNG")
             print(f"Using user-uploaded picture #{i+1} for Scene {i+1} -> {img_abs}")
         else:
-            generate_cartoon_scene(sc.get("image_prompt", ""), img_abs, i + 1, sc.get("stamp", ""))
+            # Use channel's official presenter portrait (Option 2) on high-tech studio backdrop!
+            portrait_path = os.path.join(ROOT, "output", "assets", "avatar_3d", "presenter_greenscreen.png")
+            if os.path.exists(portrait_path):
+                build_presenter_studio_scene(portrait_path, img_abs, sc.get("stamp", "THE ONE TECHIE TAMIL"), str(fact_callouts[i])[:38])
+            else:
+                generate_cartoon_scene(sc.get("image_prompt", ""), img_abs, i + 1, sc.get("stamp", ""))
 
         base_scene_images.append(img_rel)
         base_scene_videos.append(vid_rel)
