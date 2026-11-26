@@ -253,6 +253,7 @@ CRITICAL SPOKEN TAMIL STYLE ('பேச்சுத் தமிழ் + TANGLIS
    - 'பண்ணனும்', 'தெரிஞ்சுக்கணும்', 'கவனிக்கணும்' (not 'செய்ய வேண்டும் / அறிந்து கொள்ள வேண்டும்')
    - Use natural conversational transitions: 'சரி, இதுல எல்லாரும் எதிர்பார்த்துட்டு இருந்த முக்கியமான விஷயம் என்னன்னா...', 'இங்கதான் நாம ஒரு விஷயத்தை நல்லா கவனிக்கணும்...', 'இதுல சுவாரசியமான விஷயம் என்ன அப்படின்னு சொன்னா...'
 3. Keep everyday English policy, legal, and tech terms in clean Latin letters (e.g., Home Office, House of Lords, Migration Advisory Committee, Impact Assessment, Transitional Protection, ILR, Skilled Worker, Care Worker, Exemption, Draft, University, Salary, AI, Google, CEO) so the voice engine pronounces them naturally like a real local vlogger.
+4. CRITICAL TTS RULE - NO HYPHENS ON NUMBERS OR YEARS: NEVER write '2026-ல்', '2026-ஆம்', '2025-2026', or trailing '2026-'. The text-to-speech engine reads '-' as the word 'minus' (e.g. '2026 minus il')! Instead, write '2026 இல்' or '2026ல்', '2026 ஆம் ஆண்டு', '2025 முதல் 2026 வரை', and use commas for breathing pauses.
 
 CRITICAL 9-ACT INVESTIGATIVE DEPTH STRUCTURE FOR 'script_tamil' (950–1,300 WORDS across 9 PARAGRAPHS separated by blank lines):
 - Paragraph 1 (Act 1: Relatable High-Stakes Hook — 80–100 words): Start directly with the real tension/questions people are asking right now, what was just announced or debated, and why this video breaks down every detail.
@@ -591,6 +592,7 @@ def _resolve_elevenlabs_voice_id(api_key: str) -> str:
 
 def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
     """Tier 1: ElevenLabs conversational Tamil voiceover via /with-timestamps + paragraph request stitching."""
+    script_text = clean_script_for_tts(script_text)
     api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("ELEVENLABS_API_KEY not set")
@@ -703,6 +705,70 @@ def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> t
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def clean_script_for_tts(text: str) -> str:
+    """Sanitize voiceover script to eliminate speech glitches like reading '2026-' as '2026 minus',
+    markdown asterisks, bullet points, and raw hyphens that TTS engines mispronounce."""
+    if not text:
+        return ""
+
+    paras = [p.strip() for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
+    cleaned_paras = []
+    for p in paras:
+        # 1. Remove markdown formatting (bold, italics, headers, bullets) so TTS doesn't stumble or read asterisks
+        p = re.sub(r"\*{1,3}(.*?)\*{1,3}", r"\1", p)
+        p = re.sub(r"(?m)^#+\s*", "", p)
+        p = re.sub(r"(?m)^\s*[-–—*•]\s*", "", p)
+
+        # 2. Year ranges: e.g. 2025-2026 -> 2025 முதல் 2026 வரை (NOT '2025 minus 2026')
+        p = re.sub(r"\b(\d{4})\s*[-–—]\s*(\d{4})\b", r"\1 முதல் \2 வரை", p)
+        # General number ranges: e.g. 10-20 -> 10 முதல் 20
+        p = re.sub(r"\b(\d+)\s*[-–—]\s*(\d+)\b", r"\1 முதல் \2", p)
+
+        # 3. Number + hyphen + Tamil case suffixes (e.g. 2026-ல் -> 2026 இல், 2026-ஆம் -> 2026 ஆம்)
+        # The hyphen in '2026-' causes Gemini TTS / Edge-TTS to speak 'minus'!
+        p = re.sub(r"\b(\d+)\s*-(?:ல்|இல்)\b", r"\1 இல்", p)
+        p = re.sub(r"\b(\d+)\s*-ஆம்\b", r"\1 ஆம்", p)
+        p = re.sub(r"\b(\d+)\s*-ஆவது\b", r"\1 ஆவது", p)
+        p = re.sub(r"\b(\d+)\s*-வது\b", r"\1 வது", p)
+        p = re.sub(r"\b(\d+)\s*-(?:க்கு|ற்கு)\b", r"\1 க்கு", p)
+        p = re.sub(r"\b(\d+)\s*-ஆக\b", r"\1 ஆக", p)
+        p = re.sub(r"\b(\d+)\s*-உடன்\b", r"\1 உடன்", p)
+        p = re.sub(r"\b(\d+)\s*-ஐ\b", r"\1 ஐ", p)
+
+        # Any other number directly attached to Tamil text with a hyphen: 2026-பிறகு -> 2026 பிறகு
+        p = re.sub(r"(\d+)\s*-([அ-ஹ\u0B80-\u0BFF]+)", r"\1 \2", p)
+
+        # English acronym/word + hyphen + Tamil suffix: UK-ல் -> UK இல், AI-க்கு -> AI க்கு
+        p = re.sub(r"\b([A-Za-z]+)\s*-(?:ல்|இல்)\b", r"\1 இல்", p)
+        p = re.sub(r"\b([A-Za-z]+)\s*-([அ-ஹ\u0B80-\u0BFF]+)", r"\1 \2", p)
+
+        # 4. Number or word followed by standalone dash/hyphen: '2026- ' or '2026 - ' -> '2026, '
+        # This completely prevents '2026-' from ever reading as '2026 minus'!
+        p = re.sub(r"(\d+)\s*[-–—]+(?:\s+|$)", r"\1, ", p)
+
+        # 5. Standalone dash / em-dash / en-dash used as clause separator: replace with comma for natural speech pause
+        p = re.sub(r"\s+[-–—]+\s+", ", ", p)
+
+        # 6. Any stray hyphen between words: 'சொல்-செயல்' -> 'சொல் செயல்'
+        p = re.sub(r"([^\s\d])-([^\s\d])", r"\1 \2", p)
+
+        # 7. Convert symbols that TTS misreads
+        p = re.sub(r"~(\d+)", r"சுமார் \1", p)
+        p = p.replace("~", " ")
+        p = re.sub(r"\s*/\s*", " அல்லது ", p)
+
+        # 8. Any remaining trailing or isolated hyphens: strip them
+        p = re.sub(r"\s*[-–—]+\s*", " ", p)
+
+        # 9. Clean up whitespace and punctuation
+        p = re.sub(r"[ \t]+", " ", p)
+        p = re.sub(r",\s*,+", ",", p)
+        p = re.sub(r"\s+([,\.!\?])", r"\1", p)
+        cleaned_paras.append(p.strip())
+
+    return "\n\n".join(cleaned_paras)
+
+
 def _clean_pcm_chunk(raw_bytes: bytes, fallback_sr: int = 24000) -> tuple:
     """Extract clean 16-bit mono PCM from either a WAV container or raw PCM, completely stripping RIFF/WAV headers."""
     # Check if raw_bytes has a RIFF/WAV container header
@@ -745,6 +811,7 @@ def _apply_pcm_boundary_fades(pcm_bytes: bytes, fade_samples: int = 120) -> byte
 
 def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
     """Gemini Flash Conversational TTS using Google AI Studio voice (default 'Knox' - Friendly)."""
+    script_text = clean_script_for_tts(script_text)
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
@@ -949,6 +1016,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
     """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Knox' - Friendly) -> ElevenLabs -> Edge-TTS fallback."""
+    script_text = clean_script_for_tts(script_text)
     # Tier 1: Google AI Studio Gemini TTS ('Knox' - Friendly conversational Tamil)
     if os.environ.get("GEMINI_API_KEY", "").strip():
         try:
@@ -1638,6 +1706,7 @@ def run_draft_stage(issue_number: int):
     script_tamil = plan["script_tamil"].strip()
     script_tamil = expand_tamil_script_if_short(script_tamil, topic_input, ref_transcript)
     script_tamil = polish_tamil_literature_for_voiceover(script_tamil)
+    script_tamil = clean_script_for_tts(script_tamil)
     word_count = len(script_tamil.split())
     est_sec = int(word_count * 0.72)
     est_min, est_rem = divmod(est_sec, 60)
@@ -2195,6 +2264,7 @@ def run_render_stage(issue_number: int):
     raw_mp4 = os.path.join(OUT_DIR, "cloud_raw.mp4")
     final_mp4 = os.path.join(OUT_DIR, "cloud.mp4")
 
+    script_tamil = clean_script_for_tts(script_tamil)
     with open(script_path, "w", encoding="utf-8") as f:
         f.write(script_tamil)
 
