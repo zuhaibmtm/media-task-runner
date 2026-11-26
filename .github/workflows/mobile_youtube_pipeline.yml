@@ -45,7 +45,7 @@ jobs:
   # STAGE 2: When you comment "/approve" on the Issue from GitHub Mobile -> Render MP3 + Storyboard Video & Upload to YouTube
   render_and_upload:
     if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '/approve')
-    runs-on: ${{ vars.PIPELINE_RUNNER || 'self-hosted' }}
+    runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -58,8 +58,6 @@ jobs:
           fc-cache -fv || true
 
       - name: Set up Python
-        if: "!contains(runner.labels, 'colab')"
-        continue-on-error: true
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
