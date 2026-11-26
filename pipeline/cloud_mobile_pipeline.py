@@ -704,7 +704,7 @@ def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> t
 
 
 def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
-    """Tier 2 Fallback: Gemini 2.5 Native Conversational Audio TTS (uses existing GEMINI_API_KEY)."""
+    """Gemini Flash Conversational TTS using Google AI Studio 'Bodi' (Friendly) voice."""
     import wave
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -727,56 +727,77 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     sample_rate = 24000
     bytes_per_sec = sample_rate * 2  # 16-bit mono PCM
 
+    # Google AI Studio Gemini TTS models supporting prebuilt voice 'Bodi'
+    tts_models = ["gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"]
+    active_tts_model = None
+
     for idx, para in enumerate(paragraphs):
         para_starts.append(cum_offset)
         directed_text = (
-            "Speak in a warm, natural, friendly everyday Tamil YouTuber voice (பேச்சுத் தமிழ்), "
-            "conversational and engaging like talking to a close friend, never like a formal news reader:\n\n"
+            "Speak in a warm, cheerful, friendly everyday Tamil YouTuber voice (பேச்சுத் தமிழ்), "
+            "conversational, energetic, and engaging like talking to a good friend:\n\n"
             + para
         )
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
         payload = {
             "contents": [{"parts": [{"text": directed_text}]}],
             "generationConfig": {
                 "responseModalities": ["AUDIO"],
                 "speechConfig": {
                     "voiceConfig": {
-                        "prebuiltVoiceConfig": {"voiceName": "Orus"}
+                        "prebuiltVoiceConfig": {"voiceName": "Bodi"}
                     }
                 },
             },
         }
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
 
-        inline = data["candidates"][0]["content"]["parts"][0].get("inlineData") or {}
-        pcm_b64 = inline.get("data") or ""
-        if not pcm_b64:
-            raise RuntimeError(f"Gemini 2.5 TTS returned empty audio on paragraph {idx+1}")
-        pcm_chunk = base64.b64decode(pcm_b64)
-        p_dur = len(pcm_chunk) / float(bytes_per_sec)
+        chunk_success = False
+        last_chunk_err = None
+        candidate_models = [active_tts_model] if active_tts_model else tts_models
 
-        # Distribute word timestamps proportionally by character weight across this paragraph's exact PCM duration
-        p_words = para.split()
-        total_weight = max(1, sum(len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0) for w in p_words))
-        t_cur = cum_offset
-        for w in p_words:
-            weight = len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0)
-            w_dur = p_dur * (weight / total_weight)
-            word_events.append((t_cur, t_cur + max(0.05, w_dur - 0.02), w))
-            t_cur += w_dur
+        for model in candidate_models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=120) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
 
-        all_pcm.extend(pcm_chunk)
-        # Add 0.22s natural breath silence between paragraphs
-        silence_bytes = int(0.22 * sample_rate) * 2
-        all_pcm.extend(b"\x00" * silence_bytes)
-        cum_offset += p_dur + 0.22
+                inline = data["candidates"][0]["content"]["parts"][0].get("inlineData") or {}
+                pcm_b64 = inline.get("data") or ""
+                if not pcm_b64:
+                    raise RuntimeError(f"Model {model} returned empty audio")
+
+                pcm_chunk = base64.b64decode(pcm_b64)
+                p_dur = len(pcm_chunk) / float(bytes_per_sec)
+
+                # Distribute word timestamps proportionally by character weight across this paragraph's exact PCM duration
+                p_words = para.split()
+                total_weight = max(1, sum(len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0) for w in p_words))
+                t_cur = cum_offset
+                for w in p_words:
+                    weight = len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0)
+                    w_dur = p_dur * (weight / total_weight)
+                    word_events.append((t_cur, t_cur + max(0.05, w_dur - 0.02), w))
+                    t_cur += w_dur
+
+                all_pcm.extend(pcm_chunk)
+                silence_bytes = int(0.20 * sample_rate) * 2
+                all_pcm.extend(b"\x00" * silence_bytes)
+                cum_offset += p_dur + 0.20
+
+                active_tts_model = model
+                chunk_success = True
+                break
+            except Exception as e:
+                last_chunk_err = e
+                print(f"Gemini TTS {model} note for paragraph {idx+1} ({e}), trying next model...")
+
+        if not chunk_success:
+            raise RuntimeError(f"All Gemini TTS models failed on paragraph {idx+1}: {last_chunk_err}")
 
     tmp_wav = mp3_path + ".gemini_tmp.wav"
     try:
@@ -796,22 +817,29 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
     final_dur = _probe_audio_duration_sec(ffmpeg_bin, mp3_path) or cum_offset
     intro_t, mid_t = _detect_paragraph_sub_times(paragraphs, para_starts)
-    print(f"Generated Gemini 2.5 Native Conversational Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs)")
+    print(f"Generated Google AI Studio Gemini TTS 'Bodi' (Friendly) Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs, model={active_tts_model})")
     return _finalize_word_events_to_srt(
         word_events, srt_path, fallback_dur=final_dur, exact_intro_time=intro_t, exact_mid_time=mid_t
     )
 
 
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
-    """Multi-engine conversational Tamil TTS: ElevenLabs Primary (ZofX6WAg9ztroizmikb1) -> Edge-TTS fallback."""
-    # Tier 1: ElevenLabs (Conversational Tamil with specified voice ID)
+    """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Bodi' - Friendly) -> ElevenLabs -> Edge-TTS fallback."""
+    # Tier 1: Google AI Studio Gemini TTS ('Bodi' - Friendly conversational Tamil)
+    if os.environ.get("GEMINI_API_KEY", "").strip():
+        try:
+            return generate_gemini_native_tts(script_text, mp3_path, srt_path)
+        except Exception as e:
+            print(f"Gemini TTS 'Bodi' note ({e}); trying ElevenLabs...")
+
+    # Tier 2: ElevenLabs (Conversational Tamil with specified voice ID)
     if os.environ.get("ELEVENLABS_API_KEY", "").strip():
         try:
             return generate_elevenlabs_tts(script_text, mp3_path, srt_path)
         except Exception as e:
             print(f"ElevenLabs TTS note ({e}); falling back to ta-SG-AnbuNeural (Edge-TTS)...")
 
-    # Tier 2: Microsoft Edge-TTS ta-SG-AnbuNeural (reliable, clean, native Tamil)
+    # Tier 3: Microsoft Edge-TTS ta-SG-AnbuNeural (reliable, clean, native Tamil)
     communicate = edge_tts.Communicate(
         script_text.strip(),
         "ta-SG-AnbuNeural",
@@ -1992,9 +2020,13 @@ def run_render_stage(issue_number: int):
         n_uploaded_scenes = 6 if has_moving_video else min(6, len(uploaded_imgs))
 
     active_voice_label = (
-        f"ElevenLabs Tamil ({os.environ.get('ELEVENLABS_VOICE_ID', DEFAULT_ELEVENLABS_VOICE_ID)})"
-        if os.environ.get("ELEVENLABS_API_KEY", "").strip()
-        else "ta-SG-AnbuNeural"
+        "Google AI Studio Gemini TTS ('Bodi' - Friendly)"
+        if os.environ.get("GEMINI_API_KEY", "").strip()
+        else (
+            f"ElevenLabs Tamil ({os.environ.get('ELEVENLABS_VOICE_ID', DEFAULT_ELEVENLABS_VOICE_ID)})"
+            if os.environ.get("ELEVENLABS_API_KEY", "").strip()
+            else "ta-SG-AnbuNeural"
+        )
     )
     media_status_str = (
         f"**`{len(uploaded_videos)} moving animation video(s)`**"
