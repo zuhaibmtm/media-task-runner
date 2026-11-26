@@ -280,10 +280,10 @@ Return ONLY valid JSON with keys:
   "description": "YouTube description with Tamil summary, key takeaways, and Tamil/English hashtags",
   "tags": ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "... 12-18 Tamil script + Tanglish + English search tags ..."],
   "thumbnail_left_text": "1-3 uppercase English/Tanglish topic keywords with trailing space (e.g. 'ILR RULE ', 'UK VISA ', 'CARE WORKER ', 'SALARY LIMIT ', 'STUDENT VISA ')",
-  "thumbnail_right_text": "MANDATORY HIGH-CTR SPOKEN TAMIL / TANGLISH WORD ending with '?' or '!': The LAST word of the thumbnail headline MUST be in Tamil/Tanglish (e.g. 'MAATRAMA?', 'UNMAIYA?', 'SICKAL?', 'ECHARIKKAI!', 'MUDIVU?', 'PAYAMA?', 'AABATHA?', 'POYYA?'). NEVER use plain English words like 'CHANGED?' or 'UPDATE?'. For example: 'ILR RULE ' + 'MAATRAMA?' -> 'ILR RULE MAATRAMA?'",
+  "thumbnail_right_text": "MANDATORY HIGH-CTR WORD IN NATIVE TAMIL SCRIPT (தமிழ் எழுத்துகளில்) ending with '?' or '!': The LAST word of the thumbnail headline MUST be written in Tamil characters (e.g. 'மாற்றமா?', 'உண்மையா?', 'சிக்கல்?', 'எச்சரிக்கை!', 'முடிவு?', 'பயமா?', 'ஆபத்தா?'). NEVER use plain English words like 'CHANGED?' or 'UPDATE?'. For example: 'ILR RULE ' + 'மாற்றமா?' -> 'ILR RULE மாற்றமா?'",
   "thumbnail_tamil_hook": "2-3 word catchy Tamil hook in Tamil script (e.g. முழு உண்மை என்ன?, புதிய விதி அமல், யாருக்கு பாதிப்பு?)",
   "video_prompt": "Detailed 16:9 Google Flow moving animation video prompt specific to this topic...",
-  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail photo prompt specific to this topic: vibrant high-CTR Pixar/MrBeast style cartoon artwork, expressive surprised/curious character on the right reacting to topic visuals, bold giant 3D headline text '{thumbnail_left_text + thumbnail_right_text, e.g. ILR RULE MAATRAMA? where the last word is in punchy spoken Tamil/Tanglish}' on the left with thick black outline and glowing yellow/white colors, ultra-catchy composition",
+  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail photo prompt specific to this topic: vibrant high-CTR Pixar/MrBeast style cartoon artwork, expressive surprised/curious character on the right reacting to topic visuals, bold giant 3D headline text '{thumbnail_left_text + thumbnail_right_text, e.g. ILR RULE மாற்றமா? where the last word is in native Tamil characters}' on the left with thick black outline and glowing yellow/white colors, ultra-catchy composition",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
   "script_tamil": "Full 9-paragraph conversational spoken Tamil script (950-1,300 words)...",
@@ -1722,44 +1722,58 @@ def run_draft_stage(issue_number: int):
         )
 
     left_h = (plan.get("thumbnail_left_text") or "BIG ").strip()
-    right_h = (plan.get("thumbnail_right_text") or "MAATRAMA?").strip()
+    right_h = (plan.get("thumbnail_right_text") or "மாற்றமா?").strip()
 
-    # Ensure the last word of thumbnail headline is in spoken Tamil/Tanglish (e.g. 'ILR RULE MAATRAMA?')
+    # Ensure the last word of thumbnail headline is written in native Tamil script (e.g. 'ILR RULE மாற்றமா?')
     tamil_hook_map = {
-        "CHANGED": "MAATRAMA?",
-        "CHANGED?": "MAATRAMA?",
-        "CHANGE": "MAATRAMA?",
-        "CHANGE?": "MAATRAMA?",
-        "UPDATE": "MAATRAMA?",
-        "UPDATE?": "MAATRAMA?",
-        "UPDATE!": "MAATRAMA?",
-        "UPDATES": "MAATRAMA?",
-        "TRUE?": "UNMAIYA?",
-        "REAL?": "UNMAIYA?",
-        "FACT?": "UNMAIYA?",
-        "WARNING": "ECHARIKKAI!",
-        "WARNING!": "ECHARIKKAI!",
-        "ALERT!": "ECHARIKKAI!",
-        "PROBLEM?": "SICKAL?",
-        "RISK?": "SICKAL?",
-        "DANGER?": "AABATHA?",
-        "DECISION?": "MUDIVU?",
-        "END?": "MUDIVU?",
-        "FAKE?": "POYYA?",
-        "GOOD?": "NALLADHA?",
-        "RULES": "VIDHIGAL?",
-        "RULES?": "VIDHIGAL?",
+        "CHANGED": "மாற்றமா?",
+        "CHANGED?": "மாற்றமா?",
+        "CHANGE": "மாற்றமா?",
+        "CHANGE?": "மாற்றமா?",
+        "UPDATE": "மாற்றமா?",
+        "UPDATE?": "மாற்றமா?",
+        "UPDATE!": "மாற்றமா?",
+        "UPDATES": "மாற்றமா?",
+        "MAATRAMA": "மாற்றமா?",
+        "MAATRAMA?": "மாற்றமா?",
+        "MAATTRAMA": "மாற்றமா?",
+        "MAATTRAMA?": "மாற்றமா?",
+        "MATRAMA?": "மாற்றமா?",
+        "TRUE?": "உண்மையா?",
+        "REAL?": "உண்மையா?",
+        "FACT?": "உண்மையா?",
+        "UNMAIYA?": "உண்மையா?",
+        "WARNING": "எச்சரிக்கை!",
+        "WARNING!": "எச்சரிக்கை!",
+        "ALERT!": "எச்சரிக்கை!",
+        "ECHARIKKAI!": "எச்சரிக்கை!",
+        "PROBLEM?": "சிக்கல்?",
+        "RISK?": "சிக்கல்?",
+        "SICKAL?": "சிக்கல்?",
+        "DANGER?": "ஆபத்தா?",
+        "AABATHA?": "ஆபத்தா?",
+        "DECISION?": "முடிவு?",
+        "END?": "முடிவு?",
+        "MUDIVU?": "முடிவு?",
+        "FAKE?": "பொய்யா?",
+        "POYYA?": "பொய்யா?",
+        "GOOD?": "நல்லதா?",
+        "NALLADHA?": "நல்லதா?",
+        "RULES": "விதிகள்?",
+        "RULES?": "விதிகள்?",
+        "VIDHIGAL?": "விதிகள்?",
+        "NEW?": "புதுசா?",
+        "PUDHUSA?": "புதுசா?",
     }
     clean_r = right_h.upper().strip()
     if clean_r in tamil_hook_map:
         right_h = tamil_hook_map[clean_r]
-    elif not any(clean_r.endswith(sfx) for sfx in ("MA?", "YA?", "AL?", "AI!", "VU?", "HA?", "GA?", "KU?")):
-        if clean_r.endswith("?"):
-            right_h = "MAATRAMA?"
-        elif clean_r.endswith("!"):
-            right_h = "ECHARIKKAI!"
+    elif not any('\u0B80' <= ch <= '\u0BFF' for ch in right_h):
+        # If right_h does not yet have Tamil Unicode characters, convert to native Tamil script
+        if clean_r.endswith("!"):
+            right_h = "எச்சரிக்கை!"
         else:
-            right_h = "MAATRAMA?"
+            right_h = "மாற்றமா?"
 
     if not left_h.endswith(" "):
         left_h += " "
@@ -1770,7 +1784,7 @@ def run_draft_stage(issue_number: int):
     default_thumb_prompt = (
         f"16:9 YouTube thumbnail, ultra-vibrant high-CTR Pixar & MrBeast 3D/2D cartoon style for '{plan.get('title', topic_input[:70])}': "
         f"expressive surprised Indian tech narrator character on the right side pointing at glowing visual icons of the topic, "
-        f"bold giant 3D yellow and white headline text \"{hook_en}\" on the left side with thick black outline (last word in punchy Tanglish/Tamil), "
+        f"bold giant 3D yellow and white headline text \"{hook_en}\" on the left side with thick black outline (last word in bold Tamil letters), "
         f"dramatic rim lighting, vivid saturated colors, clean clickable YouTube thumbnail composition"
     )
     thumb_prompt_raw = (plan.get("thumbnail_prompt") or "").strip()
