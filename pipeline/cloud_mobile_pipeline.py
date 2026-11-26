@@ -2369,7 +2369,6 @@ def run_render_stage(issue_number: int):
         os.path.join(HERE, "build_story_video.py"),
         "--scenes", scenes_json_path,
         "--audio", mp3_path,
-        "--srt", srt_path,
         "--music", music_path,
         "--music-vol", "0.14",
         "--channel", "The One Techie Tamil",
