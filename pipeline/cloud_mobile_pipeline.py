@@ -765,16 +765,16 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     sample_rate = 24000
     bytes_per_sec = sample_rate * 2  # 16-bit mono PCM
 
-    voice_name = os.environ.get("GEMINI_TTS_VOICE", "Knox").strip() or "Knox"
+    VALID_GEMINI_VOICES = {"Puck", "Charon", "Aoede", "Kore", "Fenrir", "Orus"}
+    voice_env = os.environ.get("GEMINI_TTS_VOICE", "").strip()
+    voice_name = voice_env if voice_env in VALID_GEMINI_VOICES else "Puck"
 
     # Google AI Studio Gemini TTS models supporting prebuilt voice
-    tts_models = ["gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"]
+    tts_models = ["gemini-2.5-flash-preview-tts", "gemini-2.0-flash", "gemini-2.0-flash-exp"]
     active_tts_model = None
 
     for idx, para in enumerate(paragraphs):
         para_starts.append(cum_offset)
-        # BUG FIX: Put system persona instruction in systemInstruction, NOT inside contents text.
-        # This prevents Gemini from ever reading prompt instructions out loud in English!
         payload = {
             "systemInstruction": {
                 "parts": [{
@@ -851,17 +851,20 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                     time.sleep(2.0)  # Stay safely within Gemini free RPM rate limits
                     break
                 except urllib.error.HTTPError as he:
+                    err_body = ""
+                    try:
+                        err_body = he.read().decode("utf-8", "replace")
+                    except Exception:
+                        pass
                     if he.code == 429:
                         wait_s = 10.0 * (attempt + 1)
                         print(f"Gemini TTS 429 on paragraph {idx+1} (attempt {attempt+1}/3), pausing {wait_s:.0f}s...")
                         time.sleep(wait_s)
                         continue
-                    last_chunk_err = he
-                    break
-                except Exception as e:
-                    last_chunk_err = e
-                    # If endpoint rejected systemInstruction, retry without it
-                    if "systemInstruction" in payload:
+                    print(f"Gemini TTS {model} HTTP {he.code} on paragraph {idx+1}: {err_body[:200]}")
+                    last_chunk_err = f"HTTP {he.code}: {err_body[:180]}"
+                    # If endpoint rejected systemInstruction with 400, retry without it
+                    if he.code == 400 and "systemInstruction" in payload:
                         try:
                             payload_no_sys = {
                                 "contents": [{"parts": [{"text": para}]}],
@@ -903,6 +906,9 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                                 break
                         except Exception as e_fb:
                             last_chunk_err = e_fb
+                    break
+                except Exception as e:
+                    last_chunk_err = e
                     print(f"Gemini TTS {model} note for paragraph {idx+1} ({e}), trying next model...")
                     break
             if chunk_success:
@@ -2140,7 +2146,7 @@ def run_render_stage(issue_number: int):
         custom_thumb_img = uploaded_imgs[6] if has_uploaded_thumb else None
         n_uploaded_scenes = 6 if has_moving_video else min(6, len(uploaded_imgs))
 
-    gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE", "Knox").strip() or "Knox"
+    gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE", "Puck").strip() or "Puck"
     active_voice_label = (
         f"Google AI Studio Gemini TTS ('{gemini_tts_voice}' - Friendly)"
         if os.environ.get("GEMINI_API_KEY", "").strip()
