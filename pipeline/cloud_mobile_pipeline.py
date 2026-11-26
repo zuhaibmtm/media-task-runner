@@ -703,10 +703,48 @@ def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> t
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def _clean_pcm_chunk(raw_bytes: bytes, fallback_sr: int = 24000) -> tuple:
+    """Extract clean 16-bit mono PCM from either a WAV container or raw PCM, completely stripping RIFF/WAV headers."""
+    # Check if raw_bytes has a RIFF/WAV container header
+    if raw_bytes.startswith(b"RIFF"):
+        try:
+            with wave.open(io.BytesIO(raw_bytes), "rb") as wf:
+                sr = wf.getframerate()
+                frames = wf.readframes(wf.getnframes())
+                return frames, sr
+        except Exception:
+            pass
+        # Fallback manual strip if wave parser encounters non-standard RIFF subchunks
+        data_pos = raw_bytes.find(b"data")
+        if data_pos != -1 and len(raw_bytes) > data_pos + 8:
+            raw_bytes = raw_bytes[data_pos + 8:]
+        else:
+            raw_bytes = raw_bytes[44:]
+
+    # Ensure 16-bit sample alignment (multiple of 2 bytes)
+    if len(raw_bytes) % 2 != 0:
+        raw_bytes = raw_bytes[:-1]
+    return raw_bytes, fallback_sr
+
+
+def _apply_pcm_boundary_fades(pcm_bytes: bytes, fade_samples: int = 120) -> bytes:
+    """Apply a smooth 5ms linear fade-in and fade-out to eliminate clicks, pops, and eeeek sound artifacts."""
+    if len(pcm_bytes) < fade_samples * 4:
+        return pcm_bytes
+    num_samples = len(pcm_bytes) // 2
+    samples = list(struct.unpack(f"<{num_samples}h", pcm_bytes[:num_samples * 2]))
+    # Fade in first 5ms
+    for i in range(min(fade_samples, num_samples)):
+        samples[i] = int(samples[i] * (i / float(fade_samples)))
+    # Fade out last 5ms
+    for i in range(min(fade_samples, num_samples)):
+        idx = num_samples - 1 - i
+        samples[idx] = int(samples[idx] * (i / float(fade_samples)))
+    return struct.pack(f"<{num_samples}h", *samples)
+
+
 def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
     """Gemini Flash Conversational TTS using Google AI Studio voice (default 'Knox' - Friendly)."""
-    import wave
-
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
@@ -735,13 +773,20 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
     for idx, para in enumerate(paragraphs):
         para_starts.append(cum_offset)
-        directed_text = (
-            "Speak in a warm, cheerful, friendly everyday Tamil YouTuber voice (பேச்சுத் தமிழ்), "
-            "conversational, energetic, and engaging like talking to a good friend:\n\n"
-            + para
-        )
+        # BUG FIX: Put system persona instruction in systemInstruction, NOT inside contents text.
+        # This prevents Gemini from ever reading prompt instructions out loud in English!
         payload = {
-            "contents": [{"parts": [{"text": directed_text}]}],
+            "systemInstruction": {
+                "parts": [{
+                    "text": (
+                        "You are a professional Tamil YouTuber voice artist for The One Techie Tamil. "
+                        "Speak in a warm, cheerful, friendly everyday conversational Tamil voice (பேச்சுத் தமிழ்), "
+                        "energetic and engaging like talking to a good friend. "
+                        "Read ONLY the provided text aloud. Do not read any instructions or meta-commentary."
+                    )
+                }]
+            },
+            "contents": [{"parts": [{"text": para}]}],
             "generationConfig": {
                 "responseModalities": ["AUDIO"],
                 "speechConfig": {
@@ -773,7 +818,16 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                 if not pcm_b64:
                     raise RuntimeError(f"Model {model} returned empty audio")
 
-                pcm_chunk = base64.b64decode(pcm_b64)
+                raw_chunk = base64.b64decode(pcm_b64)
+                # BUG FIX: Strip WAV/RIFF headers to prevent loud 'eeeek' clicks between paragraphs
+                pcm_chunk, detected_sr = _clean_pcm_chunk(raw_chunk, sample_rate)
+                if detected_sr:
+                    sample_rate = detected_sr
+                    bytes_per_sec = sample_rate * 2
+
+                # Apply smooth 5ms boundary fades to eliminate DC offset / abrupt transition squeaks
+                pcm_chunk = _apply_pcm_boundary_fades(pcm_chunk, fade_samples=120)
+
                 p_dur = len(pcm_chunk) / float(bytes_per_sec)
 
                 # Distribute word timestamps proportionally by character weight across this paragraph's exact PCM duration
@@ -795,6 +849,48 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                 chunk_success = True
                 break
             except Exception as e:
+                # If endpoint rejected systemInstruction, retry without it
+                if "systemInstruction" in payload:
+                    try:
+                        payload_no_sys = {
+                            "contents": [{"parts": [{"text": para}]}],
+                            "generationConfig": payload["generationConfig"],
+                        }
+                        req_fb = urllib.request.Request(
+                            url,
+                            data=json.dumps(payload_no_sys).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req_fb, timeout=120) as resp_fb:
+                            data_fb = json.loads(resp_fb.read().decode("utf-8"))
+                        inline_fb = data_fb["candidates"][0]["content"]["parts"][0].get("inlineData") or {}
+                        pcm_b64_fb = inline_fb.get("data") or ""
+                        if pcm_b64_fb:
+                            raw_chunk = base64.b64decode(pcm_b64_fb)
+                            pcm_chunk, detected_sr = _clean_pcm_chunk(raw_chunk, sample_rate)
+                            if detected_sr:
+                                sample_rate = detected_sr
+                                bytes_per_sec = sample_rate * 2
+                            pcm_chunk = _apply_pcm_boundary_fades(pcm_chunk, fade_samples=120)
+                            p_dur = len(pcm_chunk) / float(bytes_per_sec)
+                            p_words = para.split()
+                            total_weight = max(1, sum(len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0) for w in p_words))
+                            t_cur = cum_offset
+                            for w in p_words:
+                                weight = len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0)
+                                w_dur = p_dur * (weight / total_weight)
+                                word_events.append((t_cur, t_cur + max(0.05, w_dur - 0.02), w))
+                                t_cur += w_dur
+                            all_pcm.extend(pcm_chunk)
+                            silence_bytes = int(0.20 * sample_rate) * 2
+                            all_pcm.extend(b"\x00" * silence_bytes)
+                            cum_offset += p_dur + 0.20
+                            active_tts_model = model
+                            chunk_success = True
+                            break
+                    except Exception as e_fb:
+                        last_chunk_err = e_fb
                 last_chunk_err = e
                 print(f"Gemini TTS {model} note for paragraph {idx+1} ({e}), trying next model...")
 
