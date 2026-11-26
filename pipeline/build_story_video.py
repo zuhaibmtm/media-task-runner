@@ -31,6 +31,9 @@ RED = (220, 38, 38)
 
 def load_font(size, bold=True):
     candidates = [
+        "/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Regular.ttf",
+        r"C:\Windows\Fonts\NirmalaB.ttf" if bold else r"C:\Windows\Fonts\Nirmala.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf",
         r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -352,7 +355,7 @@ def main():
 
     w, h = 1920, 1080
     scenes = json.load(open(args.scenes, encoding="utf-8"))
-    cues = []  # Subtitle generation deactivated
+    cues = load_srt(args.srt, max_words=6) if args.srt else []
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     total_dur = get_audio_duration(ffmpeg_exe, args.audio)
 
