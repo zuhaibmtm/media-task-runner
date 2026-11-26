@@ -43,17 +43,17 @@ jobs:
   # STAGE 2: When you comment "/approve" on the Issue from GitHub Mobile -> Render MP3 + Storyboard Video & Upload to YouTube
   render_and_upload:
     if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '/approve')
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
+    runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install FFmpeg & Tamil HarfBuzz Fonts (Noto Sans Tamil)
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra fonts-dejavu-core fontconfig
-          fc-cache -fv
+          sudo apt-get update -y || true
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra fonts-dejavu-core fontconfig || true
+          fc-cache -fv || true
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -69,6 +69,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TTS_VOICE: ${{ secrets.GEMINI_TTS_VOICE || 'Knox' }}
+          REPLICATE_API_TOKEN: ${{ secrets.REPLICATE_API_TOKEN }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID || 'ZofX6WAg9ztroizmikb1' }}
           ELEVENLABS_MODEL_ID: ${{ secrets.ELEVENLABS_MODEL_ID || 'eleven_multilingual_v2' }}

@@ -13,6 +13,7 @@ Usage:
 import argparse
 import json
 import os
+import shutil
 import sys
 import time
 import urllib.error
@@ -158,12 +159,119 @@ def run_hedra(args):
             raise RuntimeError(f"Hedra job failed: {st}")
 
 
+def run_sadtalker(args):
+    """Generate talking presenter video via SadTalker (Local GPU or Replicate API)."""
+    image_src = args.image_path or args.image_url or "output/assets/avatar_3d/presenter_greenscreen.png"
+    audio_src = args.audio_path or args.audio_url
+    if not audio_src:
+        sys.exit("SadTalker requires --audio-path or --audio-url.")
+    if not os.path.exists(image_src) and not image_src.startswith("http"):
+        sys.exit(f"Presenter image not found: {image_src}")
+
+    # Check for local SadTalker installation (e.g., in Google Colab or local GPU environment)
+    local_sadtalker_paths = [
+        "/content/SadTalker/inference.py",
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "SadTalker", "inference.py"),
+        "./SadTalker/inference.py",
+    ]
+    local_script = next((p for p in local_sadtalker_paths if os.path.exists(p)), None)
+
+    if local_script:
+        print(f"🚀 Running SadTalker on local GPU via {local_script}...")
+        import tempfile
+        import glob
+        import subprocess
+
+        temp_res = tempfile.mkdtemp(prefix="sadtalker_res_")
+        cmd = [
+            sys.executable,
+            local_script,
+            "--driven_audio", audio_src,
+            "--source_image", image_src,
+            "--enhancer", "gfpgan",
+            "--still",
+            "--preprocess", "full",
+            "--result_dir", temp_res,
+        ]
+        res = subprocess.run(cmd, check=True)
+        # Find generated mp4 in result_dir
+        mp4_files = glob.glob(os.path.join(temp_res, "**", "*.mp4"), recursive=True)
+        if not mp4_files:
+            raise RuntimeError(f"SadTalker completed but no .mp4 was found in {temp_res}")
+        shutil.copy2(mp4_files[0], args.out)
+        print(f"Saved Local GPU SadTalker presenter -> {args.out}")
+        return
+
+    # Fallback to Replicate SadTalker API if token is provided
+    replicate_token = os.environ.get("REPLICATE_API_TOKEN", "").strip()
+    if replicate_token:
+        print("🌐 Calling SadTalker via Replicate Cloud GPU API...")
+        # If image/audio are local files, convert to data URI or read
+        import base64
+        def _to_uri(file_or_url, mime):
+            if file_or_url.startswith("http"):
+                return file_or_url
+            with open(file_or_url, "rb") as fh:
+                b64 = base64.b64encode(fh.read()).decode("utf-8")
+                return f"data:{mime};base64,{b64}"
+
+        source_img_uri = _to_uri(image_src, "image/png")
+        audio_uri = _to_uri(audio_src, "audio/mp3")
+
+        headers = {
+            "Authorization": f"Token {replicate_token}",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "version": "3aa3dac9353cc4d6bd62a8fcf3e5f4d8fbabcfe92784ae4d6bf163a924d54238",
+            "input": {
+                "source_image": source_img_uri,
+                "driven_audio": audio_uri,
+                "use_enhancer": True,
+                "preprocess": "full",
+                "still_mode": True,
+                "use_eyeblink": True,
+                "size_of_image": 512,
+            },
+        }
+        resp = api_request("https://api.replicate.com/v1/predictions", method="POST", headers=headers, payload=payload)
+        pred_id = resp.get("id")
+        if not pred_id:
+            raise RuntimeError(f"Unexpected Replicate response: {resp}")
+        print(f"Replicate SadTalker job queued: {pred_id}")
+        poll_url = f"https://api.replicate.com/v1/predictions/{pred_id}"
+        while True:
+            time.sleep(args.poll_interval)
+            st = api_request(poll_url, headers=headers)
+            status = (st.get("status") or "").lower()
+            print(f"  status: {status}")
+            if status == "succeeded":
+                output_url = st.get("output")
+                if not output_url:
+                    raise RuntimeError(f"Replicate completed without output: {st}")
+                download_file(output_url, args.out)
+                print(f"Saved Replicate SadTalker presenter -> {args.out}")
+                return
+            if status in ("failed", "canceled"):
+                raise RuntimeError(f"Replicate SadTalker job failed: {st}")
+
+    print(
+        "\nSadTalker requires either:\n"
+        "1. Google Colab GPU environment (run notebooks/sadtalker_colab_runner.ipynb)\n"
+        "2. REPLICATE_API_TOKEN environment variable set.\n",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Generate talking presenter video via HeyGen or Hedra API.")
-    ap.add_argument("--provider", choices=["heygen", "hedra"], required=True)
+    ap = argparse.ArgumentParser(description="Generate talking presenter video via SadTalker, HeyGen or Hedra API.")
+    ap.add_argument("--provider", choices=["sadtalker", "heygen", "hedra"], default="sadtalker")
     ap.add_argument("--out", required=True, help="Output presenter video path (.mp4 or .webm)")
     ap.add_argument("--image-url", default="", help="Public URL to presenter portrait")
-    ap.add_argument("--audio-url", default="", help="Public URL to voiceover audio (Hedra)")
+    ap.add_argument("--image-path", default="", help="Local path to presenter portrait")
+    ap.add_argument("--audio-url", default="", help="Public URL to voiceover audio (Hedra / Replicate)")
+    ap.add_argument("--audio-path", default="", help="Local path to voiceover audio (SadTalker)")
     ap.add_argument("--script", default="", help="Script file path or raw text (HeyGen)")
     ap.add_argument("--voice-id", default="", help="HeyGen voice ID")
     mode = ap.add_mutually_exclusive_group()
@@ -177,7 +285,9 @@ def main():
     ap.add_argument("--poll-interval", type=int, default=8, help="Polling interval in seconds")
     args = ap.parse_args()
 
-    if args.provider == "heygen":
+    if args.provider == "sadtalker":
+        run_sadtalker(args)
+    elif args.provider == "heygen":
         run_heygen(args)
     else:
         run_hedra(args)

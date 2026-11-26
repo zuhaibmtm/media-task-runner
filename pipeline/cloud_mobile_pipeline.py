@@ -1671,25 +1671,29 @@ def run_draft_stage(issue_number: int):
     all_prompt_lines.append(f"=== THUMBNAIL PHOTO ({hook_en}) - paste in Gemini ===\n{thumb_prompt_raw}")
     all_prompts_block = "\n\n".join(all_prompt_lines)
 
-    comment_md = f"""### 📝 Tamil Script + 6 Video Prompts & Thumbnail Prompt Ready (`The One Techie Tamil`)
+    comment_md = f"""### 📝 Tamil Script & YouTube Thumbnail Ready (`The One Techie Tamil`)
 
 - **Proposed Title:** `{meta_payload['title']}`
 - **Script Length:** `{word_count} Tamil words` (Estimated video duration: **`~{est_min}m {est_rem:02d}s`**)
 
 ---
 
-#### ✏️ Mobile Workflow:
-1. **Tap the Copy icon (`📋`) on the single box below** to copy all 7 prompts at once (6 video prompts + 1 thumbnail prompt).
-2. **Generate:** paste each `VIDEO 1`–`VIDEO 6` prompt into **Google Flow** (6 `.mp4` clips) and the `THUMBNAIL` prompt into **Gemini** (1 photo).
-3. **Upload the 6 videos in order (`1` → `6`) + the 1 thumbnail photo, then reply `/approve`.** Videos and the photo are told apart automatically.
+#### 🖼️ 1. YouTube Thumbnail Prompt (Copy & Paste in Gemini / Imagen 3)
+
+```text
+{thumb_prompt_raw}
+```
 
 ---
 
-#### 🎬 All Prompts — One Tap Copy
-
-```text
-{all_prompts_block}
-```
+#### 🚀 How to Approve:
+1. Paste the prompt above into **Gemini / Imagen 3** to generate your **1 Thumbnail Photo**.
+2. Reply **`/approve`** and attach **ONLY that 1 Thumbnail Photo**!
+3. The pipeline automatically:
+   - Generates the **Knox Tamil voiceover** via Google AI Studio.
+   - Lip-syncs the realistic presenter character via **SadTalker GPU**.
+   - Composites dynamic tech studio infographics, key statistics, and news tickers.
+   - Publishes the full 1080p video + Short to **The One Techie Tamil** on YouTube!
 
 ---
 
@@ -1698,7 +1702,16 @@ def run_draft_stage(issue_number: int):
 <!-- SCRIPT_END -->
 
 <details>
-<summary>🎬 Storyboard Scenes & YouTube Metadata (Auto-used on /approve)</summary>
+<summary>🎬 Optional: Google Flow Scene Prompts (if creating custom B-roll clips)</summary>
+
+```text
+{all_prompts_block}
+```
+
+</details>
+
+<details>
+<summary>📋 Video Metadata & Storyboard Configuration (Auto-used on /approve)</summary>
 
 ```json
 <!-- META_JSON_START -->
@@ -1708,7 +1721,7 @@ def run_draft_stage(issue_number: int):
 </details>
 """
     post_issue_comment(issue_number, comment_md)
-    print(f"Posted draft Tamil script ({word_count} words) + 6 Video Prompts & 1 Thumbnail Prompt (single copy box) to Issue #{issue_number}")
+    print(f"Posted draft Tamil script ({word_count} words) + Thumbnail Prompt to Issue #{issue_number}")
 
 
 def fit_cover_rgb(im: Image.Image, target_w: int, target_h: int) -> Image.Image:
@@ -2106,16 +2119,15 @@ def run_render_stage(issue_number: int):
     uploaded_videos, uploaded_imgs = download_issue_media(img_urls) if img_urls else ([], [])
     has_moving_video = len(uploaded_videos) >= 1
 
-    # Option A: If user uploaded 1+ moving video AND 1+ photo, the photo is automatically the Custom Thumbnail!
-    # Or if user uploaded 7 photos without video, photo #7 is the Custom Thumbnail.
-    if has_moving_video and len(uploaded_imgs) >= 1:
+    # In Presenter Studio mode: if user uploaded 1 photo, it is automatically the Custom Thumbnail!
+    if len(uploaded_imgs) >= 1:
         has_uploaded_thumb = True
         custom_thumb_img = uploaded_imgs[-1]
         n_uploaded_scenes = 6
     else:
-        has_uploaded_thumb = len(uploaded_imgs) >= 7
-        custom_thumb_img = uploaded_imgs[6] if has_uploaded_thumb else None
-        n_uploaded_scenes = 6 if has_moving_video else min(6, len(uploaded_imgs))
+        has_uploaded_thumb = False
+        custom_thumb_img = None
+        n_uploaded_scenes = 6 if has_moving_video else 0
 
     gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE", "Knox").strip() or "Knox"
     active_voice_label = (
@@ -2190,6 +2202,41 @@ def run_render_stage(issue_number: int):
     scene_entries = []
     n_scenes = len(raw_scenes)
     total_beats = n_scenes * 2
+
+    # Automated SadTalker Presenter Generation (Google Colab GPU or Replicate API)
+    # If no video was manually uploaded, automatically generate the lip-synced presenter video!
+    if not has_moving_video:
+        presenter_vpath = os.path.join(scenes_dir, "sadtalker_presenter.mp4")
+        portrait_src = os.path.join(ROOT, "output", "assets", "avatar_3d", "presenter_greenscreen.png")
+        if not os.path.exists(portrait_src):
+            portrait_src = "https://raw.githubusercontent.com/zuhaibmtm/youtube_Automation/main/output/assets/avatar_3d/presenter_greenscreen.png"
+
+        has_local_sadtalker = (
+            os.path.exists("/content/SadTalker/inference.py")
+            or os.path.exists("./SadTalker/inference.py")
+            or os.path.exists(os.path.join(ROOT, "SadTalker", "inference.py"))
+        )
+        has_replicate = bool(os.environ.get("REPLICATE_API_TOKEN", "").strip())
+
+        if has_local_sadtalker or has_replicate:
+            print("🚀 Generating realistic lip-synced presenter video via SadTalker...")
+            try:
+                gen_cmd = [
+                    sys.executable,
+                    os.path.join(HERE, "generate_presenter.py"),
+                    "--provider", "sadtalker",
+                    "--audio-path", mp3_path,
+                    "--image-path", portrait_src,
+                    "--out", presenter_vpath,
+                ]
+                subprocess.run(gen_cmd, check=True)
+                if os.path.exists(presenter_vpath) and os.path.getsize(presenter_vpath) > 1000:
+                    with open(presenter_vpath, "rb") as pvf:
+                        uploaded_videos.append(pvf.read())
+                    has_moving_video = True
+                    print(f"✅ Generated SadTalker presenter video ({os.path.getsize(presenter_vpath)} bytes)")
+            except Exception as e:
+                print(f"SadTalker presenter generation note ({e}); falling back to standard scenes...")
 
     # Prepare per-scene video clips if user uploaded 1 combined moving video (Option A) or multiple video clips
     prepared_scene_vids = [""] * n_scenes
