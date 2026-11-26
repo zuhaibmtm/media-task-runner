@@ -30,7 +30,7 @@ import urllib.request
 import wave
 
 import edge_tts
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -1549,20 +1549,68 @@ def build_vertical_reel(
 
     # Subtitle generation deactivated for Reels/Shorts
 
+    def _probe_is_vertical(ffmpeg_exe, vpath):
+        cmd = [ffmpeg_exe, "-i", vpath]
+        res = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+        m = re.search(r"Stream.*Video:.*,\s*(\d{3,5})x(\d{3,5})", res.stderr)
+        if m:
+            vw, vh = int(m.group(1)), int(m.group(2))
+            return vw < vh
+        return False
+
     def load_vscene(path):
         im = Image.open(path).convert("RGB")
-        tw, th = int(W * 1.18), int(H * 1.18)
         iw, ih = im.size
-        sc = max(tw / iw, th / ih)
-        im = im.resize((int(iw * sc), int(ih * sc)), Image.LANCZOS)
-        x0 = (im.size[0] - tw) // 2
-        y0 = (im.size[1] - th) // 2
-        return im.crop((x0, y0, x0 + tw, y0 + th))
+        if iw < ih:
+            # Native vertical image (w < h) -> full-bleed vertical display
+            tw, th = int(W * 1.18), int(H * 1.18)
+            sc = max(tw / iw, th / ih)
+            im = im.resize((int(iw * sc), int(ih * sc)), Image.LANCZOS)
+            x0 = (im.size[0] - tw) // 2
+            y0 = (im.size[1] - th) // 2
+            return im.crop((x0, y0, x0 + tw, y0 + th))
+
+        # 16:9 Landscape image -> create high-retention ambient blurred canvas
+        # 1. Background: scale to cover WxH, blur, and darken
+        sc_bg = max(W / iw, H / ih)
+        bg = im.resize((int(iw * sc_bg), int(ih * sc_bg)), Image.BILINEAR)
+        bx0 = (bg.width - W) // 2
+        by0 = (bg.height - H) // 2
+        bg = bg.crop((bx0, by0, bx0 + W, by0 + H)).filter(ImageFilter.GaussianBlur(radius=24))
+        bg = ImageEnhance.Brightness(bg).enhance(0.65)
+
+        # 2. Foreground: crisp, 100% uncropped 16:9 image centered at y=(H-h)/2
+        sc_fg = W / float(iw)
+        fg_w = W
+        fg_h = int(ih * sc_fg)
+        fg = im.resize((fg_w, fg_h), Image.LANCZOS)
+        fg_y = (H - fg_h) // 2
+
+        canvas = bg.copy()
+        canvas.paste(fg, (0, fg_y))
+        cd = ImageDraw.Draw(canvas)
+        cd.line([(0, fg_y), (W, fg_y)], fill=(56, 189, 248), width=3)
+        cd.line([(0, fg_y + fg_h), (W, fg_y + fg_h)], fill=(56, 189, 248), width=3)
+        return canvas
 
     def load_vclip_frames(ffmpeg_exe, vpath, max_frames=160):
+        # High-retention Reels framing:
+        # If the video is 16:9 widescreen, preserve 100% of visual action by placing it in the
+        # optical center over an ambient blurred and dimmed 9:16 background (0% cropped content).
+        # If the input video is already native vertical (w < h), use full-bleed vertical scaling.
+        is_vert = _probe_is_vertical(ffmpeg_exe, vpath)
+        if is_vert:
+            vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS}"
+        else:
+            vf = (
+                f"split=2[in1][in2];"
+                f"[in1]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=24:5,eq=brightness=-0.14[bg];"
+                f"[in2]scale={W}:-1[fg];"
+                f"[bg][fg]overlay=0:({H}-h)/2,fps={FPS}"
+            )
         cmd_v = [
             ffmpeg_exe, "-i", vpath,
-            "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS}",
+            "-vf", vf,
             "-frames:v", str(max_frames),
             "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
         ]
@@ -1599,8 +1647,11 @@ def build_vertical_reel(
     motions = ["zoom_in", "pan_right", "zoom_out", "pan_left", "drama_push", "zoom_in"]
 
     def cam_frame(img_hi, motion, prog):
-        e = 0.5 - 0.5 * math.cos(math.pi * prog)
         bw, bh = img_hi.size
+        if bw == W and bh == H:
+            # Already formatted 9:16 canvas with centered 16:9 content - keep rock-steady
+            return img_hi
+        e = 0.5 - 0.5 * math.cos(math.pi * prog)
         if motion == "zoom_in":
             z, px, py = 1.0 + 0.14 * e, 0.0, 0.0
         elif motion == "zoom_out":
