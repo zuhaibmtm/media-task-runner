@@ -847,17 +847,8 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
     for idx, para in enumerate(paragraphs):
         para_starts.append(cum_offset)
+        # TTS models require verbatim transcript in contents without developer/system instructions
         payload = {
-            "systemInstruction": {
-                "parts": [{
-                    "text": (
-                        "You are a professional Tamil YouTuber voice artist for The One Techie Tamil. "
-                        "Speak in a warm, cheerful, friendly everyday conversational Tamil voice (பேச்சுத் தமிழ்), "
-                        "energetic and engaging like talking to a good friend. "
-                        "Read ONLY the provided text aloud. Do not read any instructions or meta-commentary."
-                    )
-                }]
-            },
             "contents": [{"parts": [{"text": para}]}],
             "generationConfig": {
                 "responseModalities": ["AUDIO"],
