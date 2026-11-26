@@ -1162,6 +1162,11 @@ def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out
     td = ImageDraw.Draw(th)
 
     font_candidates = [
+        "/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Bold.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansTamil-Bold.otf",
+        "/usr/share/fonts/truetype/lohit-tamil/Lohit-Tamil.ttf",
+        r"C:\Windows\Fonts\NirmalaB.ttf",
         r"C:\Windows\Fonts\ariblk.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -1507,12 +1512,20 @@ def build_vertical_reel(
         od.line([(0, H - 480 + i), (W, H - 480 + i)], fill=(5, 9, 20, a))
 
     blk_fonts = [
+        "/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Bold.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansTamil-Bold.otf",
+        "/usr/share/fonts/truetype/lohit-tamil/Lohit-Tamil.ttf",
+        r"C:\Windows\Fonts\NirmalaB.ttf",
         r"C:\Windows\Fonts\ariblk.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
     ]
     ui_fonts = [
+        "/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Bold.ttf",
+        r"C:\Windows\Fonts\NirmalaB.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",

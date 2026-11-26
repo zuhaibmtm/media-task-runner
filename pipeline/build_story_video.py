@@ -13,6 +13,8 @@ Usage:
     python pipeline/build_story_video.py --scenes output/story_scenes.json --audio output/voiceover.mp3 --srt output/transcript.srt --music output/assets/bg_music_thriller.wav --out output/story.mp4
 """
 import argparse
+import functools
+import glob
 import json
 import math
 import os
@@ -29,16 +31,44 @@ ACCENT = (56, 189, 248)
 RED = (220, 38, 38)
 
 
+@functools.lru_cache(maxsize=64)
 def load_font(size, bold=True):
+    """Load bold or regular font with prioritized Tamil Unicode support to eliminate tofu boxes (□□□)."""
     candidates = [
+        # Linux / Ubuntu GitHub Actions runner (Noto Sans Tamil)
+        "/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Regular.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansTamil-Bold.otf" if bold else "/usr/share/fonts/opentype/noto/NotoSansTamil-Regular.otf",
+        "/usr/share/fonts/opentype/noto/NotoSansTamilUI-Bold.otf" if bold else "/usr/share/fonts/opentype/noto/NotoSansTamilUI-Regular.otf",
+        "/usr/share/fonts/truetype/lohit-tamil/Lohit-Tamil.ttf",
+        # Windows 10/11 native Indic font (Nirmala UI)
+        r"C:\Windows\Fonts\NirmalaB.ttf" if bold else r"C:\Windows\Fonts\Nirmala.ttf",
+        r"C:\Windows\Fonts\NirmalaS.ttf",
+    ]
+    # Dynamic glob scan on Linux for Tamil font files in case path varies
+    for pattern in (
+        "/usr/share/fonts/truetype/noto/*Tamil*.ttf",
+        "/usr/share/fonts/opentype/noto/*Tamil*.otf",
+        "/usr/share/fonts/truetype/*tamil*/*.ttf",
+        "/usr/share/fonts/*tamil*/*.ttf",
+    ):
+        for matched in glob.glob(pattern):
+            if matched not in candidates:
+                candidates.append(matched)
+
+    # Latin / standard fallbacks
+    candidates.extend([
         r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf",
         r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-    ]
+    ])
     for path in candidates:
         if os.path.exists(path):
-            return ImageFont.truetype(path, size)
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                continue
     return ImageFont.load_default()
 
 
