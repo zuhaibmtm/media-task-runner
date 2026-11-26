@@ -2646,7 +2646,17 @@ def main():
     if args.mode == "draft":
         run_draft_stage(args.issue)
     else:
-        run_render_stage(args.issue)
+        try:
+            run_render_stage(args.issue)
+        except Exception as e:
+            import traceback
+            tb = traceback.format_exc()[-1200:]
+            err_msg = f"❌ **Render Stage Error:** `{e}`\n\n```text\n{tb}\n```"
+            try:
+                post_issue_comment(args.issue, err_msg)
+            except Exception:
+                pass
+            raise
 
 
 if __name__ == "__main__":

@@ -182,24 +182,44 @@ def run_sadtalker(args):
         import glob
         import subprocess
 
+        sadtalker_dir = os.path.dirname(os.path.abspath(local_script))
+        checkpoint_dir = os.path.join(sadtalker_dir, "checkpoints")
+        abs_audio = os.path.abspath(audio_src)
+        abs_image = os.path.abspath(image_src)
+        abs_out = os.path.abspath(args.out)
+
+        # Detect Python binary with Torch + CUDA support (e.g. Colab /usr/bin/python3)
+        py_bin = sys.executable
+        for cand in ["/usr/bin/python3", "/usr/local/bin/python3", sys.executable]:
+            if os.path.exists(cand):
+                try:
+                    c_ret = subprocess.run([cand, "-c", "import torch; print(torch.cuda.is_available())"], capture_output=True, text=True)
+                    if c_ret.returncode == 0 and "True" in c_ret.stdout:
+                        py_bin = cand
+                        break
+                except Exception:
+                    pass
+        print(f"Using Python for SadTalker: {py_bin} (dir: {sadtalker_dir})")
+
         temp_res = tempfile.mkdtemp(prefix="sadtalker_res_")
         cmd = [
-            sys.executable,
+            py_bin,
             local_script,
-            "--driven_audio", audio_src,
-            "--source_image", image_src,
+            "--driven_audio", abs_audio,
+            "--source_image", abs_image,
+            "--checkpoint_dir", checkpoint_dir,
             "--enhancer", "gfpgan",
             "--still",
             "--preprocess", "full",
             "--result_dir", temp_res,
         ]
-        res = subprocess.run(cmd, check=True)
+        res = subprocess.run(cmd, cwd=sadtalker_dir, check=True)
         # Find generated mp4 in result_dir
         mp4_files = glob.glob(os.path.join(temp_res, "**", "*.mp4"), recursive=True)
         if not mp4_files:
             raise RuntimeError(f"SadTalker completed but no .mp4 was found in {temp_res}")
-        shutil.copy2(mp4_files[0], args.out)
-        print(f"Saved Local GPU SadTalker presenter -> {args.out}")
+        shutil.copy2(mp4_files[0], abs_out)
+        print(f"Saved Local GPU SadTalker presenter -> {abs_out}")
         return
 
     # Fallback to Replicate SadTalker API if token is provided
