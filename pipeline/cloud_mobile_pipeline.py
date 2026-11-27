@@ -2675,7 +2675,7 @@ def upload_facebook_reel(video_path: str, caption: str) -> str:
     return reel_url
 
 
-def run_render_stage(issue_number: int, render_only: bool = False):
+def run_render_stage(issue_number: int, render_only: bool = False, target: str = "all"):
     comments = list_issue_comments(issue_number)
     script_tamil = ""
     meta_payload = None
@@ -2720,7 +2720,7 @@ def run_render_stage(issue_number: int, render_only: bool = False):
         f"Google AI Studio Gemini TTS ('{gemini_tts_voice}' - Friendly)"
         if os.environ.get("GEMINI_API_KEY", "").strip()
         else (
-            f"ElevenLabs Tamil ({os.environ.get('ELEVENLABS_VOICE_ID', DEFAULT_ELEVENLABS_VOICE_ID)})"
+            f"ElevenLabs Tamil ({os.environ.get('ELEVENLABS_VOICE_ID', DEFAULTELEVENLABS_VOICE_ID if 'DEFAULT_ELEVENLABS_VOICE_ID' in globals() else 'ZofX6WAg9ztroizmikb1')})"
             if os.environ.get("ELEVENLABS_API_KEY", "").strip()
             else "ta-SG-AnbuNeural"
         )
@@ -2730,12 +2730,15 @@ def run_render_stage(issue_number: int, render_only: bool = False):
         if has_moving_video
         else f"**`{n_uploaded_scenes}/6` uploaded scene picture(s)**"
     )
-    post_issue_comment(
-        issue_number,
-        f"⏳ **Confirmed!** Found {media_status_str}"
-        f"{' + **Custom Thumbnail Photo**' if has_uploaded_thumb else ''}. "
-        f"Generating **`{active_voice_label}`** voiceover, rendering 12-beat `1920×1080` animated deep-dive video + YouTube Short + Instagram Reel, and uploading to **The One Techie Tamil**...",
-    )
+
+    # Post initial confirmation comment only once (from render_full or all)
+    if target in ("all", "full"):
+        post_issue_comment(
+            issue_number,
+            f"⏳ **Confirmed!** Found {media_status_str}"
+            f"{' + **Custom Thumbnail Photo**' if has_uploaded_thumb else ''}. "
+            f"Generating **`{active_voice_label}`** voiceover, rendering 12-beat `1920×1080` animated deep-dive video + YouTube Short + Instagram Reel, and uploading to **The One Techie Tamil**...",
+        )
 
     os.makedirs(OUT_DIR, exist_ok=True)
     scenes_dir = os.path.join(OUT_DIR, "cloud_story_scenes")
@@ -2747,16 +2750,14 @@ def run_render_stage(issue_number: int, render_only: bool = False):
     scenes_json_path = os.path.join(OUT_DIR, "cloud_scenes.json")
     meta_json_path = os.path.join(OUT_DIR, "cloud_metadata.json")
     thumb_path = os.path.join(OUT_DIR, "branding", "cloud_thumbnail.jpg")
+    flat_thumb = os.path.join(OUT_DIR, "cloud_thumbnail.jpg")
     music_path = os.path.join(OUT_DIR, "assets", "bg_music_thriller.wav")
     raw_mp4 = os.path.join(OUT_DIR, "cloud_raw.mp4")
     final_mp4 = os.path.join(OUT_DIR, "cloud.mp4")
+    reel_mp4 = os.path.join(OUT_DIR, "cloud_reel.mp4")
+    reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
 
-    script_tamil = clean_script_for_tts(script_tamil)
-    with open(script_path, "w", encoding="utf-8") as f:
-        f.write(script_tamil)
-
-    total_dur, mid_sub_time, intro_sub_time = asyncio.run(generate_tamil_tts(script_tamil, mp3_path, srt_path))
-    print(f"Generated voiceover ({total_dur:.1f}s), intro-sub at {intro_sub_time:.1f}s, mid-sub at {mid_sub_time:.1f}s")
+    ensure_thriller_music(music_path)
 
     raw_scenes = meta_payload.get("scenes", [])[:6]
     while len(raw_scenes) < 6:
@@ -2786,7 +2787,6 @@ def run_render_stage(issue_number: int, render_only: bool = False):
 
     base_scene_images = []
     base_scene_videos = []
-    scene_entries = []
     n_scenes = len(raw_scenes)
     total_beats = n_scenes * 2
 
@@ -2799,7 +2799,6 @@ def run_render_stage(issue_number: int, render_only: bool = False):
         master_dur = _probe_audio_duration_sec(ffmpeg_bin, master_vpath)
         print(f"Uploaded master moving video duration: {master_dur:.1f}s")
         if master_dur >= 12.0:
-            # Slice combined multi-scene video into 6 distinct scene segments
             seg_dur = master_dur / n_scenes
             for i in range(n_scenes):
                 seg_rel = f"output/cloud_story_scenes/scene_{i+1:02d}.mp4"
@@ -2822,7 +2821,6 @@ def run_render_stage(issue_number: int, render_only: bool = False):
                 else:
                     prepared_scene_vids[i] = "output/cloud_story_scenes/master_upload.mp4"
         else:
-            # Single moving video clip (<12s): share across all 6 scenes (decoded once in RAM, 12 camera angles applied)
             shared_rel = "output/cloud_story_scenes/scene_01.mp4"
             shared_abs = os.path.join(ROOT, shared_rel)
             shutil.copy(master_vpath, shared_abs)
@@ -2855,216 +2853,267 @@ def run_render_stage(issue_number: int, render_only: bool = False):
 
         base_scene_images.append(img_rel)
         base_scene_videos.append(vid_rel)
-        m1 = sc.get("motion") or varied_motions[i % len(varied_motions)]
-        m2 = alt_motions.get(m1, "drama_push")
-        stamp_txt = sc.get("stamp", "THE ONE TECHIE TAMIL")
 
-        # Beat 1 (Wide Establishing Shot)
-        scene_entries.append(
-            {
-                "start": round((total_dur / total_beats) * (2 * i), 1),
-                "image": img_rel,
-                "video": vid_rel,
-                "motion": m1,
-                "crop_mode": "wide",
-                "stamp": stamp_txt,
-                "callout": "",
-            }
+    # =========================================================================
+    # PART A: RENDER FULL 1080p STORY VIDEO (if target is 'all' or 'full')
+    # =========================================================================
+    if target in ("all", "full"):
+        script_tamil = clean_script_for_tts(script_tamil)
+        with open(script_path, "w", encoding="utf-8") as f:
+            f.write(script_tamil)
+
+        total_dur, mid_sub_time, intro_sub_time = asyncio.run(generate_tamil_tts(script_tamil, mp3_path, srt_path))
+        print(f"Generated full voiceover ({total_dur:.1f}s), intro-sub at {intro_sub_time:.1f}s, mid-sub at {mid_sub_time:.1f}s")
+
+        scene_entries = []
+        for i, sc in enumerate(raw_scenes):
+            img_rel = base_scene_images[i]
+            vid_rel = base_scene_videos[i]
+            m1 = sc.get("motion") or varied_motions[i % len(varied_motions)]
+            m2 = alt_motions.get(m1, "drama_push")
+            stamp_txt = sc.get("stamp", "THE ONE TECHIE TAMIL")
+
+            # Beat 1 (Wide Establishing Shot)
+            scene_entries.append(
+                {
+                    "start": round((total_dur / total_beats) * (2 * i), 1),
+                    "image": img_rel,
+                    "video": vid_rel,
+                    "motion": m1,
+                    "crop_mode": "wide",
+                    "stamp": stamp_txt,
+                    "callout": "",
+                }
+            )
+            # Beat 2 (Tight Detail Focal Crop + Animated Key Fact Callout Card)
+            scene_entries.append(
+                {
+                    "start": round((total_dur / total_beats) * (2 * i + 1), 1),
+                    "image": img_rel,
+                    "video": vid_rel,
+                    "motion": m2,
+                    "crop_mode": "tight",
+                    "stamp": "",
+                    "callout": str(fact_callouts[i])[:38],
+                }
+            )
+
+        with open(scenes_json_path, "w", encoding="utf-8") as f:
+            json.dump(scene_entries, f, ensure_ascii=False, indent=2)
+
+        os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
+        if has_uploaded_thumb and custom_thumb_img is not None:
+            fit_cover_rgb(custom_thumb_img, 1280, 720).save(thumb_path, "JPEG", quality=93, optimize=True)
+            print(f"Using user-uploaded photo as Custom YouTube Thumbnail -> {thumb_path}")
+        else:
+            build_cartoon_thumbnail(
+                os.path.join(ROOT, base_scene_images[0]),
+                meta_payload.get("thumbnail_left_text", "NEW "),
+                meta_payload.get("thumbnail_right_text", "UPDATE?"),
+                thumb_path,
+                tamil_hook=meta_payload.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?"),
+                title_hint=meta_payload.get("title", ""),
+            )
+
+        # Copy thumbnail directly under output/ for seamless packaging
+        if os.path.exists(thumb_path) and thumb_path != flat_thumb:
+            try:
+                shutil.copyfile(thumb_path, flat_thumb)
+            except Exception:
+                pass
+
+        # Auto-append accurate YouTube Chapter Timestamps (6 main chapters) & Tamil SEO footer
+        base_desc = meta_payload.get("description", "").strip()
+        if "00:00" not in base_desc and "0:00" not in base_desc:
+            ch_lines = ["\n\n📌 முக்கிய பகுதிகள் (Chapters):"]
+            for idx_s, sc_raw in enumerate(raw_scenes):
+                ch_sec = int(round((total_dur / n_scenes) * idx_s))
+                mm, ss = divmod(ch_sec, 60)
+                stamp_clean = sc_raw.get("stamp", f"Part {idx_s+1}").replace("•", "-")
+                ch_lines.append(f"{mm:02d}:{ss:02d} - {stamp_clean}")
+            base_desc = (base_desc + "\n" + "\n".join(ch_lines)).strip()
+        if "#TheOneTechieTamil" not in base_desc:
+            base_desc += "\n\n🔔 Subscribe to The One Techie Tamil for deep-dive Tamil tech, AI, UK & global explainers!\n#TheOneTechieTamil #TamilTech #TamilNews #TamilExplainer"
+
+        base_tags = list(meta_payload.get("tags", []))
+        for default_tag in ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "Tamil News", "AI Tamil", "UK Tamil"]:
+            if default_tag not in base_tags:
+                base_tags.append(default_tag)
+
+        pinned_comment = meta_payload.get(
+            "pinned_comment",
+            "💬 இந்த வீடியோ பற்றிய உங்கள் கருத்துக்களை கீழே கமெண்ட்டில் பகிர்ந்து கொள்ளுங்கள்! "
+            "மேலும் முக்கிய டெக் & சர்வதேச செய்தி அப்டேட்டுகளுக்கு The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள்! 🔥\n\n"
+            "What are your thoughts on this? Share below!"
         )
-        # Beat 2 (Tight Detail Focal Crop + Animated Key Fact Callout Card)
-        scene_entries.append(
+
+        yt_meta = {
+            "title": meta_payload["title"],
+            "description": base_desc,
+            "tags": base_tags,
+            "categoryId": "25",
+            "privacyStatus": "public",
+            "defaultLanguage": "ta",
+            "defaultAudioLanguage": "ta",
+            "pinned_comment": pinned_comment,
+        }
+        with open(meta_json_path, "w", encoding="utf-8") as f:
+            json.dump(yt_meta, f, ensure_ascii=False, indent=2)
+
+        # Render storyboard video
+        bumper_path = os.path.join(OUT_DIR, "assets", "subscribe_bumper.mp4")
+        b_times = []
+        if intro_sub_time >= 0:
+            b_times.append(f"{intro_sub_time:.1f}")
+        story_cmd = [
+            sys.executable,
+            os.path.join(HERE, "build_story_video.py"),
+            "--scenes", scenes_json_path,
+            "--audio", mp3_path,
+            "--music", music_path,
+            "--music-vol", "0.14",
+            "--channel", "The One Techie Tamil",
+            "--mid-sub-time", f"{mid_sub_time:.1f}",
+            "--out", final_mp4,
+        ]
+        if os.path.exists(bumper_path) and b_times:
+            story_cmd.extend(["--bumper", bumper_path, "--bumper-times", ",".join(b_times)])
+
+        subprocess.run(story_cmd, cwd=ROOT, check=True)
+        print(f"[✓] Rendered 1080p Full Story Video -> {final_mp4}")
+
+        full_platform_data = {
+            "issue_number": issue_number,
+            "meta_payload": meta_payload,
+            "final_mp4": final_mp4,
+            "thumb_path": flat_thumb if os.path.exists(flat_thumb) else thumb_path,
+            "meta_json_path": meta_json_path,
+            "scenes_json_path": scenes_json_path,
+            "pinned_comment": pinned_comment,
+            "has_moving_video": has_moving_video,
+            "len_uploaded_videos": len(uploaded_videos),
+            "has_uploaded_thumb": has_uploaded_thumb,
+            "n_uploaded_scenes": n_uploaded_scenes,
+            "has_uploaded_imgs": bool(uploaded_imgs),
+        }
+        platform_data_path = os.path.join(OUT_DIR, "cloud_platform_data.json")
+        with open(platform_data_path, "w", encoding="utf-8") as f:
+            json.dump(full_platform_data, f, ensure_ascii=False, indent=2)
+
+        if target == "full" and render_only:
+            shutil.rmtree(scenes_dir, ignore_errors=True)
+            print("\n=======================================================")
+            print("[✓] RENDER_FULL COMPLETE: 1080p Full Video rendered and saved!")
+            print(f"    - Full Video: {final_mp4} ({os.path.getsize(final_mp4):,} bytes)")
+            print(f"    - Metadata: {meta_json_path}")
+            print(f"    - Thumbnail: {flat_thumb}")
+            print("    Artifacts ready for upload_platforms job.")
+            print("=======================================================\n")
+            return
+
+    # =========================================================================
+    # PART B: RENDER 9:16 COMPANION REEL / SHORT (if target is 'all' or 'reel')
+    # =========================================================================
+    if target in ("all", "reel"):
+        reel_script = (meta_payload.get("reel_script_tamil") or "").strip()
+        if len(reel_script.split()) < 20:
+            paras = [p.strip() for p in script_tamil.split("\n\n") if p.strip()]
+            hook_p = paras[0] if paras else script_tamil[:240]
+            mid_p = paras[2] if len(paras) > 2 else ""
+            reel_script = (
+                f"{hook_p}\n\n"
+                f"{' '.join(mid_p.split()[:25])}\n\n"
+                "இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காமல் சப்ஸ்கிரைப் செய்யுங்கள்!"
+            )
+
+        reel_words = reel_script.split()
+        if len(reel_words) > 75:
+            reel_script = (
+                " ".join(reel_words[:58])
+                + " இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், சப்ஸ்கிரைப் செய்யுங்கள்!"
+            )
+
+        scene_media_paths = [
             {
-                "start": round((total_dur / total_beats) * (2 * i + 1), 1),
-                "image": img_rel,
-                "video": vid_rel,
-                "motion": m2,
-                "crop_mode": "tight",
-                "stamp": "",
-                "callout": str(fact_callouts[i])[:38],
+                "image": os.path.join(ROOT, img_rel),
+                "video": os.path.join(ROOT, vid_rel) if vid_rel else "",
             }
-        )
+            for img_rel, vid_rel in zip(base_scene_images, base_scene_videos)
+        ]
 
-    with open(scenes_json_path, "w", encoding="utf-8") as f:
-        json.dump(scene_entries, f, ensure_ascii=False, indent=2)
-
-    os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
-    if has_uploaded_thumb and custom_thumb_img is not None:
-        fit_cover_rgb(custom_thumb_img, 1280, 720).save(thumb_path, "JPEG", quality=93, optimize=True)
-        print(f"Using user-uploaded photo as Custom YouTube Thumbnail -> {thumb_path}")
-    else:
-        build_cartoon_thumbnail(
-            os.path.join(ROOT, base_scene_images[0]),
+        reel_dur = build_vertical_reel(
+            scene_media_paths,
+            reel_script,
             meta_payload.get("thumbnail_left_text", "NEW "),
             meta_payload.get("thumbnail_right_text", "UPDATE?"),
-            thumb_path,
-            tamil_hook=meta_payload.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?"),
-            title_hint=meta_payload.get("title", ""),
+            music_path,
+            reel_mp4,
         )
+        print(f"[✓] Rendered Companion Reel/Short ({reel_dur:.1f}s, 1080x1920) -> {reel_mp4}")
 
-    # Auto-append accurate YouTube Chapter Timestamps (6 main chapters) & Tamil SEO footer if not present
-    base_desc = meta_payload.get("description", "").strip()
-    if "00:00" not in base_desc and "0:00" not in base_desc:
-        ch_lines = ["\n\n📌 முக்கிய பகுதிகள் (Chapters):"]
-        for idx_s, sc_raw in enumerate(raw_scenes):
-            ch_sec = int(round((total_dur / n_scenes) * idx_s))
-            mm, ss = divmod(ch_sec, 60)
-            stamp_clean = sc_raw.get("stamp", f"Part {idx_s+1}").replace("•", "-")
-            ch_lines.append(f"{mm:02d}:{ss:02d} - {stamp_clean}")
-        base_desc = (base_desc + "\n" + "\n".join(ch_lines)).strip()
-    if "#TheOneTechieTamil" not in base_desc:
-        base_desc += "\n\n🔔 Subscribe to The One Techie Tamil for deep-dive Tamil tech, AI, UK & global explainers!\n#TheOneTechieTamil #TamilTech #TamilNews #TamilExplainer"
-
-    base_tags = list(meta_payload.get("tags", []))
-    for default_tag in ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "Tamil News", "AI Tamil", "UK Tamil"]:
-        if default_tag not in base_tags:
-            base_tags.append(default_tag)
-
-    pinned_comment = meta_payload.get(
-        "pinned_comment",
-        "💬 இந்த வீடியோ பற்றிய உங்கள் கருத்துக்களை கீழே கமெண்ட்டில் பகிர்ந்து கொள்ளுங்கள்! "
-        "மேலும் முக்கிய டெக் & சர்வதேச செய்தி அப்டேட்டுகளுக்கு The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள்! 🔥\n\n"
-        "What are your thoughts on this? Share below!"
-    )
-
-    yt_meta = {
-        "title": meta_payload["title"],
-        "description": base_desc,
-        "tags": base_tags,
-        "categoryId": "25",
-        "privacyStatus": "public",
-        "defaultLanguage": "ta",
-        "defaultAudioLanguage": "ta",
-        "pinned_comment": pinned_comment,
-    }
-    with open(meta_json_path, "w", encoding="utf-8") as f:
-        json.dump(yt_meta, f, ensure_ascii=False, indent=2)
-
-    ensure_thriller_music(music_path)
-
-    # Render storyboard video:
-    # - Full-screen subscribe_bumper.mp4 ONLY at the intro channel welcome (Paragraph 2)
-    # - Mid-video subscribe callout (Paragraph 6) shows ONLY the sleek top pop-up Subscribe pill banner
-    bumper_path = os.path.join(OUT_DIR, "assets", "subscribe_bumper.mp4")
-    b_times = []
-    if intro_sub_time >= 0:
-        b_times.append(f"{intro_sub_time:.1f}")
-    story_cmd = [
-        sys.executable,
-        os.path.join(HERE, "build_story_video.py"),
-        "--scenes", scenes_json_path,
-        "--audio", mp3_path,
-        "--music", music_path,
-        "--music-vol", "0.14",
-        "--channel", "The One Techie Tamil",
-        "--mid-sub-time", f"{mid_sub_time:.1f}",
-        "--out", final_mp4,
-    ]
-    if os.path.exists(bumper_path) and b_times:
-        story_cmd.extend(["--bumper", bumper_path, "--bumper-times", ",".join(b_times)])
-
-    subprocess.run(story_cmd, cwd=ROOT, check=True)
-    print(f"[✓] Rendered 1080p Full Story Video -> {final_mp4}")
-
-    # Ensure thumbnail copy is available directly under output/ for seamless artifact packaging
-    flat_thumb = os.path.join(OUT_DIR, "cloud_thumbnail.jpg")
-    if os.path.exists(thumb_path) and thumb_path != flat_thumb:
-        try:
-            shutil.copyfile(thumb_path, flat_thumb)
-        except Exception:
-            pass
-
-    # Build Companion 9:16 Summary YouTube Short / Reel (reusing generated cartoon scenes)
-    reel_mp4 = os.path.join(OUT_DIR, "cloud_reel.mp4")
-    reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
-    reel_script = (meta_payload.get("reel_script_tamil") or "").strip()
-    if len(reel_script.split()) < 20:
-        paras = [p.strip() for p in script_tamil.split("\n\n") if p.strip()]
-        hook_p = paras[0] if paras else script_tamil[:240]
-        mid_p = paras[2] if len(paras) > 2 else ""
-        reel_script = (
-            f"{hook_p}\n\n"
-            f"{' '.join(mid_p.split()[:25])}\n\n"
-            "இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காமல் சப்ஸ்கிரைப் செய்யுங்கள்!"
+        # Build Reel Metadata
+        short_title_base = meta_payload["title"].split("|")[0].strip()
+        suffix = " #Shorts"
+        max_base_bytes = 98 - len(suffix.encode("utf-8"))
+        base_words = short_title_base.split()
+        kept_words = []
+        for w in base_words:
+            cand = " ".join(kept_words + [w])
+            if len(cand.encode("utf-8")) > max_base_bytes:
+                break
+            kept_words.append(w)
+        if kept_words:
+            short_title_base = " ".join(kept_words).rstrip("|-:, ")
+        else:
+            short_title_base = short_title_base.encode("utf-8")[:max_base_bytes].decode("utf-8", errors="ignore").strip()
+        short_title = f"{short_title_base}{suffix}"
+        short_desc = (
+            f"{reel_script}\n\n"
+            "#Shorts #TheOneTechieTamil #TamilShorts #TamilTech #TamilNews"
         )
-
-    reel_words = reel_script.split()
-    if len(reel_words) > 75:
-        reel_script = (
-            " ".join(reel_words[:58])
-            + " இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், சப்ஸ்கிரைப் செய்யுங்கள்!"
-        )
-
-    scene_media_paths = [
-        {
-            "image": os.path.join(ROOT, img_rel),
-            "video": os.path.join(ROOT, vid_rel) if vid_rel else "",
+        base_tags = list(meta_payload.get("tags", []))
+        reel_meta = {
+            "title": short_title,
+            "description": short_desc,
+            "tags": ["Shorts", "Tamil Shorts", "The One Techie Tamil", *base_tags[:6]],
+            "categoryId": "25",
+            "privacyStatus": "public",
+            "defaultLanguage": "ta",
+            "defaultAudioLanguage": "ta",
         }
-        for img_rel, vid_rel in zip(base_scene_images, base_scene_videos)
-    ]
+        with open(reel_meta_path, "w", encoding="utf-8") as f:
+            json.dump(reel_meta, f, ensure_ascii=False, indent=2)
 
-    reel_dur = build_vertical_reel(
-        scene_media_paths,
-        reel_script,
-        meta_payload.get("thumbnail_left_text", "NEW "),
-        meta_payload.get("thumbnail_right_text", "UPDATE?"),
-        music_path,
-        reel_mp4,
-    )
-    print(f"[✓] Rendered Companion Reel/Short ({reel_dur:.1f}s, 1080x1920) -> {reel_mp4}")
+        reel_data = {
+            "reel_mp4": reel_mp4,
+            "reel_meta_path": reel_meta_path,
+            "reel_script": reel_script,
+        }
+        reel_data_path = os.path.join(OUT_DIR, "cloud_reel_data.json")
+        with open(reel_data_path, "w", encoding="utf-8") as f:
+            json.dump(reel_data, f, ensure_ascii=False, indent=2)
 
-    # Build Reel Metadata
-    short_title_base = meta_payload["title"].split("|")[0].strip()
-    suffix = " #Shorts"
-    max_base_bytes = 98 - len(suffix.encode("utf-8"))
-    base_words = short_title_base.split()
-    kept_words = []
-    for w in base_words:
-        cand = " ".join(kept_words + [w])
-        if len(cand.encode("utf-8")) > max_base_bytes:
-            break
-        kept_words.append(w)
-    if kept_words:
-        short_title_base = " ".join(kept_words).rstrip("|-:, ")
-    else:
-        short_title_base = short_title_base.encode("utf-8")[:max_base_bytes].decode("utf-8", errors="ignore").strip()
-    short_title = f"{short_title_base}{suffix}"
-    short_desc = (
-        f"{reel_script}\n\n"
-        "#Shorts #TheOneTechieTamil #TamilShorts #TamilTech #TamilNews"
-    )
-    reel_meta = {
-        "title": short_title,
-        "description": short_desc,
-        "tags": ["Shorts", "Tamil Shorts", "The One Techie Tamil", *base_tags[:6]],
-        "categoryId": "25",
-        "privacyStatus": "public",
-        "defaultLanguage": "ta",
-        "defaultAudioLanguage": "ta",
-    }
-    with open(reel_meta_path, "w", encoding="utf-8") as f:
-        json.dump(reel_meta, f, ensure_ascii=False, indent=2)
+        # Also update cloud_platform_data.json if present
+        platform_data_path = os.path.join(OUT_DIR, "cloud_platform_data.json")
+        if os.path.exists(platform_data_path):
+            try:
+                with open(platform_data_path, "r", encoding="utf-8") as f:
+                    pdata = json.load(f)
+                pdata.update(reel_data)
+                with open(platform_data_path, "w", encoding="utf-8") as f:
+                    json.dump(pdata, f, ensure_ascii=False, indent=2)
+            except Exception:
+                pass
 
-    # Persist platform data so Job 2 (upload_platforms) can execute independently
-    platform_data = {
-        "issue_number": issue_number,
-        "meta_payload": meta_payload,
-        "final_mp4": final_mp4,
-        "thumb_path": flat_thumb if os.path.exists(flat_thumb) else thumb_path,
-        "meta_json_path": meta_json_path,
-        "scenes_json_path": scenes_json_path,
-        "reel_mp4": reel_mp4,
-        "reel_meta_path": reel_meta_path,
-        "reel_script": reel_script,
-        "pinned_comment": pinned_comment,
-        "has_moving_video": has_moving_video,
-        "len_uploaded_videos": len(uploaded_videos),
-        "has_uploaded_thumb": has_uploaded_thumb,
-        "n_uploaded_scenes": n_uploaded_scenes,
-        "has_uploaded_imgs": bool(uploaded_imgs),
-    }
-    platform_data_path = os.path.join(OUT_DIR, "cloud_platform_data.json")
-    with open(platform_data_path, "w", encoding="utf-8") as f:
-        json.dump(platform_data, f, ensure_ascii=False, indent=2)
+        if target == "reel" and render_only:
+            shutil.rmtree(scenes_dir, ignore_errors=True)
+            print("\n=======================================================")
+            print("[✓] RENDER_REEL COMPLETE: 9:16 Vertical Reel rendered and saved!")
+            print(f"    - Reel / Short: {reel_mp4} ({os.path.getsize(reel_mp4):,} bytes)")
+            print(f"    - Reel Metadata: {reel_meta_path}")
+            print("    Artifacts ready for upload_platforms job.")
+            print("=======================================================\n")
+            return
 
     shutil.rmtree(scenes_dir, ignore_errors=True)
 
@@ -3073,8 +3122,7 @@ def run_render_stage(issue_number: int, render_only: bool = False):
         print("[✓] RENDER_ONLY COMPLETE: All media rendered and saved!")
         print(f"    - Full Video: {final_mp4} ({os.path.getsize(final_mp4):,} bytes)")
         print(f"    - Reel / Short: {reel_mp4} ({os.path.getsize(reel_mp4):,} bytes)")
-        print(f"    - Metadata & Platform Data: {platform_data_path}")
-        print("    Artifacts are ready for Job 2 (upload_platforms).")
+        print("    Artifacts are ready for upload_platforms.")
         print("=======================================================\n")
         return
 
@@ -3083,22 +3131,47 @@ def run_render_stage(issue_number: int, render_only: bool = False):
 
 
 def run_upload_stage(issue_number: int):
-    """Job 2: Upload pre-rendered video artifacts to YouTube, YouTube Shorts, Instagram Reels & Facebook Reels."""
+    """Job 3: Upload pre-rendered video artifacts to YouTube, YouTube Shorts, Instagram Reels & Facebook Reels."""
     platform_data_path = os.path.join(OUT_DIR, "cloud_platform_data.json")
-    if not os.path.exists(platform_data_path):
-        raise RuntimeError(f"Missing platform data file: {platform_data_path}. Ensure render stage succeeded.")
+    reel_data_path = os.path.join(OUT_DIR, "cloud_reel_data.json")
 
-    with open(platform_data_path, "r", encoding="utf-8") as f:
-        pdata = json.load(f)
+    pdata = {}
+    if os.path.exists(platform_data_path):
+        try:
+            with open(platform_data_path, "r", encoding="utf-8") as f:
+                pdata.update(json.load(f))
+        except Exception as e:
+            print(f"Warning reading {platform_data_path}: {e}")
 
-    meta_payload = pdata["meta_payload"]
-    final_mp4 = pdata["final_mp4"]
-    meta_json_path = pdata["meta_json_path"]
-    thumb_path = pdata["thumb_path"]
+    if os.path.exists(reel_data_path):
+        try:
+            with open(reel_data_path, "r", encoding="utf-8") as f:
+                pdata.update(json.load(f))
+        except Exception as e:
+            print(f"Warning reading {reel_data_path}: {e}")
+
+    meta_payload = pdata.get("meta_payload")
+    if not meta_payload:
+        for cand_meta in (
+            os.path.join(OUT_DIR, "cloud_metadata.json"),
+            os.path.join(OUT_DIR, "cloud_reel_metadata.json"),
+        ):
+            if os.path.exists(cand_meta):
+                try:
+                    with open(cand_meta, "r", encoding="utf-8") as f:
+                        meta_payload = json.load(f)
+                    break
+                except Exception:
+                    pass
+    if not meta_payload:
+        meta_payload = {"title": "The One Techie Tamil Explainer"}
+
+    final_mp4 = pdata.get("final_mp4") or os.path.join(OUT_DIR, "cloud.mp4")
+    meta_json_path = pdata.get("meta_json_path") or os.path.join(OUT_DIR, "cloud_metadata.json")
+    thumb_path = pdata.get("thumb_path") or os.path.join(OUT_DIR, "cloud_thumbnail.jpg")
     pinned_comment = pdata.get("pinned_comment", "")
-    scenes_json_path = pdata.get("scenes_json_path", "")
-    reel_mp4 = pdata["reel_mp4"]
-    reel_meta_path = pdata["reel_meta_path"]
+    reel_mp4 = pdata.get("reel_mp4") or os.path.join(OUT_DIR, "cloud_reel.mp4")
+    reel_meta_path = pdata.get("reel_meta_path") or os.path.join(OUT_DIR, "cloud_reel_metadata.json")
     reel_script = pdata.get("reel_script", "")
 
     # Normalize paths in case artifact was extracted into local output/
@@ -3119,120 +3192,139 @@ def run_upload_stage(issue_number: int):
     if not os.path.exists(reel_meta_path):
         reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
 
-    # 1. Upload Full Video to YouTube Public
-    print(f"Uploading {final_mp4} to YouTube Public...")
-    up_cmd = [
-        sys.executable,
-        os.path.join(HERE, "upload_youtube.py"),
-        "--video", final_mp4,
-        "--meta", meta_json_path,
-        "--thumb", thumb_path,
-        "--comment", pinned_comment,
-    ]
-    up = subprocess.run(up_cmd, cwd=ROOT, capture_output=True, text=True, check=True)
-    print(up.stdout)
+    # 1. Upload Full Video to YouTube Public (if present)
+    vid = ""
+    yt_url = ""
+    if os.path.exists(final_mp4) and os.path.exists(meta_json_path):
+        print(f"Uploading {final_mp4} to YouTube Public...")
+        up_cmd = [
+            sys.executable,
+            os.path.join(HERE, "upload_youtube.py"),
+            "--video", final_mp4,
+            "--meta", meta_json_path,
+            "--thumb", thumb_path,
+            "--comment", pinned_comment,
+        ]
+        up = subprocess.run(up_cmd, cwd=ROOT, capture_output=True, text=True, check=True)
+        print(up.stdout)
 
-    m_vid = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up.stdout)
-    vid = m_vid.group(1) if m_vid else ""
-    yt_url = f"https://www.youtube.com/watch?v={vid}" if vid else "(check workflow logs)"
+        m_vid = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up.stdout)
+        vid = m_vid.group(1) if m_vid else ""
+        yt_url = f"https://www.youtube.com/watch?v={vid}" if vid else "(check workflow logs)"
+    else:
+        print(f"Note: Full story video ({final_mp4}) not present, skipping full video upload.")
 
     # 2. Update Reel Metadata with YouTube Watch Link and Upload to YouTube Shorts
     reel_url, reel_err = "", ""
-    try:
-        if os.path.exists(reel_meta_path):
-            with open(reel_meta_path, "r", encoding="utf-8") as f:
-                rm = json.load(f)
-            rm["description"] = f"🎬 முழு வீடியோ (Watch Full Video): {yt_url}\n\n" + rm.get("description", "")
-            with open(reel_meta_path, "w", encoding="utf-8") as f:
-                json.dump(rm, f, ensure_ascii=False, indent=2)
-
-        up_reel = subprocess.run(
-            [
-                sys.executable,
-                os.path.join(HERE, "upload_youtube.py"),
-                "--video", reel_mp4,
-                "--meta", reel_meta_path,
-            ],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        print(up_reel.stdout)
-        m_rv = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up_reel.stdout)
-        reel_vid = m_rv.group(1) if m_rv else ""
-        if reel_vid:
-            reel_url = f"https://www.youtube.com/shorts/{reel_vid}"
-    except subprocess.CalledProcessError as e:
-        err_lines = [ln.strip() for ln in ((e.stderr or "") + "\n" + (e.stdout or "")).splitlines() if ln.strip()]
-        reel_err = " | ".join(err_lines[-2:]) if err_lines else str(e)
-        print(f"Note: Companion YouTube Short upload failed: {e.stdout}\n{e.stderr}", file=sys.stderr)
-    except Exception as e:
-        reel_err = str(e)
-        print(f"Note: Companion YouTube Short upload skipped: {e}", file=sys.stderr)
-
-    # 3. Upload to Instagram Reels
-    ig_reel_url, ig_reel_err = "", ""
-    if os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip() and os.path.exists(reel_mp4):
+    if os.path.exists(reel_mp4):
         try:
-            ig_caption = (
-                f"{meta_payload['title'].split('|')[0].strip()} 🔥\n\n"
-                f"{reel_script}\n\n"
-                f"🎬 முழு வீடியோ YouTube-ல் (The One Techie Tamil): {yt_url}\n\n"
-                "#TheOneTechieTamil #TamilReels #TamilTech #TamilNews #UKTamil #AITamil #ReelsTamil"
-            )
-            ig_reel_url = upload_instagram_reel(reel_mp4, ig_caption)
-        except Exception as ie:
-            ig_reel_err = str(ie)
-            print(f"Note: Instagram Reel upload skipped/failed: {ie}", file=sys.stderr)
+            if os.path.exists(reel_meta_path):
+                with open(reel_meta_path, "r", encoding="utf-8") as f:
+                    rm = json.load(f)
+                if yt_url:
+                    rm["description"] = f"🎬 முழு வீடியோ (Watch Full Video): {yt_url}\n\n" + rm.get("description", "")
+                with open(reel_meta_path, "w", encoding="utf-8") as f:
+                    json.dump(rm, f, ensure_ascii=False, indent=2)
 
-    # 4. Upload to Facebook Page Reels
-    fb_reel_url, fb_reel_err = "", ""
-    has_fb_token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip() or os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()
-    if has_fb_token and os.path.exists(reel_mp4):
-        try:
-            fb_caption = (
-                f"{meta_payload['title'].split('|')[0].strip()} 🔥\n\n"
-                f"{reel_script}\n\n"
-                f"🎬 முழு வீடியோ YouTube-ல் (The One Techie Tamil): {yt_url}\n\n"
-                "#TheOneTechieTamil #FacebookReels #TamilReels #TamilTech #TamilNews #UKTamil #AITamil"
+            up_reel = subprocess.run(
+                [
+                    sys.executable,
+                    os.path.join(HERE, "upload_youtube.py"),
+                    "--video", reel_mp4,
+                    "--meta", reel_meta_path,
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
             )
-            fb_reel_url = upload_facebook_reel(reel_mp4, fb_caption)
-        except Exception as fe:
-            fb_reel_err = str(fe)
-            print(f"Note: Facebook Reel upload skipped/failed: {fe}", file=sys.stderr)
+            print(up_reel.stdout)
+            m_rv = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up_reel.stdout)
+            reel_vid = m_rv.group(1) if m_rv else ""
+            if reel_vid:
+                reel_url = f"https://www.youtube.com/shorts/{reel_vid}"
+        except subprocess.CalledProcessError as e:
+            err_lines = [ln.strip() for ln in ((e.stderr or "") + "\n" + (e.stdout or "")).splitlines() if ln.strip()]
+            reel_err = " | ".join(err_lines[-2:]) if err_lines else str(e)
+            print(f"Note: Companion YouTube Short upload failed: {e.stdout}\n{e.stderr}", file=sys.stderr)
+        except Exception as e:
+            reel_err = str(e)
+            print(f"Note: Companion YouTube Short upload skipped: {e}", file=sys.stderr)
 
-    reel_md = f"\n- **YouTube Short:** {reel_url}" if reel_url else (f"\n- **YouTube Short Note:** Skipped ({reel_err})" if reel_err else "")
-    ig_md = f"\n- **Instagram Reel:** {ig_reel_url}" if ig_reel_url else (f"\n- **Instagram Reel Note:** Skipped ({ig_reel_err})" if ig_reel_err else "")
-    fb_md = f"\n- **Facebook Reel:** {fb_reel_url}" if fb_reel_url else (f"\n- **Facebook Reel Note:** Skipped ({fb_reel_err})" if fb_reel_err else "")
+        # 3. Upload to Instagram Reels
+        ig_reel_url, ig_reel_err = "", ""
+        if os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip():
+            try:
+                watch_line = f"🎬 முழு வீடியோ YouTube-ல் (The One Techie Tamil): {yt_url}\n\n" if yt_url else ""
+                ig_caption = (
+                    f"{meta_payload.get('title', 'Tamil Tech News').split('|')[0].strip()} 🔥\n\n"
+                    f"{reel_script}\n\n"
+                    f"{watch_line}"
+                    "#TheOneTechieTamil #TamilReels #TamilTech #TamilNews #UKTamil #AITamil #ReelsTamil"
+                )
+                ig_reel_url = upload_instagram_reel(reel_mp4, ig_caption)
+            except Exception as ie:
+                ig_reel_err = str(ie)
+                print(f"Note: Instagram Reel upload skipped/failed: {ie}", file=sys.stderr)
+
+        # 4. Upload to Facebook Page Reels
+        fb_reel_url, fb_reel_err = "", ""
+        has_fb_token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip() or os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()
+        if has_fb_token:
+            try:
+                watch_line = f"🎬 முழு வீடியோ YouTube-ல் (The One Techie Tamil): {yt_url}\n\n" if yt_url else ""
+                fb_caption = (
+                    f"{meta_payload.get('title', 'Tamil Tech News').split('|')[0].strip()} 🔥\n\n"
+                    f"{reel_script}\n\n"
+                    f"{watch_line}"
+                    "#TheOneTechieTamil #FacebookReels #TamilReels #TamilTech #TamilNews #UKTamil #AITamil"
+                )
+                fb_reel_url = upload_facebook_reel(reel_mp4, fb_caption)
+            except Exception as fe:
+                fb_reel_err = str(fe)
+                print(f"Note: Facebook Reel upload skipped/failed: {fe}", file=sys.stderr)
+    else:
+        print(f"Note: Reel video ({reel_mp4}) not present, skipping Reel/Short uploads.")
+        ig_reel_url, ig_reel_err = "", ""
+        fb_reel_url, fb_reel_err = "", ""
+
+    watch_md = f"- **Watch Full Video:** {yt_url}\n" if yt_url else ""
+    studio_md = f"- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit\n" if vid else ""
+    reel_md = f"- **YouTube Short:** {reel_url}\n" if reel_url else (f"- **YouTube Short Note:** Skipped ({reel_err})\n" if reel_err else "")
+    ig_md = f"- **Instagram Reel:** {ig_reel_url}\n" if ig_reel_url else (f"- **Instagram Reel Note:** Skipped ({ig_reel_err})\n" if ig_reel_err else "")
+    fb_md = f"- **Facebook Reel:** {fb_reel_url}\n" if fb_reel_url else (f"- **Facebook Reel Note:** Skipped ({fb_reel_err})\n" if fb_reel_err else "")
     pics_note = (
-        f"\n- **Uploaded Media Used:** `{pdata.get('len_uploaded_videos', 0)} moving video(s)`"
-        + (" + `Custom Thumbnail Photo`" if pdata.get("has_uploaded_thumb") else "")
+        f"- **Uploaded Media Used:** `{pdata.get('len_uploaded_videos', 0)} moving video(s)`"
+        + (" + `Custom Thumbnail Photo`\n" if pdata.get("has_uploaded_thumb") else "\n")
         if pdata.get("has_moving_video")
         else (
-            f"\n- **Uploaded Pictures Used:** `{pdata.get('n_uploaded_scenes', 0)}/6 scenes`"
-            + (" + `Custom Thumbnail (#7)`" if pdata.get("has_uploaded_thumb") else "")
+            f"- **Uploaded Pictures Used:** `{pdata.get('n_uploaded_scenes', 0)}/6 scenes`"
+            + (" + `Custom Thumbnail (#7)`\n" if pdata.get("has_uploaded_thumb") else "\n")
             if pdata.get("has_uploaded_imgs")
             else ""
         )
     )
-    platforms_list = ["YouTube"]
+    platforms_list = []
+    if yt_url:
+        platforms_list.append("YouTube")
+    if reel_url:
+        platforms_list.append("Shorts")
     if ig_reel_url:
         platforms_list.append("Instagram")
     if fb_reel_url:
         platforms_list.append("Facebook")
-    platforms_str = " & ".join(platforms_list)
+    platforms_str = " & ".join(platforms_list) if platforms_list else "Platforms"
 
     post_issue_comment(
         issue_number,
-        f"🎉 **Uploaded to {platforms_str} (Public)!**\n\n- **Watch Full Video:** {yt_url}{reel_md}{ig_md}{fb_md}{pics_note}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
+        f"🎉 **Uploaded to {platforms_str} (Public)!**\n\n{watch_md}{reel_md}{ig_md}{fb_md}{pics_note}{studio_md}",
     )
     close_issue(issue_number)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["draft", "render", "render_only", "upload_only"], required=True)
+    ap.add_argument("--mode", choices=["draft", "render", "render_only", "render_full", "render_reel", "upload_only"], required=True)
     ap.add_argument("--issue", type=int, required=True)
     args = ap.parse_args()
 
@@ -3250,10 +3342,34 @@ def main():
             except Exception:
                 pass
             raise
+    elif args.mode == "render_full":
+        try:
+            run_render_stage(args.issue, render_only=True, target="full")
+        except Exception as e:
+            import traceback
+            tb = traceback.format_exc()[-1200:]
+            err_msg = f"❌ **Render Full Video Error:** `{e}`\n\n```text\n{tb}\n```"
+            try:
+                post_issue_comment(args.issue, err_msg)
+            except Exception:
+                pass
+            raise
+    elif args.mode == "render_reel":
+        try:
+            run_render_stage(args.issue, render_only=True, target="reel")
+        except Exception as e:
+            import traceback
+            tb = traceback.format_exc()[-1200:]
+            err_msg = f"❌ **Render Reel Error:** `{e}`\n\n```text\n{tb}\n```"
+            try:
+                post_issue_comment(args.issue, err_msg)
+            except Exception:
+                pass
+            raise
     else:
         render_only = (args.mode == "render_only")
         try:
-            run_render_stage(args.issue, render_only=render_only)
+            run_render_stage(args.issue, render_only=render_only, target="all")
         except Exception as e:
             import traceback
             tb = traceback.format_exc()[-1200:]

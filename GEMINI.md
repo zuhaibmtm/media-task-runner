@@ -19,7 +19,8 @@ Never change, swap, or experiment with core architecture or configuration settin
 - **Engine:** Native FFmpeg HarfBuzz ASS (`libass` + `libharfbuzz` with `Nirmala UI` on Windows and `Noto Sans Tamil UI` on Linux). Never route Tamil subtitle/text drawing through Pillow.
 - **Prosody Sync:** Tamil phonetic mora syllable weighting (*Nedil* = 2.0x, *Kuril* = 1.0x, *Pulli* = 0.3x, Acronyms = 1.6x) + 90ms anti-lag pre-roll sync.
 
-### 5. Two-Job Pipeline Architecture
-- Stage 2 (`/approve`) is strictly divided into:
-  1. `render_media` (~18 mins): Renders full video + Short with Knox voiceover and packages artifacts.
-  2. `upload_platforms` (needs: `render_media`, ~30s): Downloads pre-rendered artifacts and uploads to YouTube, Shorts, Instagram, and Facebook.
+### 5. Three-Job Parallel Pipeline Architecture
+- Stage 2 (`/approve`) is divided into parallel rendering and fast upload jobs:
+  1. `render_full_video` (~10 mins): Renders full 1080p video with Knox voiceover, thumbnail, metadata, and chapters. Packages `rendered-full-media-<issue>` artifact.
+  2. `render_reel` (~3 mins, runs in parallel with Job 1): Renders 9:16 vertical Reel/Short with Knox voiceover and HarfBuzz animated subtitles. Packages `rendered-reel-media-<issue>` artifact.
+  3. `upload_platforms` (needs: `[render_full_video, render_reel]`, ~30s): Downloads both pre-rendered artifacts and uploads to YouTube, YouTube Shorts, Instagram Reels, and Facebook Reels. If either job or upload fails, re-running only executes that specific piece without re-rendering everything.

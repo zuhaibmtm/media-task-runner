@@ -42,11 +42,11 @@ jobs:
         run: |
           python -u pipeline/cloud_mobile_pipeline.py --mode draft --issue ${{ github.event.issue.number }}
 
-  # STAGE 2 - JOB 1: Render MP3 + 1080p Storyboard Video + 9:16 Shorts (Knox Voiceover)
-  render_media:
+  # STAGE 2 - JOB 1: Render 1080p Storyboard Video & Custom Thumbnail (Parallel with Job 2)
+  render_full_video:
     if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '/approve')
     runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 40
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -66,7 +66,7 @@ jobs:
         run: |
           pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib
 
-      - name: Generate MP3 & Render Storyboard Video + Reel
+      - name: Render Full 1080p Storyboard Video & Thumbnail
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -78,26 +78,69 @@ jobs:
           ELEVENLABS_MODEL_ID: ${{ secrets.ELEVENLABS_MODEL_ID || 'eleven_multilingual_v2' }}
           COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
-          python -u pipeline/cloud_mobile_pipeline.py --mode render_only --issue ${{ github.event.issue.number }}
+          python -u pipeline/cloud_mobile_pipeline.py --mode render_full --issue ${{ github.event.issue.number }}
 
-      - name: Upload Rendered Media Artifacts
+      - name: Upload Full Video Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: rendered-media-${{ github.event.issue.number }}
+          name: rendered-full-media-${{ github.event.issue.number }}
           path: |
             output/cloud.mp4
             output/cloud_metadata.json
             output/cloud_thumbnail.jpg
             output/branding/cloud_thumbnail.jpg
-            output/cloud_reel.mp4
-            output/cloud_reel_metadata.json
             output/cloud_platform_data.json
           retention-days: 7
           if-no-files-found: error
 
-  # STAGE 2 - JOB 2: Upload Pre-Rendered Media to YouTube, YouTube Shorts, Instagram Reels & Facebook Reels
+  # STAGE 2 - JOB 2: Render 9:16 Companion Reel / Short with Knox Voiceover (Parallel with Job 1)
+  render_reel:
+    if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '/approve')
+    runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg & Tamil HarfBuzz Fonts (Noto Sans Tamil)
+        run: |
+          sudo apt-get update -y || true
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra fonts-noto-ui-core fonts-dejavu-core fontconfig || true
+          fc-cache -fv || true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: |
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib
+
+      - name: Render Vertical Reel & Shorts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TTS_VOICE: ${{ secrets.GEMINI_TTS_VOICE || 'Knox' }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          python -u pipeline/cloud_mobile_pipeline.py --mode render_reel --issue ${{ github.event.issue.number }}
+
+      - name: Upload Reel Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-reel-media-${{ github.event.issue.number }}
+          path: |
+            output/cloud_reel.mp4
+            output/cloud_reel_metadata.json
+            output/cloud_reel_data.json
+          retention-days: 7
+          if-no-files-found: error
+
+  # STAGE 2 - JOB 3: Upload Pre-Rendered Media to YouTube, YouTube Shorts, Instagram Reels & Facebook Reels
   upload_platforms:
-    needs: render_media
+    needs: [render_full_video, render_reel]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -113,10 +156,16 @@ jobs:
         run: |
           pip install --quiet google-api-python-client google-auth-oauthlib
 
-      - name: Download Rendered Media Artifacts
+      - name: Download Full Video Artifacts
         uses: actions/download-artifact@v4
         with:
-          name: rendered-media-${{ github.event.issue.number }}
+          name: rendered-full-media-${{ github.event.issue.number }}
+          path: output
+
+      - name: Download Reel Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: rendered-reel-media-${{ github.event.issue.number }}
           path: output
 
       - name: Upload to YouTube, Shorts, Instagram & Facebook
