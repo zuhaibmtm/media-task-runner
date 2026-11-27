@@ -1637,30 +1637,9 @@ def build_vertical_reel(
         import imageio_ffmpeg
         ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
 
-    # 1. Synthesize Reel Voiceover & capture Sentence Boundaries for perfect subtitle alignment
-    async def _gen_reel_voice(voice_name):
-        comm = edge_tts.Communicate(reel_script.strip(), voice_name, rate="+0%", pitch="+0Hz")
-        sentences = []
-        with open(reel_mp3, "wb") as f:
-            async for chunk in comm.stream():
-                if chunk["type"] == "audio":
-                    f.write(chunk["data"])
-                elif chunk["type"] == "SentenceBoundary":
-                    sentences.append({
-                        "text": chunk["text"],
-                        "start": chunk["offset"] / 10_000_000.0,
-                        "dur": chunk["duration"] / 10_000_000.0,
-                    })
-        return sentences
-
-    sentences = []
-    for candidate_voice in ("ta-IN-ValluvarNeural", "ta-SG-AnbuNeural"):
-        try:
-            sentences = asyncio.run(_gen_reel_voice(candidate_voice))
-            if os.path.exists(reel_mp3) and os.path.getsize(reel_mp3) > 1000:
-                break
-        except Exception as e:
-            print(f"Reel TTS voice {candidate_voice} note ({e}); trying next candidate...")
+    # 1. Synthesize Reel Voiceover using Knox (Google AI Studio Gemini Flash TTS)
+    reel_srt = os.path.join(OUT_DIR, "cloud_reel_transcript.srt")
+    est_dur, _, _ = asyncio.run(generate_tamil_tts(reel_script.strip(), reel_mp3, reel_srt))
 
     # Probe exact MP3 duration via ffmpeg so we never write frames past audio EOF
     probe_mp3 = subprocess.run(
@@ -1668,7 +1647,7 @@ def build_vertical_reel(
         capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     dm = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", probe_mp3.stderr)
-    exact_mp3_dur = (int(dm.group(1)) * 3600 + int(dm.group(2)) * 60 + float(dm.group(3))) if dm else 35.0
+    exact_mp3_dur = (int(dm.group(1)) * 3600 + int(dm.group(2)) * 60 + float(dm.group(3))) if dm else est_dur
     total_dur = min(58.0, max(1.0, exact_mp3_dur + 0.4))
 
     # 2. Build Native HarfBuzz ASS Subtitle File with Tamil Mora Syllable Weighting & 90ms Anti-Lag Sync
@@ -1722,11 +1701,26 @@ Dialogue: 0,0:00:00.00,{dur_str},TopHeadline,,0,0,0,,{{\\c&HFFFFFF&}}{p1} {{\\c&
 Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக்கம் YouTube சேனலில் பாருங்கள் 🔥  
 """
 
-    dialogue_lines = []
-    if not sentences:
-        words = reel_script.split()
-        if words:
-            sentences = [{"text": reel_script, "start": 0.0, "dur": total_dur}]
+    raw_sentences = [s.strip() for s in re.split(r"[.!?।\n]\s*", reel_script.strip()) if s.strip()]
+    if not raw_sentences:
+        raw_sentences = [reel_script.strip()]
+    all_words = reel_script.split()
+    total_script_weight = sum(_get_tamil_weight(w) for w in all_words) if all_words else 1.0
+
+    sentences = []
+    t_offset = 0.0
+    for stxt in raw_sentences:
+        s_words = stxt.split()
+        if not s_words:
+            continue
+        s_weight = sum(_get_tamil_weight(w) for w in s_words)
+        s_dur = exact_mp3_dur * (s_weight / total_script_weight)
+        sentences.append({
+            "text": stxt,
+            "start": t_offset,
+            "dur": s_dur,
+        })
+        t_offset += s_dur
 
     for s in sentences:
         raw_words = s.get("text", "").split()
@@ -2680,7 +2674,7 @@ def upload_facebook_reel(video_path: str, caption: str) -> str:
     return reel_url
 
 
-def run_render_stage(issue_number: int):
+def run_render_stage(issue_number: int, render_only: bool = False):
     comments = list_issue_comments(issue_number)
     script_tamil = ""
     meta_payload = None
@@ -2953,7 +2947,6 @@ def run_render_stage(issue_number: int):
     b_times = []
     if intro_sub_time >= 0:
         b_times.append(f"{intro_sub_time:.1f}")
-    # Note: Omit --srt to keep video clean and avoid voice/subtitle sync drift
     story_cmd = [
         sys.executable,
         os.path.join(HERE, "build_story_video.py"),
@@ -2969,200 +2962,256 @@ def run_render_stage(issue_number: int):
         story_cmd.extend(["--bumper", bumper_path, "--bumper-times", ",".join(b_times)])
 
     subprocess.run(story_cmd, cwd=ROOT, check=True)
+    print(f"[✓] Rendered 1080p Full Story Video -> {final_mp4}")
 
-    # Upload Full Video to YouTube as Public & Clean Up
+    # Ensure thumbnail copy is available directly under output/ for seamless artifact packaging
+    flat_thumb = os.path.join(OUT_DIR, "cloud_thumbnail.jpg")
+    if os.path.exists(thumb_path) and thumb_path != flat_thumb:
+        try:
+            shutil.copyfile(thumb_path, flat_thumb)
+        except Exception:
+            pass
+
+    # Build Companion 9:16 Summary YouTube Short / Reel (reusing generated cartoon scenes)
+    reel_mp4 = os.path.join(OUT_DIR, "cloud_reel.mp4")
+    reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
+    reel_script = (meta_payload.get("reel_script_tamil") or "").strip()
+    if len(reel_script.split()) < 20:
+        paras = [p.strip() for p in script_tamil.split("\n\n") if p.strip()]
+        hook_p = paras[0] if paras else script_tamil[:240]
+        mid_p = paras[2] if len(paras) > 2 else ""
+        reel_script = (
+            f"{hook_p}\n\n"
+            f"{' '.join(mid_p.split()[:25])}\n\n"
+            "இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காமல் சப்ஸ்கிரைப் செய்யுங்கள்!"
+        )
+
+    reel_words = reel_script.split()
+    if len(reel_words) > 75:
+        reel_script = (
+            " ".join(reel_words[:58])
+            + " இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், சப்ஸ்கிரைப் செய்யுங்கள்!"
+        )
+
+    scene_media_paths = [
+        {
+            "image": os.path.join(ROOT, img_rel),
+            "video": os.path.join(ROOT, vid_rel) if vid_rel else "",
+        }
+        for img_rel, vid_rel in zip(base_scene_images, base_scene_videos)
+    ]
+
+    reel_dur = build_vertical_reel(
+        scene_media_paths,
+        reel_script,
+        meta_payload.get("thumbnail_left_text", "NEW "),
+        meta_payload.get("thumbnail_right_text", "UPDATE?"),
+        music_path,
+        reel_mp4,
+    )
+    print(f"[✓] Rendered Companion Reel/Short ({reel_dur:.1f}s, 1080x1920) -> {reel_mp4}")
+
+    # Build Reel Metadata
+    short_title_base = meta_payload["title"].split("|")[0].strip()
+    suffix = " #Shorts"
+    max_base_bytes = 98 - len(suffix.encode("utf-8"))
+    base_words = short_title_base.split()
+    kept_words = []
+    for w in base_words:
+        cand = " ".join(kept_words + [w])
+        if len(cand.encode("utf-8")) > max_base_bytes:
+            break
+        kept_words.append(w)
+    if kept_words:
+        short_title_base = " ".join(kept_words).rstrip("|-:, ")
+    else:
+        short_title_base = short_title_base.encode("utf-8")[:max_base_bytes].decode("utf-8", errors="ignore").strip()
+    short_title = f"{short_title_base}{suffix}"
+    short_desc = (
+        f"{reel_script}\n\n"
+        "#Shorts #TheOneTechieTamil #TamilShorts #TamilTech #TamilNews"
+    )
+    reel_meta = {
+        "title": short_title,
+        "description": short_desc,
+        "tags": ["Shorts", "Tamil Shorts", "The One Techie Tamil", *base_tags[:6]],
+        "categoryId": "25",
+        "privacyStatus": "public",
+        "defaultLanguage": "ta",
+        "defaultAudioLanguage": "ta",
+    }
+    with open(reel_meta_path, "w", encoding="utf-8") as f:
+        json.dump(reel_meta, f, ensure_ascii=False, indent=2)
+
+    # Persist platform data so Job 2 (upload_platforms) can execute independently
+    platform_data = {
+        "issue_number": issue_number,
+        "meta_payload": meta_payload,
+        "final_mp4": final_mp4,
+        "thumb_path": flat_thumb if os.path.exists(flat_thumb) else thumb_path,
+        "meta_json_path": meta_json_path,
+        "scenes_json_path": scenes_json_path,
+        "reel_mp4": reel_mp4,
+        "reel_meta_path": reel_meta_path,
+        "reel_script": reel_script,
+        "pinned_comment": pinned_comment,
+        "has_moving_video": has_moving_video,
+        "len_uploaded_videos": len(uploaded_videos),
+        "has_uploaded_thumb": has_uploaded_thumb,
+        "n_uploaded_scenes": n_uploaded_scenes,
+        "has_uploaded_imgs": bool(uploaded_imgs),
+    }
+    platform_data_path = os.path.join(OUT_DIR, "cloud_platform_data.json")
+    with open(platform_data_path, "w", encoding="utf-8") as f:
+        json.dump(platform_data, f, ensure_ascii=False, indent=2)
+
+    shutil.rmtree(scenes_dir, ignore_errors=True)
+
+    if render_only:
+        print("\n=======================================================")
+        print("[✓] RENDER_ONLY COMPLETE: All media rendered and saved!")
+        print(f"    - Full Video: {final_mp4} ({os.path.getsize(final_mp4):,} bytes)")
+        print(f"    - Reel / Short: {reel_mp4} ({os.path.getsize(reel_mp4):,} bytes)")
+        print(f"    - Metadata & Platform Data: {platform_data_path}")
+        print("    Artifacts are ready for Job 2 (upload_platforms).")
+        print("=======================================================\n")
+        return
+
+    # If not render_only, execute upload stage directly (for backward compatibility / local runs)
+    run_upload_stage(issue_number)
+
+
+def run_upload_stage(issue_number: int):
+    """Job 2: Upload pre-rendered video artifacts to YouTube, YouTube Shorts, Instagram Reels & Facebook Reels."""
+    platform_data_path = os.path.join(OUT_DIR, "cloud_platform_data.json")
+    if not os.path.exists(platform_data_path):
+        raise RuntimeError(f"Missing platform data file: {platform_data_path}. Ensure render stage succeeded.")
+
+    with open(platform_data_path, "r", encoding="utf-8") as f:
+        pdata = json.load(f)
+
+    meta_payload = pdata["meta_payload"]
+    final_mp4 = pdata["final_mp4"]
+    meta_json_path = pdata["meta_json_path"]
+    thumb_path = pdata["thumb_path"]
+    pinned_comment = pdata.get("pinned_comment", "")
+    scenes_json_path = pdata.get("scenes_json_path", "")
+    reel_mp4 = pdata["reel_mp4"]
+    reel_meta_path = pdata["reel_meta_path"]
+    reel_script = pdata.get("reel_script", "")
+
+    # Normalize paths in case artifact was extracted into local output/
+    if not os.path.exists(final_mp4):
+        final_mp4 = os.path.join(OUT_DIR, "cloud.mp4")
+    if not os.path.exists(meta_json_path):
+        meta_json_path = os.path.join(OUT_DIR, "cloud_metadata.json")
+    if not os.path.exists(thumb_path):
+        for cand_thumb in (
+            os.path.join(OUT_DIR, "cloud_thumbnail.jpg"),
+            os.path.join(OUT_DIR, "branding", "cloud_thumbnail.jpg"),
+        ):
+            if os.path.exists(cand_thumb):
+                thumb_path = cand_thumb
+                break
+    if not os.path.exists(reel_mp4):
+        reel_mp4 = os.path.join(OUT_DIR, "cloud_reel.mp4")
+    if not os.path.exists(reel_meta_path):
+        reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
+
+    # 1. Upload Full Video to YouTube Public
+    print(f"Uploading {final_mp4} to YouTube Public...")
+    up_cmd = [
+        sys.executable,
+        os.path.join(HERE, "upload_youtube.py"),
+        "--video", final_mp4,
+        "--meta", meta_json_path,
+        "--thumb", thumb_path,
+        "--comment", pinned_comment,
+    ]
+    up = subprocess.run(up_cmd, cwd=ROOT, capture_output=True, text=True, check=True)
+    print(up.stdout)
+
+    m_vid = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up.stdout)
+    vid = m_vid.group(1) if m_vid else ""
+    yt_url = f"https://www.youtube.com/watch?v={vid}" if vid else "(check workflow logs)"
+
+    # 2. Update Reel Metadata with YouTube Watch Link and Upload to YouTube Shorts
+    reel_url, reel_err = "", ""
     try:
-        up = subprocess.run(
+        if os.path.exists(reel_meta_path):
+            with open(reel_meta_path, "r", encoding="utf-8") as f:
+                rm = json.load(f)
+            rm["description"] = f"🎬 முழு வீடியோ (Watch Full Video): {yt_url}\n\n" + rm.get("description", "")
+            with open(reel_meta_path, "w", encoding="utf-8") as f:
+                json.dump(rm, f, ensure_ascii=False, indent=2)
+
+        up_reel = subprocess.run(
             [
                 sys.executable,
                 os.path.join(HERE, "upload_youtube.py"),
-                "--video", final_mp4,
-                "--meta", meta_json_path,
-                "--thumb", thumb_path,
-                "--comment", pinned_comment,
-                "--cleanup",
-                "--cleanup-files", scenes_json_path,
+                "--video", reel_mp4,
+                "--meta", reel_meta_path,
             ],
             cwd=ROOT,
             capture_output=True,
             text=True,
             check=True,
         )
-        print(up.stdout)
+        print(up_reel.stdout)
+        m_rv = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up_reel.stdout)
+        reel_vid = m_rv.group(1) if m_rv else ""
+        if reel_vid:
+            reel_url = f"https://www.youtube.com/shorts/{reel_vid}"
     except subprocess.CalledProcessError as e:
-        print("UPLOAD STDOUT:\n", e.stdout)
-        print("UPLOAD STDERR:\n", e.stderr, file=sys.stderr)
-        raise
-
-    m_vid = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up.stdout)
-    vid = m_vid.group(1) if m_vid else ""
-    yt_url = f"https://www.youtube.com/watch?v={vid}" if vid else "(check workflow logs)"
-
-    # Build & Upload Companion 9:16 Summary YouTube Short + Instagram Reel + Facebook Reel (reusing generated cartoon scenes!)
-    reel_url = ""
-    reel_vid = ""
-    reel_err = ""
-    ig_reel_url = ""
-    ig_reel_err = ""
-    fb_reel_url = ""
-    fb_reel_err = ""
-    reel_mp4 = os.path.join(OUT_DIR, "cloud_reel.mp4")
-    reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
-    try:
-        reel_script = (meta_payload.get("reel_script_tamil") or "").strip()
-        if len(reel_script.split()) < 20:
-            # Fallback summary from Paragraph 1 + Paragraph 3 + CTA
-            paras = [p.strip() for p in script_tamil.split("\n\n") if p.strip()]
-            hook_p = paras[0] if paras else script_tamil[:240]
-            mid_p = paras[2] if len(paras) > 2 else ""
-            reel_script = (
-                f"{hook_p}\n\n"
-                f"{' '.join(mid_p.split()[:25])}\n\n"
-                "இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காமல் சப்ஸ்கிரைப் செய்யுங்கள்!"
-            )
-
-        # Keep reel_script concise (<= 75 words) so voiceover finishes cleanly under 55s without cutting off CTA
-        reel_words = reel_script.split()
-        if len(reel_words) > 75:
-            reel_script = (
-                " ".join(reel_words[:58])
-                + " இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், சப்ஸ்கிரைப் செய்யுங்கள்!"
-            )
-
-        scene_media_paths = [
-            {
-                "image": os.path.join(ROOT, img_rel),
-                "video": os.path.join(ROOT, vid_rel) if vid_rel else "",
-            }
-            for img_rel, vid_rel in zip(base_scene_images, base_scene_videos)
-        ]
-
-        reel_dur = build_vertical_reel(
-            scene_media_paths,
-            reel_script,
-            meta_payload.get("thumbnail_left_text", "NEW "),
-            meta_payload.get("thumbnail_right_text", "UPDATE?"),
-            music_path,
-            reel_mp4,
-        )
-        print(f"Rendered companion YouTube Short/Reel ({reel_dur:.1f}s, 1080x1920) -> {reel_mp4}")
-
-        # 1) Upload to YouTube Shorts (without --cleanup yet so Instagram Reel can use the same MP4!)
-        try:
-            short_title_base = meta_payload["title"].split("|")[0].strip()
-            suffix = " #Shorts"
-            max_base_bytes = 98 - len(suffix.encode("utf-8"))
-            base_words = short_title_base.split()
-            kept_words = []
-            for w in base_words:
-                cand = " ".join(kept_words + [w])
-                if len(cand.encode("utf-8")) > max_base_bytes:
-                    break
-                kept_words.append(w)
-            if kept_words:
-                short_title_base = " ".join(kept_words).rstrip("|-:, ")
-            else:
-                short_title_base = short_title_base.encode("utf-8")[:max_base_bytes].decode("utf-8", errors="ignore").strip()
-            short_title = f"{short_title_base}{suffix}"
-            short_desc = (
-                f"🎬 முழு வீடியோ (Watch Full Video): {yt_url}\n\n"
-                f"{reel_script}\n\n"
-                "#Shorts #TheOneTechieTamil #TamilShorts #TamilTech #TamilNews"
-            )
-            reel_meta = {
-                "title": short_title,
-                "description": short_desc,
-                "tags": ["Shorts", "Tamil Shorts", "The One Techie Tamil", *base_tags[:6]],
-                "categoryId": "25",
-                "privacyStatus": "public",
-                "defaultLanguage": "ta",
-                "defaultAudioLanguage": "ta",
-            }
-            with open(reel_meta_path, "w", encoding="utf-8") as f:
-                json.dump(reel_meta, f, ensure_ascii=False, indent=2)
-
-            up_reel = subprocess.run(
-                [
-                    sys.executable,
-                    os.path.join(HERE, "upload_youtube.py"),
-                    "--video", reel_mp4,
-                    "--meta", reel_meta_path,
-                ],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            print(up_reel.stdout)
-            m_rv = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up_reel.stdout)
-            reel_vid = m_rv.group(1) if m_rv else ""
-            if reel_vid:
-                reel_url = f"https://www.youtube.com/shorts/{reel_vid}"
-        except subprocess.CalledProcessError as e:
-            err_lines = [ln.strip() for ln in ((e.stderr or "") + "\n" + (e.stdout or "")).splitlines() if ln.strip()]
-            reel_err = " | ".join(err_lines[-2:]) if err_lines else str(e)
-            print(f"Note: Companion YouTube Short upload failed: {e.stdout}\n{e.stderr}", file=sys.stderr)
-        except Exception as e:
-            reel_err = str(e)
-            print(f"Note: Companion YouTube Short upload skipped: {e}", file=sys.stderr)
-
-        # 2) Upload the same 9:16 MP4 to Instagram Reels (if INSTAGRAM_ACCESS_TOKEN secret is configured)
-        if os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip() and os.path.exists(reel_mp4):
-            try:
-                ig_caption = (
-                    f"{meta_payload['title'].split('|')[0].strip()} 🔥\n\n"
-                    f"{reel_script}\n\n"
-                    f"🎬 முழு வீடியோ YouTube-ல் (The One Techie Tamil): {yt_url}\n\n"
-                    "#TheOneTechieTamil #TamilReels #TamilTech #TamilNews #UKTamil #AITamil #ReelsTamil"
-                )
-                ig_reel_url = upload_instagram_reel(reel_mp4, ig_caption)
-            except Exception as ie:
-                ig_reel_err = str(ie)
-                print(f"Note: Instagram Reel upload skipped/failed: {ie}", file=sys.stderr)
-
-        # 3) Upload the same 9:16 MP4 to Facebook Page Reels (Page ID: 61596807849275 for Reels Monetization)
-        has_fb_token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip() or os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()
-        if has_fb_token and os.path.exists(reel_mp4):
-            try:
-                fb_caption = (
-                    f"{meta_payload['title'].split('|')[0].strip()} 🔥\n\n"
-                    f"{reel_script}\n\n"
-                    f"🎬 முழு வீடியோ YouTube-ல் (The One Techie Tamil): {yt_url}\n\n"
-                    "#TheOneTechieTamil #FacebookReels #TamilReels #TamilTech #TamilNews #UKTamil #AITamil"
-                )
-                fb_reel_url = upload_facebook_reel(reel_mp4, fb_caption)
-            except Exception as fe:
-                fb_reel_err = str(fe)
-                print(f"Note: Facebook Reel upload skipped/failed: {fe}", file=sys.stderr)
+        err_lines = [ln.strip() for ln in ((e.stderr or "") + "\n" + (e.stdout or "")).splitlines() if ln.strip()]
+        reel_err = " | ".join(err_lines[-2:]) if err_lines else str(e)
+        print(f"Note: Companion YouTube Short upload failed: {e.stdout}\n{e.stderr}", file=sys.stderr)
     except Exception as e:
         reel_err = str(e)
-        print(f"Note: Companion Reel render failed: {e}", file=sys.stderr)
-    finally:
-        for rf in (
-            reel_mp4,
-            reel_meta_path,
-            os.path.join(OUT_DIR, "cloud_reel_voiceover.mp3"),
-            os.path.join(OUT_DIR, "cloud_reel_transcript.srt"),
-        ):
-            if os.path.exists(rf):
-                try:
-                    os.remove(rf)
-                except OSError:
-                    pass
+        print(f"Note: Companion YouTube Short upload skipped: {e}", file=sys.stderr)
 
-    shutil.rmtree(scenes_dir, ignore_errors=True)
+    # 3. Upload to Instagram Reels
+    ig_reel_url, ig_reel_err = "", ""
+    if os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip() and os.path.exists(reel_mp4):
+        try:
+            ig_caption = (
+                f"{meta_payload['title'].split('|')[0].strip()} 🔥\n\n"
+                f"{reel_script}\n\n"
+                f"🎬 முழு வீடியோ YouTube-ல் (The One Techie Tamil): {yt_url}\n\n"
+                "#TheOneTechieTamil #TamilReels #TamilTech #TamilNews #UKTamil #AITamil #ReelsTamil"
+            )
+            ig_reel_url = upload_instagram_reel(reel_mp4, ig_caption)
+        except Exception as ie:
+            ig_reel_err = str(ie)
+            print(f"Note: Instagram Reel upload skipped/failed: {ie}", file=sys.stderr)
+
+    # 4. Upload to Facebook Page Reels
+    fb_reel_url, fb_reel_err = "", ""
+    has_fb_token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip() or os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()
+    if has_fb_token and os.path.exists(reel_mp4):
+        try:
+            fb_caption = (
+                f"{meta_payload['title'].split('|')[0].strip()} 🔥\n\n"
+                f"{reel_script}\n\n"
+                f"🎬 முழு வீடியோ YouTube-ல் (The One Techie Tamil): {yt_url}\n\n"
+                "#TheOneTechieTamil #FacebookReels #TamilReels #TamilTech #TamilNews #UKTamil #AITamil"
+            )
+            fb_reel_url = upload_facebook_reel(reel_mp4, fb_caption)
+        except Exception as fe:
+            fb_reel_err = str(fe)
+            print(f"Note: Facebook Reel upload skipped/failed: {fe}", file=sys.stderr)
 
     reel_md = f"\n- **YouTube Short:** {reel_url}" if reel_url else (f"\n- **YouTube Short Note:** Skipped ({reel_err})" if reel_err else "")
     ig_md = f"\n- **Instagram Reel:** {ig_reel_url}" if ig_reel_url else (f"\n- **Instagram Reel Note:** Skipped ({ig_reel_err})" if ig_reel_err else "")
     fb_md = f"\n- **Facebook Reel:** {fb_reel_url}" if fb_reel_url else (f"\n- **Facebook Reel Note:** Skipped ({fb_reel_err})" if fb_reel_err else "")
     pics_note = (
-        f"\n- **Uploaded Media Used:** `{len(uploaded_videos)} moving video(s)`"
-        + (" + `Custom Thumbnail Photo`" if has_uploaded_thumb else "")
-        if has_moving_video
+        f"\n- **Uploaded Media Used:** `{pdata.get('len_uploaded_videos', 0)} moving video(s)`"
+        + (" + `Custom Thumbnail Photo`" if pdata.get("has_uploaded_thumb") else "")
+        if pdata.get("has_moving_video")
         else (
-            f"\n- **Uploaded Pictures Used:** `{n_uploaded_scenes}/6 scenes`"
-            + (" + `Custom Thumbnail (#7)`" if has_uploaded_thumb else "")
-            if uploaded_imgs
+            f"\n- **Uploaded Pictures Used:** `{pdata.get('n_uploaded_scenes', 0)}/6 scenes`"
+            + (" + `Custom Thumbnail (#7)`" if pdata.get("has_uploaded_thumb") else "")
+            if pdata.get("has_uploaded_imgs")
             else ""
         )
     )
@@ -3182,15 +3231,28 @@ def run_render_stage(issue_number: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["draft", "render"], required=True)
+    ap.add_argument("--mode", choices=["draft", "render", "render_only", "upload_only"], required=True)
     ap.add_argument("--issue", type=int, required=True)
     args = ap.parse_args()
 
     if args.mode == "draft":
         run_draft_stage(args.issue)
-    else:
+    elif args.mode == "upload_only":
         try:
-            run_render_stage(args.issue)
+            run_upload_stage(args.issue)
+        except Exception as e:
+            import traceback
+            tb = traceback.format_exc()[-1200:]
+            err_msg = f"❌ **Upload Stage Error:** `{e}`\n\n```text\n{tb}\n```"
+            try:
+                post_issue_comment(args.issue, err_msg)
+            except Exception:
+                pass
+            raise
+    else:
+        render_only = (args.mode == "render_only")
+        try:
+            run_render_stage(args.issue, render_only=render_only)
         except Exception as e:
             import traceback
             tb = traceback.format_exc()[-1200:]
