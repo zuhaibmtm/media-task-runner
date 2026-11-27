@@ -14,10 +14,7 @@ from base64 import b64encode
 from google_auth_oauthlib.flow import InstalledAppFlow
 from nacl import encoding, public
 
-SCOPES = [
-    "https://www.googleapis.com/auth/youtube.upload",
-    "https://www.googleapis.com/auth/youtube.force-ssl",
-]
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 HERE = os.path.dirname(os.path.abspath(__file__))
 SECRETS_PATH = os.path.join(HERE, "client_secrets.json")
 TOKEN_PATH = os.path.join(HERE, "token.json")

@@ -16,10 +16,7 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-SCOPES = [
-    "https://www.googleapis.com/auth/youtube.upload",
-    "https://www.googleapis.com/auth/youtube.force-ssl",
-]
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SECRETS = os.path.join(HERE, "client_secrets.json")
 TOKEN_PATH = os.path.join(HERE, "token.json")
@@ -31,7 +28,8 @@ def get_youtube_service(secrets_path):
         with open(TOKEN_PATH, "w", encoding="utf-8") as fh:
             fh.write(env_token)
 
-    creds = Credentials.from_authorized_user_file(TOKEN_PATH, SCOPES) if os.path.exists(TOKEN_PATH) else None
+    # Load credentials using the scopes actually granted in the token file (avoids invalid_scope refresh failure)
+    creds = Credentials.from_authorized_user_file(TOKEN_PATH) if os.path.exists(TOKEN_PATH) else None
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             try:
