@@ -81,15 +81,15 @@ def main():
         print(f"Error: {SECRETS_PATH} not found!", file=sys.stderr)
         sys.exit(1)
 
-    print("=" * 60)
-    print("YouTube OAuth Authorization")
-    print("=" * 60)
-    print("Starting local authorization server...")
+    print("=" * 60, flush=True)
+    print("YouTube OAuth Authorization", flush=True)
+    print("=" * 60, flush=True)
+    print("Starting local authorization server on port 8765...", flush=True)
     flow = InstalledAppFlow.from_client_secrets_file(SECRETS_PATH, SCOPES)
     creds = flow.run_local_server(
         port=8765,
         open_browser=True,
-        authorization_prompt_message="If your browser did not open automatically, open this URL:\n{url}\n",
+        authorization_prompt_message="\n👉 PLEASE OPEN THIS URL IN YOUR BROWSER TO AUTHORIZE:\n{url}\n\nWaiting for authorization...",
     )
 
     token_json = creds.to_json()
