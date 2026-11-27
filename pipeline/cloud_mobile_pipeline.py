@@ -2499,36 +2499,34 @@ def upload_instagram_reel(video_path: str, caption: str) -> str:
     api_host = "graph.instagram.com" if ig_token.startswith("IG") else "graph.facebook.com"
     api_ver = "v21.0"
 
-    # Auto-discover numeric Instagram Professional User ID if not provided
-    if not ig_user_id or not ig_user_id.isdigit():
-        if api_host == "graph.instagram.com":
+    # Auto-discover numeric Instagram Professional User ID from the token
+    discovered_id = ""
+    if api_host == "graph.instagram.com":
+        try:
             me_url = f"https://{api_host}/{api_ver}/me?fields=user_id,id,username&access_token={urllib.parse.quote(ig_token)}"
             me = _ig_json_request("GET", me_url)
-            ig_user_id = str(me.get("user_id") or me.get("id") or "").strip()
-            print(f"Resolved Instagram account @{me.get('username', '')} -> ID {ig_user_id}")
-        else:
-            try:
-                acc_url = f"https://{api_host}/{api_ver}/me/accounts?fields=instagram_business_account{{id,username}}&access_token={urllib.parse.quote(ig_token)}"
-                acc = _ig_json_request("GET", acc_url)
-                for page in acc.get("data", []):
-                    iba = page.get("instagram_business_account") or {}
-                    if iba.get("id"):
-                        ig_user_id = str(iba["id"]).strip()
-                        print(f"Resolved Instagram Business account @{iba.get('username', '')} -> ID {ig_user_id}")
-                        break
-            except Exception:
-                pass
-            if not ig_user_id:
-                # Unified Login fallback (Instagram account without Facebook Page)
-                uni_url = f"https://{api_host}/{api_ver}/me/instagram_accounts?fields=id,username&access_token={urllib.parse.quote(ig_token)}"
-                uni = _ig_json_request("GET", uni_url)
-                for ia in uni.get("data", []):
-                    if ia.get("id"):
-                        ig_user_id = str(ia["id"]).strip()
-                        print(f"Resolved Unified Instagram account @{ia.get('username', '')} -> ID {ig_user_id}")
-                        break
-    if not ig_user_id:
-        raise RuntimeError("Could not resolve INSTAGRAM_USER_ID; please set INSTAGRAM_USER_ID secret.")
+            discovered_id = str(me.get("user_id") or me.get("id") or "").strip()
+            if discovered_id:
+                print(f"Resolved Instagram account @{me.get('username', '')} -> ID {discovered_id}")
+        except Exception as e:
+            print(f"Note: Instagram /me lookup: {e}")
+    else:
+        try:
+            acc_url = f"https://{api_host}/{api_ver}/me/accounts?fields=instagram_business_account{{id,username}}&access_token={urllib.parse.quote(ig_token)}"
+            acc = _ig_json_request("GET", acc_url)
+            for page in acc.get("data", []):
+                iba = page.get("instagram_business_account") or {}
+                if iba.get("id"):
+                    discovered_id = str(iba["id"]).strip()
+                    print(f"Resolved linked Instagram Business account @{iba.get('username', '')} -> ID {discovered_id}")
+                    break
+        except Exception as e:
+            print(f"Note: Instagram Business lookup: {e}")
+
+    if discovered_id:
+        ig_user_id = discovered_id
+    elif not ig_user_id:
+        raise RuntimeError("Could not resolve Instagram Business ID. Please ensure your Instagram Professional account is linked to your Facebook Page.")
 
     # 1. Initialize Resumable Reels Container (no external public video hosting needed!)
     init_url = f"https://{api_host}/{api_ver}/{ig_user_id}/media"
