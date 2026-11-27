@@ -2479,6 +2479,93 @@ def upload_instagram_reel(video_path: str, caption: str) -> str:
     return permalink
 
 
+def upload_facebook_reel(video_path: str, caption: str) -> str:
+    """Upload vertical 9:16 MP4 directly to Facebook Page Reels for monetization via official Meta Graph API."""
+    fb_token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip()
+    page_id = os.environ.get("FACEBOOK_PAGE_ID", "").strip() or "61596807849275"
+    ig_token = os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()
+    api_ver = "v21.0"
+
+    # Auto-discover page token from INSTAGRAM_ACCESS_TOKEN if not explicitly provided
+    if not fb_token and ig_token and not ig_token.startswith("IG"):
+        try:
+            acc_url = f"https://graph.facebook.com/{api_ver}/me/accounts?fields=id,name,access_token&access_token={urllib.parse.quote(ig_token)}"
+            acc = _ig_json_request("GET", acc_url)
+            for page in acc.get("data", []):
+                pid = str(page.get("id") or "").strip()
+                if pid == page_id:
+                    fb_token = page.get("access_token", "").strip()
+                    print(f"Auto-resolved Facebook Page '{page.get('name')}' (ID {page_id}) access token from INSTAGRAM_ACCESS_TOKEN")
+                    break
+            if not fb_token and acc.get("data"):
+                first = acc["data"][0]
+                fb_token = first.get("access_token", "").strip()
+                page_id = str(first.get("id") or "").strip()
+                print(f"Using Facebook Page '{first.get('name')}' (ID {page_id}) access token")
+        except Exception as e:
+            print(f"Note: Could not auto-resolve Facebook Page from INSTAGRAM_ACCESS_TOKEN: {e}")
+
+    if not fb_token:
+        print("Note: FACEBOOK_PAGE_ACCESS_TOKEN not configured; skipping Facebook Reel upload.")
+        return ""
+
+    if not os.path.exists(video_path):
+        raise FileNotFoundError(f"Video file not found: {video_path}")
+
+    with open(video_path, "rb") as vf:
+        video_bytes = vf.read()
+
+    # Step 1: Initialize Reel upload session
+    init_url = f"https://graph.facebook.com/{api_ver}/{page_id}/video_reels"
+    init_resp = _ig_json_request(
+        "POST",
+        init_url,
+        payload={
+            "upload_phase": "start",
+            "access_token": fb_token,
+        },
+    )
+    video_id = str(init_resp.get("video_id") or "").strip()
+    upload_url = init_resp.get("upload_url", "").strip()
+    if not video_id or not upload_url:
+        raise RuntimeError(f"Facebook Reels init failed: {init_resp}")
+
+    print(f"Initialized Facebook Reel (ID: {video_id}). Uploading {len(video_bytes)//1024} KB to Meta rupload...")
+
+    # Step 2: Stream binary video bytes to Meta rupload endpoint
+    _ig_json_request(
+        "POST",
+        upload_url,
+        raw_bytes=video_bytes,
+        extra_headers={
+            "Authorization": f"OAuth {fb_token}",
+            "offset": "0",
+            "file_size": str(len(video_bytes)),
+            "Content-Type": "application/octet-stream",
+        },
+    )
+    print("Uploaded Reel bytes to Facebook. Publishing Reel to feed...")
+
+    # Step 3: Finish and Publish Reel
+    finish_resp = _ig_json_request(
+        "POST",
+        init_url,
+        payload={
+            "upload_phase": "finish",
+            "video_id": video_id,
+            "video_state": "PUBLISHED",
+            "description": caption[:5000],
+            "access_token": fb_token,
+        },
+    )
+    if finish_resp.get("success") is False:
+        raise RuntimeError(f"Facebook Reels publish failed: {finish_resp}")
+
+    reel_url = f"https://www.facebook.com/reel/{video_id}"
+    print(f"Published Facebook Reel! Link: {reel_url}")
+    return reel_url
+
+
 def run_render_stage(issue_number: int):
     comments = list_issue_comments(issue_number)
     script_tamil = ""
@@ -2788,12 +2875,14 @@ def run_render_stage(issue_number: int):
     vid = m_vid.group(1) if m_vid else ""
     yt_url = f"https://www.youtube.com/watch?v={vid}" if vid else "(check workflow logs)"
 
-    # Build & Upload Companion 9:16 Summary YouTube Short + Instagram Reel (reusing generated cartoon scenes!)
+    # Build & Upload Companion 9:16 Summary YouTube Short + Instagram Reel + Facebook Reel (reusing generated cartoon scenes!)
     reel_url = ""
     reel_vid = ""
     reel_err = ""
     ig_reel_url = ""
     ig_reel_err = ""
+    fb_reel_url = ""
+    fb_reel_err = ""
     reel_mp4 = os.path.join(OUT_DIR, "cloud_reel.mp4")
     reel_meta_path = os.path.join(OUT_DIR, "cloud_reel_metadata.json")
     try:
@@ -2907,6 +2996,21 @@ def run_render_stage(issue_number: int):
             except Exception as ie:
                 ig_reel_err = str(ie)
                 print(f"Note: Instagram Reel upload skipped/failed: {ie}", file=sys.stderr)
+
+        # 3) Upload the same 9:16 MP4 to Facebook Page Reels (Page ID: 61596807849275 for Reels Monetization)
+        has_fb_token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip() or os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()
+        if has_fb_token and os.path.exists(reel_mp4):
+            try:
+                fb_caption = (
+                    f"{meta_payload['title'].split('|')[0].strip()} 🔥\n\n"
+                    f"{reel_script}\n\n"
+                    f"🎬 முழு வீடியோ YouTube-ல் (The One Techie Tamil): {yt_url}\n\n"
+                    "#TheOneTechieTamil #FacebookReels #TamilReels #TamilTech #TamilNews #UKTamil #AITamil"
+                )
+                fb_reel_url = upload_facebook_reel(reel_mp4, fb_caption)
+            except Exception as fe:
+                fb_reel_err = str(fe)
+                print(f"Note: Facebook Reel upload skipped/failed: {fe}", file=sys.stderr)
     except Exception as e:
         reel_err = str(e)
         print(f"Note: Companion Reel render failed: {e}", file=sys.stderr)
@@ -2927,6 +3031,7 @@ def run_render_stage(issue_number: int):
 
     reel_md = f"\n- **YouTube Short:** {reel_url}" if reel_url else (f"\n- **YouTube Short Note:** Skipped ({reel_err})" if reel_err else "")
     ig_md = f"\n- **Instagram Reel:** {ig_reel_url}" if ig_reel_url else (f"\n- **Instagram Reel Note:** Skipped ({ig_reel_err})" if ig_reel_err else "")
+    fb_md = f"\n- **Facebook Reel:** {fb_reel_url}" if fb_reel_url else (f"\n- **Facebook Reel Note:** Skipped ({fb_reel_err})" if fb_reel_err else "")
     pics_note = (
         f"\n- **Uploaded Media Used:** `{len(uploaded_videos)} moving video(s)`"
         + (" + `Custom Thumbnail Photo`" if has_uploaded_thumb else "")
@@ -2938,9 +3043,16 @@ def run_render_stage(issue_number: int):
             else ""
         )
     )
+    platforms_list = ["YouTube"]
+    if ig_reel_url:
+        platforms_list.append("Instagram")
+    if fb_reel_url:
+        platforms_list.append("Facebook")
+    platforms_str = " & ".join(platforms_list)
+
     post_issue_comment(
         issue_number,
-        f"🎉 **Uploaded to YouTube{' & Instagram' if ig_reel_url else ''} (Public)!**\n\n- **Watch Full Video:** {yt_url}{reel_md}{ig_md}{pics_note}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
+        f"🎉 **Uploaded to {platforms_str} (Public)!**\n\n- **Watch Full Video:** {yt_url}{reel_md}{ig_md}{fb_md}{pics_note}\n- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit",
     )
     close_issue(issue_number)
 
