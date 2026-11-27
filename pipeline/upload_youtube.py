@@ -31,8 +31,24 @@ def get_youtube_service(secrets_path):
     creds = Credentials.from_authorized_user_file(TOKEN_PATH, SCOPES) if os.path.exists(TOKEN_PATH) else None
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-        else:
+            try:
+                creds.refresh(Request())
+            except Exception as e:
+                print(f"[!] YouTube token refresh failed: {e}", file=sys.stderr)
+                if os.environ.get("GITHUB_ACTIONS"):
+                    print(
+                        "\n=======================================================\n"
+                        "CRITICAL: YOUTUBE_TOKEN_JSON in GitHub Secrets has expired or been revoked.\n"
+                        "To fix: Run 'python pipeline/auth_youtube.py' locally to generate a fresh token\n"
+                        "and automatically sync it to GitHub Secrets.\n"
+                        "Also ensure Google Cloud OAuth Consent Screen is set to 'In production'\n"
+                        "(Publish App) to prevent tokens from expiring after 7 days.\n"
+                        "=======================================================\n",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
+                creds = None
+        if not creds:
             if not os.path.exists(secrets_path):
                 print(
                     f"\nMissing OAuth file: {secrets_path}\n"
