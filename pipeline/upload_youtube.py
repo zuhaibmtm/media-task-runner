@@ -16,7 +16,10 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
+]
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SECRETS = os.path.join(HERE, "client_secrets.json")
 TOKEN_PATH = os.path.join(HERE, "token.json")
@@ -136,11 +139,39 @@ def sanitize_youtube_metadata(meta: dict) -> dict:
     }
 
 
+def post_discussion_comment(youtube, video_id: str, comment_text: str):
+    """Post creator discussion question at the top of the video comments."""
+    if not comment_text or not video_id:
+        return None
+    try:
+        req = youtube.commentThreads().insert(
+            part="snippet",
+            body={
+                "snippet": {
+                    "videoId": video_id,
+                    "topLevelComment": {
+                        "snippet": {
+                            "textOriginal": comment_text.strip()
+                        }
+                    }
+                }
+            }
+        )
+        resp = req.execute()
+        cid = resp.get("id", "")
+        print(f"Posted creator discussion comment on video {video_id} (ID: {cid})")
+        return cid
+    except Exception as e:
+        print(f"Note: Could not post discussion comment automatically ({e}). Ensure token has youtube.force-ssl scope.")
+        return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", required=True, help="Path to MP4 file")
     ap.add_argument("--meta", required=True, help="Path to metadata.json")
     ap.add_argument("--thumb", default="", help="Optional path to custom thumbnail PNG/JPG")
+    ap.add_argument("--comment", default="", help="Optional creator engagement / discussion comment to post")
     ap.add_argument("--secrets", default=DEFAULT_SECRETS, help="Path to client_secrets.json")
     ap.add_argument("--cleanup", action="store_true", help="Delete uploaded video & related generated files after upload succeeds")
     ap.add_argument("--cleanup-files", nargs="*", default=[], help="Extra files to delete when --cleanup is set")
@@ -186,6 +217,12 @@ def main():
             print(f"Custom thumbnail set: {args.thumb}")
         except Exception as e:
             print(f"Note: Could not set custom thumbnail automatically ({e}). Verify your phone number in YouTube Studio to enable custom thumbnails.")
+
+    # Post Creator Engagement Discussion Comment if provided or in metadata
+    comm_to_post = args.comment or raw_meta.get("pinned_comment") or raw_meta.get("discussion_comment")
+    if comm_to_post:
+        post_discussion_comment(youtube, vid, comm_to_post)
+
     print(f"Studio link: https://studio.youtube.com/video/{vid}/edit")
 
     if args.cleanup:

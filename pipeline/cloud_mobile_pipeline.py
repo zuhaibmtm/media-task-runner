@@ -1626,31 +1626,140 @@ def build_vertical_reel(
     music_path: str,
     out_mp4: str,
 ) -> float:
-    """Render a 1080x1920 (9:16) ~35s vertical Tamil YouTube Short / Reel reusing the full video's cartoon scenes."""
+    """Render a 1080x1920 (9:16) ~35s vertical Tamil YouTube Short / Reel with HarfBuzz ASS viral subtitles & SFX."""
     W, H, FPS = 1080, 1920, 24
     reel_mp3 = os.path.join(OUT_DIR, "cloud_reel_voiceover.mp3")
-    reel_srt = os.path.join(OUT_DIR, "cloud_reel_transcript.srt")
-    reel_ass = os.path.join(OUT_DIR, "cloud_reel_transcript.ass")
+    reel_ass = os.path.join(OUT_DIR, "cloud_reel_subtitles.ass")
     reel_raw = os.path.join(OUT_DIR, "cloud_reel_raw.mp4")
-
-    est_dur, _, _ = asyncio.run(generate_tamil_tts(reel_script.strip(), reel_mp3, reel_srt))
 
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         import imageio_ffmpeg
         ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
 
-    # Probe exact MP3 duration via ffmpeg so we never write frames past audio EOF (prevents Linux BrokenPipeError)
+    # 1. Synthesize Reel Voiceover & capture Sentence Boundaries for perfect subtitle alignment
+    async def _gen_reel_voice(voice_name):
+        comm = edge_tts.Communicate(reel_script.strip(), voice_name, rate="+0%", pitch="+0Hz")
+        sentences = []
+        with open(reel_mp3, "wb") as f:
+            async for chunk in comm.stream():
+                if chunk["type"] == "audio":
+                    f.write(chunk["data"])
+                elif chunk["type"] == "SentenceBoundary":
+                    sentences.append({
+                        "text": chunk["text"],
+                        "start": chunk["offset"] / 10_000_000.0,
+                        "dur": chunk["duration"] / 10_000_000.0,
+                    })
+        return sentences
+
+    sentences = []
+    for candidate_voice in ("ta-IN-ValluvarNeural", "ta-SG-AnbuNeural"):
+        try:
+            sentences = asyncio.run(_gen_reel_voice(candidate_voice))
+            if os.path.exists(reel_mp3) and os.path.getsize(reel_mp3) > 1000:
+                break
+        except Exception as e:
+            print(f"Reel TTS voice {candidate_voice} note ({e}); trying next candidate...")
+
+    # Probe exact MP3 duration via ffmpeg so we never write frames past audio EOF
     probe_mp3 = subprocess.run(
         [ffmpeg_bin, "-i", reel_mp3],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     dm = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", probe_mp3.stderr)
-    exact_mp3_dur = (int(dm.group(1)) * 3600 + int(dm.group(2)) * 60 + float(dm.group(3))) if dm else est_dur
-    # Cap Shorts cleanly under 58s and never exceed actual audio stream duration
-    total_dur = min(58.0, max(1.0, exact_mp3_dur))
+    exact_mp3_dur = (int(dm.group(1)) * 3600 + int(dm.group(2)) * 60 + float(dm.group(3))) if dm else 35.0
+    total_dur = min(58.0, max(1.0, exact_mp3_dur + 0.4))
 
-    # Subtitle generation deactivated for Reels/Shorts
+    # 2. Build Native HarfBuzz ASS Subtitle File with Tamil Mora Syllable Weighting & 90ms Anti-Lag Sync
+    def _format_ass_time(sec):
+        sec = max(0.0, sec)
+        h = int(sec // 3600)
+        m = int((sec % 3600) // 60)
+        s = sec % 60
+        return f"{h:01d}:{m:02d}:{s:05.2f}"
+
+    long_vowels = set('ஆஈஊஏஐஓஔ')
+    long_signs = set('ாீூேைோௌ')
+
+    def _get_tamil_weight(word):
+        if word.isupper() or any(c in word for c in ['DWP', 'UK', 'AI', 'NASA', 'IT', 'API', 'BBC']):
+            return max(3.5, len(word) * 1.6)
+        weight = 0.0
+        for ch in word:
+            if ch in long_vowels or ch in long_signs:
+                weight += 2.0  # Nedil (long vowel) takes 2 beats
+            elif ch == '்':
+                weight += 0.3  # Pure consonant pulli
+            else:
+                weight += 1.0  # Short vowel / kuril
+        return max(1.2, weight)
+
+    LEAD_IN_SEC = 0.09
+    ass_font = "Nirmala UI" if sys.platform == "win32" else "Noto Sans Tamil UI"
+
+    p1 = (left_txt or "NEW ").strip().upper()
+    p2 = (right_txt or "UPDATE?").strip().upper()
+    dur_str = _format_ass_time(total_dur)
+
+    ass_header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: ChannelPill,{ass_font},30,&H00FFFFFF,&H00FFFFFF,&H00FBBF24,&H00DC2626,-1,0,0,0,100,100,0,0,3,10,0,8,40,40,110,1
+Style: TopHeadline,{ass_font},66,&H00FFFFFF,&H0000E6FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,0,8,40,40,195,1
+Style: ViralSub,{ass_font},56,&H00FFFFFF,&H0000E6FF,&H00000000,&HB0000000,-1,0,0,0,100,100,0,0,3,10,0,2,40,40,360,1
+Style: BottomCTA,{ass_font},32,&H00FFFFFF,&H00FFFFFF,&H0038BDF8,&H000F172A,-1,0,0,0,100,100,0,0,3,10,0,2,40,40,100,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,{dur_str},ChannelPill,,0,0,0,,  THE ONE TECHIE TAMIL  
+Dialogue: 0,0:00:00.00,{dur_str},TopHeadline,,0,0,0,,{{\\c&HFFFFFF&}}{p1} {{\\c&H0000E6FF&}}{p2}
+Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக்கம் YouTube சேனலில் பாருங்கள் 🔥  
+"""
+
+    dialogue_lines = []
+    if not sentences:
+        words = reel_script.split()
+        if words:
+            sentences = [{"text": reel_script, "start": 0.0, "dur": total_dur}]
+
+    for s in sentences:
+        raw_words = s.get("text", "").split()
+        if not raw_words:
+            continue
+        weights = [_get_tamil_weight(w) for w in raw_words]
+        total_w = sum(weights)
+        s_dur = s.get("dur", 1.0)
+        w_durations = [(w / total_w) * s_dur for w in weights]
+
+        chunk_size = 2 if len(raw_words) <= 5 else 3
+        chunks = [raw_words[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
+        chunk_durs = [w_durations[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
+
+        cur_t = s.get("start", 0.0)
+        for c_words, c_durs in zip(chunks, chunk_durs):
+            for i, (word, wd) in enumerate(zip(c_words, c_durs)):
+                w_start = max(0.0, cur_t - LEAD_IN_SEC)
+                w_end = cur_t + wd - LEAD_IN_SEC
+                parts = []
+                for j, w in enumerate(c_words):
+                    if j == i:
+                        parts.append(f"{{\\c&H0000E6FF&\\fscx108\\fscy108}}{w}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
+                    else:
+                        parts.append(f"{{\\c&H00FFFFFF&}}{w}")
+                ass_line_text = " ".join(parts)
+                dialogue_lines.append(
+                    f"Dialogue: 0,{_format_ass_time(w_start)},{_format_ass_time(w_end)},ViralSub,,0,0,0,,{ass_line_text}"
+                )
+                cur_t += wd
+
+    with open(reel_ass, "w", encoding="utf-8") as f:
+        f.write(ass_header + "\n".join(dialogue_lines) + "\n")
 
     def _probe_is_vertical(ffmpeg_exe, vpath):
         cmd = [ffmpeg_exe, "-i", vpath]
@@ -1747,6 +1856,11 @@ def build_vertical_reel(
                 v_media.append({"type": "image", "img": load_vscene(ip)})
         elif isinstance(item, str) and os.path.exists(item):
             v_media.append({"type": "image", "img": load_vscene(item)})
+
+    if not v_media:
+        fallback_im = Image.new("RGB", (W, H), (15, 23, 42))
+        v_media.append({"type": "image", "img": fallback_im})
+
     motions = ["zoom_in", "pan_right", "zoom_out", "pan_left", "drama_push", "zoom_in"]
 
     def cam_frame(img_hi, motion, prog):
@@ -1814,54 +1928,54 @@ def build_vertical_reel(
     f_ch = _load_ttf(ui_fonts, 32)
     f_cta = _load_ttf(ui_fonts, 32)
 
-    # Top red + gold channel pill
-    od.rounded_rectangle([240, 110, 840, 174], radius=32, fill=(220, 38, 38, 240), outline=(251, 191, 36, 255), width=3)
-    ch_txt = "THE ONE TECHIE TAMIL"
-    cw_t = od.textbbox((0, 0), ch_txt, font=f_ch)[2]
-    od.text(((W - cw_t) // 2, 121), ch_txt, font=f_ch, fill=(255, 255, 255, 255))
+    # Professional Broadcast Transition Whoosh SFX
+    try:
+        from sfx_generator import ensure_sfx_assets
+        sfx_dict = ensure_sfx_assets()
+        whoosh_path = sfx_dict.get("whoosh", "")
+    except Exception:
+        whoosh_path = ""
 
-    # Auto-fitted 2-tone top hook headline
-    p1 = (left_txt or "NEW ").upper()
-    if not p1.endswith(" "):
-        p1 += " "
-    p2 = (right_txt or "UPDATE?").upper()
-    f_blk = _load_ttf(blk_fonts, 72)
-    total_w, w1 = 0, 0
-    for sz in (76, 66, 58, 50, 44):
-        f_blk = _load_ttf(blk_fonts, sz)
-        bb = od.textbbox((0, 0), p1 + p2, font=f_blk, stroke_width=6)
-        total_w = bb[2] - bb[0]
-        bb2 = od.textbbox((0, 0), p2, font=f_blk, stroke_width=6)
-        w1 = total_w - (bb2[2] - bb2[0])
-        if total_w <= 980:
-            break
-    x0 = max(40, (W - total_w) // 2)
-    od.text((x0, 200), p1, font=f_blk, fill=(255, 255, 255, 255), stroke_width=6, stroke_fill=(0, 0, 0, 255))
-    od.text((x0 + w1, 200), p2, font=f_blk, fill=(251, 191, 36, 255), stroke_width=6, stroke_fill=(0, 0, 0, 255))
-
-    # Bottom CTA bar with drawn crisp gold play triangle (no missing glyph box)
-    od.rounded_rectangle([120, 1620, 960, 1692], radius=36, fill=(10, 16, 32, 232), outline=(251, 191, 36, 235), width=3)
-    cta_txt = "WATCH FULL VIDEO ON CHANNEL"
-    ctaw = od.textbbox((0, 0), cta_txt, font=f_cta)[2]
-    cta_x = (W - (ctaw + 36)) // 2
-    od.text((cta_x, 1635), cta_txt, font=f_cta, fill=(251, 191, 36, 255))
-    tx = cta_x + ctaw + 16
-    od.polygon([(tx, 1642), (tx, 1670), (tx + 22, 1656)], fill=(251, 191, 36, 255))
-
+    escaped_ass = reel_ass.replace("\\", "/").replace(":", "\\:")
     cmd = [
         ffmpeg_bin, "-y",
         "-f", "rawvideo", "-vcodec", "rawvideo",
         "-s", f"{W}x{H}", "-pix_fmt", "rgb24", "-r", str(FPS),
         "-i", "-",
         "-i", reel_mp3,
-        "-stream_loop", "-1", "-i", music_path,
-        "-filter_complex", "[1:a]volume=1.0[v];[2:a]volume=0.14[m];[v][m]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-        "-map", "0:v:0", "-map", "[aout]",
+    ]
+    af_parts = ["[1:a]volume=1.0[vce]"]
+    af_labels = ["[vce]"]
+    next_a = 2
+
+    if whoosh_path and os.path.exists(whoosh_path):
+        cmd.extend(["-i", whoosh_path])
+        af_parts.append(f"[{next_a}:a]adelay=100|100,volume=0.28[sfx]")
+        af_labels.append("[sfx]")
+        next_a += 1
+
+    if music_path and os.path.exists(music_path):
+        cmd.extend(["-stream_loop", "-1", "-i", music_path])
+        af_parts.append(f"[{next_a}:a]volume=0.10[mus]")
+        af_labels.append("[mus]")
+        next_a += 1
+
+    if len(af_labels) > 1:
+        af_mix = f"{''.join(af_labels)}amix=inputs={len(af_labels)}:duration=first:dropout_transition=2[aout]"
+        af_complex = ";".join(af_parts) + ";" + af_mix
+    else:
+        af_complex = af_parts[0] + ";[vce]anull[aout]"
+
+    filter_complex = f"[0:v]ass='{escaped_ass}'[vout];{af_complex}"
+
+    cmd.extend([
+        "-filter_complex", filter_complex,
+        "-map", "[vout]", "-map", "[aout]",
         "-t", f"{total_dur:.2f}",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
         out_mp4,
-    ]
+    ])
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     def v_frame(media, motion, prog, el_sec):
         if media["type"] == "video":
@@ -2057,6 +2171,11 @@ def run_draft_stage(issue_number: int):
         "reel_script_tamil": plan.get("reel_script_tamil", ""),
         "fact_callouts": fact_callouts,
         "scenes": scenes_list,
+        "pinned_comment": (
+            "💬 இந்த வீடியோ பற்றிய உங்கள் கருத்துக்களை கீழே கமெண்ட்டில் பகிர்ந்து கொள்ளுங்கள்! "
+            "மேலும் முக்கிய டெக் & சர்வதேச செய்தி அப்டேட்டுகளுக்கு The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள்! 🔥\n\n"
+            "What are your thoughts on this? Share below!"
+        ),
     }
 
     delete_previous_bot_drafts(issue_number)
@@ -2789,13 +2908,13 @@ def run_render_stage(issue_number: int):
 
     # Auto-append accurate YouTube Chapter Timestamps (6 main chapters) & Tamil SEO footer if not present
     base_desc = meta_payload.get("description", "").strip()
-    if "00:00" not in base_desc:
-        ch_lines = ["\n\n🕒 வீடியோ பகுதிகள் (Chapters):"]
+    if "00:00" not in base_desc and "0:00" not in base_desc:
+        ch_lines = ["\n\n📌 முக்கிய பகுதிகள் (Chapters):"]
         for idx_s, sc_raw in enumerate(raw_scenes):
             ch_sec = int(round((total_dur / n_scenes) * idx_s))
             mm, ss = divmod(ch_sec, 60)
             stamp_clean = sc_raw.get("stamp", f"Part {idx_s+1}").replace("•", "-")
-            ch_lines.append(f"{mm:02d}:{ss:02d} {stamp_clean}")
+            ch_lines.append(f"{mm:02d}:{ss:02d} - {stamp_clean}")
         base_desc = (base_desc + "\n" + "\n".join(ch_lines)).strip()
     if "#TheOneTechieTamil" not in base_desc:
         base_desc += "\n\n🔔 Subscribe to The One Techie Tamil for deep-dive Tamil tech, AI, UK & global explainers!\n#TheOneTechieTamil #TamilTech #TamilNews #TamilExplainer"
@@ -2805,6 +2924,13 @@ def run_render_stage(issue_number: int):
         if default_tag not in base_tags:
             base_tags.append(default_tag)
 
+    pinned_comment = meta_payload.get(
+        "pinned_comment",
+        "💬 இந்த வீடியோ பற்றிய உங்கள் கருத்துக்களை கீழே கமெண்ட்டில் பகிர்ந்து கொள்ளுங்கள்! "
+        "மேலும் முக்கிய டெக் & சர்வதேச செய்தி அப்டேட்டுகளுக்கு The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள்! 🔥\n\n"
+        "What are your thoughts on this? Share below!"
+    )
+
     yt_meta = {
         "title": meta_payload["title"],
         "description": base_desc,
@@ -2813,6 +2939,7 @@ def run_render_stage(issue_number: int):
         "privacyStatus": "public",
         "defaultLanguage": "ta",
         "defaultAudioLanguage": "ta",
+        "pinned_comment": pinned_comment,
     }
     with open(meta_json_path, "w", encoding="utf-8") as f:
         json.dump(yt_meta, f, ensure_ascii=False, indent=2)
@@ -2852,6 +2979,7 @@ def run_render_stage(issue_number: int):
                 "--video", final_mp4,
                 "--meta", meta_json_path,
                 "--thumb", thumb_path,
+                "--comment", pinned_comment,
                 "--cleanup",
                 "--cleanup-files", scenes_json_path,
             ],

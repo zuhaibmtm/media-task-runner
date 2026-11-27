@@ -387,6 +387,10 @@ def main():
     ap.add_argument("--mid-sub-time", type=float, default=0.0, help="Exact second for mid-video Subscribe popup (0 = auto 45%%)")
     ap.add_argument("--bumper", default="", help="Optional MP4 channel intro / subscribe bumper clip to crossfade in at subscribe callouts")
     ap.add_argument("--bumper-times", default="", help="Comma-separated seconds to play the bumper (e.g. '18.5,112.0')")
+    ap.add_argument("--whoosh", default="", help="Optional transition whoosh SFX WAV")
+    ap.add_argument("--pop", default="", help="Optional callout pop SFX WAV")
+    ap.add_argument("--sfx-vol", type=float, default=0.22, help="Sound effects volume (default: 0.22)")
+    ap.add_argument("--no-sfx", action="store_true", help="Disable transition and callout sound effects")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -459,6 +463,36 @@ def main():
             filter_parts.append(f"[{next_idx}:a]volume=0.38,adelay={delay_ms}|{delay_ms}[b{bi}]")
             mix_labels.append(f"[b{bi}]")
             next_idx += 1
+
+    # Professional Broadcast Transition Whoosh & Callout Pop SFX
+    whoosh_path = args.whoosh
+    pop_path = args.pop
+    if not args.no_sfx and (not whoosh_path or not pop_path):
+        try:
+            from sfx_generator import ensure_sfx_assets
+            sfx_dict = ensure_sfx_assets()
+            whoosh_path = whoosh_path or sfx_dict.get("whoosh", "")
+            pop_path = pop_path or sfx_dict.get("pop", "")
+        except Exception as e:
+            print(f"Note: Could not auto-load SFX assets: {e}")
+
+    if not args.no_sfx and whoosh_path and os.path.exists(whoosh_path):
+        for ci, ct in enumerate(starts[1:], start=1):
+            delay_ms = max(0, int(round((ct - 0.15) * 1000)))
+            cmd.extend(["-i", whoosh_path])
+            filter_parts.append(f"[{next_idx}:a]volume={args.sfx_vol:.2f},adelay={delay_ms}|{delay_ms}[w{ci}]")
+            mix_labels.append(f"[w{ci}]")
+            next_idx += 1
+
+    if not args.no_sfx and pop_path and os.path.exists(pop_path):
+        for pi, sc in enumerate(scenes):
+            if sc.get("callout"):
+                pop_t = starts[pi] + 0.35
+                delay_ms = int(round(pop_t * 1000))
+                cmd.extend(["-i", pop_path])
+                filter_parts.append(f"[{next_idx}:a]volume={min(1.0, args.sfx_vol * 1.15):.2f},adelay={delay_ms}|{delay_ms}[p{pi}]")
+                mix_labels.append(f"[p{pi}]")
+                next_idx += 1
 
     if len(mix_labels) > 1:
         filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=2:normalize=0[aout]")
