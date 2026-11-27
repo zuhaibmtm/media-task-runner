@@ -2480,9 +2480,10 @@ def upload_instagram_reel(video_path: str, caption: str) -> str:
 
 
 def upload_facebook_reel(video_path: str, caption: str) -> str:
-    """Upload vertical 9:16 MP4 directly to Facebook Page Reels for monetization via official Meta Graph API."""
+    """Upload vertical 9:16 MP4 directly to Facebook Page Reels for monetization via Meta Graph API."""
+    import uuid
     fb_token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip()
-    page_id = os.environ.get("FACEBOOK_PAGE_ID", "").strip() or "61596807849275"
+    page_id = os.environ.get("FACEBOOK_PAGE_ID", "").strip() or "1380310265175414"
     ig_token = os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()
     api_ver = "v21.0"
 
@@ -2515,51 +2516,45 @@ def upload_facebook_reel(video_path: str, caption: str) -> str:
     with open(video_path, "rb") as vf:
         video_bytes = vf.read()
 
-    # Step 1: Initialize Reel upload session
-    init_url = f"https://graph.facebook.com/{api_ver}/{page_id}/video_reels"
-    init_resp = _ig_json_request(
-        "POST",
-        init_url,
-        payload={
-            "upload_phase": "start",
-            "access_token": fb_token,
-        },
-    )
-    video_id = str(init_resp.get("video_id") or "").strip()
-    upload_url = init_resp.get("upload_url", "").strip()
-    if not video_id or not upload_url:
-        raise RuntimeError(f"Facebook Reels init failed: {init_resp}")
+    print(f"Uploading vertical Reel ({len(video_bytes)//1024} KB) to Facebook Page ID: {page_id}...")
 
-    print(f"Initialized Facebook Reel (ID: {video_id}). Uploading {len(video_bytes)//1024} KB to Meta rupload...")
+    # Build multipart/form-data payload for graph-video endpoint
+    boundary = f"----WebKitFormBoundary{uuid.uuid4().hex}"
+    body = []
 
-    # Step 2: Stream binary video bytes to Meta rupload endpoint
-    _ig_json_request(
-        "POST",
+    def add_field(name: str, val: str):
+        body.append(f"--{boundary}\r\n".encode("utf-8"))
+        body.append(f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode("utf-8"))
+        body.append(f"{val}\r\n".encode("utf-8"))
+
+    add_field("description", caption[:5000])
+    add_field("access_token", fb_token)
+
+    body.append(f"--{boundary}\r\n".encode("utf-8"))
+    body.append(b'Content-Disposition: form-data; name="source"; filename="reel.mp4"\r\n')
+    body.append(b"Content-Type: video/mp4\r\n\r\n")
+    body.append(video_bytes)
+    body.append(b"\r\n")
+    body.append(f"--{boundary}--\r\n".encode("utf-8"))
+
+    full_body = b"".join(body)
+    upload_url = f"https://graph-video.facebook.com/{api_ver}/{page_id}/videos"
+    req = urllib.request.Request(
         upload_url,
-        raw_bytes=video_bytes,
-        extra_headers={
-            "Authorization": f"OAuth {fb_token}",
-            "offset": "0",
-            "file_size": str(len(video_bytes)),
-            "Content-Type": "application/octet-stream",
+        data=full_body,
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "Antigravity",
         },
+        method="POST",
     )
-    print("Uploaded Reel bytes to Facebook. Publishing Reel to feed...")
 
-    # Step 3: Finish and Publish Reel
-    finish_resp = _ig_json_request(
-        "POST",
-        init_url,
-        payload={
-            "upload_phase": "finish",
-            "video_id": video_id,
-            "video_state": "PUBLISHED",
-            "description": caption[:5000],
-            "access_token": fb_token,
-        },
-    )
-    if finish_resp.get("success") is False:
-        raise RuntimeError(f"Facebook Reels publish failed: {finish_resp}")
+    with urllib.request.urlopen(req, timeout=180) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+
+    video_id = str(res.get("id") or "").strip()
+    if not video_id:
+        raise RuntimeError(f"Facebook upload returned no video id: {res}")
 
     reel_url = f"https://www.facebook.com/reel/{video_id}"
     print(f"Published Facebook Reel! Link: {reel_url}")

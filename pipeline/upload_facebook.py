@@ -95,7 +95,8 @@ def _json_request(method: str, url: str, payload: dict = None, raw_bytes: bytes 
         raise RuntimeError(f"Meta Graph API error (HTTP {e.code}): {err_body}") from e
 
 
-def upload_facebook_reel(video_path: str, caption: str, page_id: str = "61596807849275", token: str = None) -> str:
+def upload_facebook_reel(video_path: str, caption: str, page_id: str = "1380310265175414", token: str = None) -> str:
+    import uuid
     fb_token = (token or os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN") or "").strip()
     if not fb_token:
         # Check INSTAGRAM_ACCESS_TOKEN fallback
@@ -106,8 +107,9 @@ def upload_facebook_reel(video_path: str, caption: str, page_id: str = "61596807
                 acc = _json_request("GET", acc_url)
                 for page in acc.get("data", []):
                     pid = str(page.get("id") or "").strip()
-                    if pid == page_id:
+                    if pid == page_id or not page_id:
                         fb_token = page.get("access_token", "").strip()
+                        page_id = pid
                         print(f"[✓] Auto-discovered Page token for '{page.get('name')}' (ID {page_id})")
                         break
             except Exception as e:
@@ -123,45 +125,44 @@ def upload_facebook_reel(video_path: str, caption: str, page_id: str = "61596807
         video_bytes = vf.read()
 
     api_ver = "v21.0"
-    print(f"1. Initializing Facebook Reel session for Page ID: {page_id}...")
-    init_url = f"https://graph.facebook.com/{api_ver}/{page_id}/video_reels"
-    init_resp = _json_request("POST", init_url, payload={"upload_phase": "start", "access_token": fb_token})
-    video_id = str(init_resp.get("video_id") or "").strip()
-    upload_url = init_resp.get("upload_url", "").strip()
+    print(f"Uploading Reel ({len(video_bytes)//1024} KB) to Facebook Page ID: {page_id}...")
 
-    if not video_id or not upload_url:
-        raise RuntimeError(f"Initialization failed: {init_resp}")
+    boundary = f"----WebKitFormBoundary{uuid.uuid4().hex}"
+    body = []
 
-    print(f"[✓] Initialized Reel (Video ID: {video_id})")
-    print(f"2. Streaming {len(video_bytes)//1024} KB to Meta rupload endpoint...")
+    def add_field(name: str, val: str):
+        body.append(f"--{boundary}\r\n".encode("utf-8"))
+        body.append(f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode("utf-8"))
+        body.append(f"{val}\r\n".encode("utf-8"))
 
-    _json_request(
-        "POST",
+    add_field("description", caption[:5000])
+    add_field("access_token", fb_token)
+
+    body.append(f"--{boundary}\r\n".encode("utf-8"))
+    body.append(b'Content-Disposition: form-data; name="source"; filename="reel.mp4"\r\n')
+    body.append(b"Content-Type: video/mp4\r\n\r\n")
+    body.append(video_bytes)
+    body.append(b"\r\n")
+    body.append(f"--{boundary}--\r\n".encode("utf-8"))
+
+    full_body = b"".join(body)
+    upload_url = f"https://graph-video.facebook.com/{api_ver}/{page_id}/videos"
+    req = urllib.request.Request(
         upload_url,
-        raw_bytes=video_bytes,
-        extra_headers={
-            "Authorization": f"OAuth {fb_token}",
-            "offset": "0",
-            "file_size": str(len(video_bytes)),
-            "Content-Type": "application/octet-stream",
+        data=full_body,
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "Antigravity",
         },
-    )
-    print("[✓] Video upload complete. 3. Publishing Reel...")
-
-    finish_resp = _json_request(
-        "POST",
-        init_url,
-        payload={
-            "upload_phase": "finish",
-            "video_id": video_id,
-            "video_state": "PUBLISHED",
-            "description": caption[:5000],
-            "access_token": fb_token,
-        },
+        method="POST",
     )
 
-    if finish_resp.get("success") is False:
-        raise RuntimeError(f"Publish failed: {finish_resp}")
+    with urllib.request.urlopen(req, timeout=180) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+
+    video_id = str(res.get("id") or "").strip()
+    if not video_id:
+        raise RuntimeError(f"Facebook upload returned no video id: {res}")
 
     reel_url = f"https://www.facebook.com/reel/{video_id}"
     print(f"\n🎉 SUCCESS! Published Facebook Reel: {reel_url}")
