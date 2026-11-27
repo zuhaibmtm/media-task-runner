@@ -1722,6 +1722,7 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
         })
         t_offset += s_dur
 
+    dialogue_lines = []
     for s in sentences:
         raw_words = s.get("text", "").split()
         if not raw_words:
