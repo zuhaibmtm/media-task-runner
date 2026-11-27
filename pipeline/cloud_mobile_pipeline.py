@@ -30,8 +30,15 @@ import urllib.parse
 import urllib.request
 import wave
 
-import edge_tts
-from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance
+try:
+    import edge_tts
+except ImportError:
+    edge_tts = None
+
+try:
+    from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance
+except ImportError:
+    Image = ImageDraw = ImageFont = ImageFilter = ImageEnhance = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
