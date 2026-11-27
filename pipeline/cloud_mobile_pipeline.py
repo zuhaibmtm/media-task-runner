@@ -14,6 +14,7 @@ Stage 2 (--mode render):
 import argparse
 import asyncio
 import base64
+import html
 import io
 import json
 import math
@@ -88,11 +89,90 @@ def delete_previous_bot_drafts(issue_number: int):
 
 
 # ---------------------------------------------------------------------------
-# Reference YouTube Transcript & Grounded Context Fetcher
+# Reference YouTube Transcript, Web Article Scraper & Grounded Context Fetcher
 # ---------------------------------------------------------------------------
 def extract_youtube_id(text: str) -> str:
     m = re.search(r"(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})", text or "")
     return m.group(1) if m else ""
+
+
+def extract_web_urls(text: str) -> list:
+    """Find all http/https URLs that are NOT YouTube video links."""
+    raw_urls = re.findall(r"https?://[^\s<>\"')]+", text or "")
+    web_urls = []
+    for u in raw_urls:
+        u = u.rstrip(".,;:!?'\"")
+        if not re.search(r"(?:youtube\.com|youtu\.be)", u, re.IGNORECASE):
+            web_urls.append(u)
+    return web_urls
+
+
+def fetch_web_article_text(url: str) -> str:
+    """Universal Web Article Scraper: Fetch news articles, blog posts, live reporting feeds (BBC, Reuters, Tech blogs, etc.)."""
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "en-US,en;q=0.9,ta;q=0.8",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=18) as resp:
+            raw_html = resp.read().decode("utf-8", errors="replace")
+
+        # 1. Clean Title
+        title = ""
+        tm = re.search(r"<title[^>]*>(.*?)</title>", raw_html, re.IGNORECASE | re.DOTALL)
+        if tm:
+            title = html.unescape(re.sub(r"\s+", " ", tm.group(1)).strip())
+            title = re.sub(
+                r"\s*[-|–—]\s*(?:BBC News|BBC|Reuters|The Guardian|The Verge|TechCrunch|CNN|Sky News|Financial Times).*$",
+                "",
+                title,
+                flags=re.IGNORECASE,
+            ).strip()
+
+        # 2. Meta description / OpenGraph summary
+        desc = ""
+        dm = re.search(r"<meta[^>]+(?:name|property)=[\"'](?:description|og:description)[\"'][^>]+content=[\"'](.*?)[\"']", raw_html, re.IGNORECASE)
+        if not dm:
+            dm = re.search(r"<meta[^>]+content=[\"'](.*?)[\"'][^>]+(?:name|property)=[\"'](?:description|og:description)[\"']", raw_html, re.IGNORECASE)
+        if dm:
+            desc = html.unescape(re.sub(r"\s+", " ", dm.group(1)).strip())
+
+        # 3. Substantive content paragraphs
+        raw_paras = re.findall(r"<p[^>]*>(.*?)</p>", raw_html, re.IGNORECASE | re.DOTALL)
+        clean_paras = []
+        for p in raw_paras:
+            txt = re.sub(r"<[^>]+>", " ", p)
+            txt = html.unescape(re.sub(r"\s+", " ", txt)).strip()
+            txt_low = txt.lower()
+            if len(txt) > 40 and not any(
+                kw in txt_low
+                for kw in [
+                    "cookie", "privacy policy", "all rights reserved", "terms of use",
+                    "javascript is disabled", "sign in to", "skip to content", "close menu",
+                    "more menu", "advertisement", "share page"
+                ]
+            ):
+                clean_paras.append(txt)
+
+        parts = []
+        if title:
+            parts.append(f"Web Article Title: {title}")
+        if desc:
+            parts.append(f"Web Article Summary: {desc}")
+        if clean_paras:
+            parts.append("Full Article Content:\n" + "\n\n".join(clean_paras[:35]))
+
+        result = "\n\n".join(parts)
+        if len(result) > 80:
+            print(f"Scraped web article from {url} ({len(result)} chars, title='{title[:60]}')")
+            return result
+    except Exception as e:
+        print(f"Note: web article scrape skipped for {url}: {e}")
+    return ""
 
 
 def discover_gemini_text_models(api_key: str) -> list:
@@ -136,22 +216,27 @@ def discover_gemini_text_models(api_key: str) -> list:
     return ordered
 
 
-def fetch_grounded_video_summary(vid: str, video_title: str, author_name: str, topic_text: str = "") -> str:
-    """Use Gemini with Google Search Grounding (and YouTube video analysis when vid is given) to build an investigative dossier."""
+def fetch_grounded_video_summary(vid: str, video_title: str, author_name: str, topic_text: str = "", web_context: str = "") -> str:
+    """Use Gemini with Google Search Grounding to build an investigative research dossier."""
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         return ""
     models = discover_gemini_text_models(api_key)
-    subject = f"YouTube video '{video_title}' by '{author_name}' (https://www.youtube.com/watch?v={vid})" if vid else f"Topic: {topic_text}"
+    if vid:
+        subject = f"YouTube video '{video_title}' by '{author_name}' (https://www.youtube.com/watch?v={vid})"
+    elif web_context:
+        subject = f"Current Web News / Article:\n{web_context[:1000]}"
+    else:
+        subject = f"Topic: {topic_text}"
     query_prompt = (
         f"Conduct a deep investigative factual research breakdown on: {subject}.\n"
         f"Additional user context: {topic_text}\n\n"
         "Provide an exhaustive 700-word investigative research dossier covering:\n"
-        "1. EXACT TRIGGER EVENT & TIMELINE: Exact dates, official bodies (e.g., UK House of Lords, Migration Advisory Committee, Home Office, Parliament, company/CEO names), and session/announcement details.\n"
-        "2. EXACT NUMBERS & THRESHOLDS: Salaries (£/$/₹), years (e.g., 5 vs 10 years), fees, percentages, and before-vs-after comparisons.\n"
-        "3. KEY QUESTIONS ASKED & ANSWERS GIVEN: What specific questions or debates were raised, what answers were given, and any notable moments or contradictions (e.g., missing drafts or pending Impact Assessments).\n"
-        "4. WHO IS AFFECTED VS. EXEMPT: Specific visa/worker/user cohorts, cutoff dates (e.g. May 2025), transitional protection rules, and family/student/university fee impacts.\n"
-        "5. OPEN QUESTIONS & PRACTICAL ACTION STEPS: What is still unconfirmed vs. law, and what viewers should do right now."
+        "1. EXACT TRIGGER EVENT & TIMELINE: Exact dates, official bodies (e.g., government departments, companies, regulators, committees, CEO/minister names), and session/announcement details.\n"
+        "2. EXACT NUMBERS & THRESHOLDS: Real figures, statistics, currency (£/$/₹), impacted users/records, percentages, before-vs-after comparisons.\n"
+        "3. KEY QUESTIONS ASKED & ANSWERS GIVEN: What specific questions, debates, or issues were raised, official statements given, and any notable contradictions or security gaps.\n"
+        "4. WHO IS AFFECTED VS. EXEMPT: Specific user cohorts, impacted public services, customers, employees, or systems, and what remains unaffected/safe.\n"
+        "5. OPEN QUESTIONS & PRACTICAL ACTION STEPS: What is still unconfirmed vs. confirmed fact, and what viewers/citizens should do right now."
     )
     for model in models[:4]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
@@ -179,9 +264,12 @@ def fetch_grounded_video_summary(vid: str, video_title: str, author_name: str, t
 
 def fetch_reference_transcript(text: str) -> str:
     vid = extract_youtube_id(text)
+    web_urls = extract_web_urls(text)
     parts = []
     video_title = ""
     author_name = ""
+    scraped_snippet = ""
+
     if vid:
         # 1. Always fetch video title & author via noembed.com (never blocked on cloud IPs)
         try:
@@ -216,8 +304,23 @@ def fetch_reference_transcript(text: str) -> str:
         except Exception as e:
             print(f"Note: Direct transcript fetch skipped on cloud IP for {vid} ({e}).")
 
-    # 3. Always run Gemini Google Search Grounding to enrich with verified dates, numbers, and Q&A details
-    grounded = fetch_grounded_video_summary(vid or "", video_title, author_name, topic_text=text)
+    elif web_urls:
+        # Universal Web Article scraping (BBC, Reuters, tech blogs, government portals)
+        for u in web_urls[:2]:
+            article_text = fetch_web_article_text(u)
+            if article_text:
+                parts.append(article_text)
+                if not scraped_snippet:
+                    scraped_snippet = article_text[:1200]
+
+    # 3. Always run Gemini Google Search Grounding to enrich with verified dates, numbers, and facts
+    grounded = fetch_grounded_video_summary(
+        vid or "",
+        video_title,
+        author_name,
+        topic_text=text,
+        web_context=scraped_snippet,
+    )
     if grounded:
         parts.append(f"Deep Investigative Research Dossier (Google Search Grounded):\n{grounded}")
 
@@ -240,7 +343,7 @@ def call_gemini_json(topic_text: str, ref_transcript: str) -> dict:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
     system_prompt = """You are the lead investigative storyteller and voiceover director for the Tamil YouTube channel 'The One Techie Tamil'.
-Create a complete, deep-dive 7 to 10 minute Tamil voiceover script (MINIMUM 950 to 1,300 TAMIL WORDS) and a 6-scene illustrated cartoon storyboard plan that goes deeply into ONE specific topic (modeled after high-retention UK/Tech Tamil explainer channels like Rimaz VLOG).
+Create a complete, deep-dive 7 to 10 minute Tamil voiceover script (MINIMUM 950 to 1,300 TAMIL WORDS) and a 6-scene illustrated cartoon storyboard plan that goes deeply into the EXACT specific topic provided (covering Tech, Cybersecurity, AI, UK/Global News, Government Policy, Gadgets, or Society, modeled after high-retention UK/Tech Tamil explainer channels like Rimaz VLOG).
 
 CRITICAL SPOKEN TAMIL STYLE ('பேச்சுத் தமிழ் + TANGLISH' — NEVER FORMAL NEWSREADER 'செந்தமிழ்'):
 1. Write in warm, natural, everyday conversational spoken Tamil (பேச்சுத் தமிழ்) — like a knowledgeable Tamil friend in the UK/India explaining the full inside story over tea.
@@ -252,38 +355,38 @@ CRITICAL SPOKEN TAMIL STYLE ('பேச்சுத் தமிழ் + TANGLIS
    - 'அப்படின்னு சொன்னா', 'அப்படிங்கறதுனால', 'அப்படின்ற கேள்வி' (not 'என்று கூறினால் / என்பதால்')
    - 'பண்ணனும்', 'தெரிஞ்சுக்கணும்', 'கவனிக்கணும்' (not 'செய்ய வேண்டும் / அறிந்து கொள்ள வேண்டும்')
    - Use natural conversational transitions: 'சரி, இதுல எல்லாரும் எதிர்பார்த்துட்டு இருந்த முக்கியமான விஷயம் என்னன்னா...', 'இங்கதான் நாம ஒரு விஷயத்தை நல்லா கவனிக்கணும்...', 'இதுல சுவாரசியமான விஷயம் என்ன அப்படின்னு சொன்னா...'
-3. Keep everyday English policy, legal, and tech terms in clean Latin letters (e.g., Home Office, House of Lords, Migration Advisory Committee, Impact Assessment, Transitional Protection, ILR, Skilled Worker, Care Worker, Exemption, Draft, University, Salary, AI, Google, CEO) so the voice engine pronounces them naturally like a real local vlogger.
+3. Keep everyday English tech, policy, cybersecurity, organization, and domain terms in clean Latin letters (e.g., DWP, Universal Credit, Ransomware, Microsoft, Cyber Attack, NCSC, Home Office, AI, Google, CEO, Cloud, Update, Security) so the voice engine pronounces them naturally like a real local vlogger.
 4. CRITICAL TTS RULE - NO HYPHENS ON NUMBERS OR YEARS: NEVER write '2026-ல்', '2026-ஆம்', '2025-2026', or trailing '2026-'. The text-to-speech engine reads '-' as the word 'minus' (e.g. '2026 minus il')! Instead, write '2026 இல்' or '2026ல்', '2026 ஆம் ஆண்டு', '2025 முதல் 2026 வரை', and use commas for breathing pauses.
 
 CRITICAL 9-ACT INVESTIGATIVE DEPTH STRUCTURE FOR 'script_tamil' (950–1,300 WORDS across 9 PARAGRAPHS separated by blank lines):
-- Paragraph 1 (Act 1: Relatable High-Stakes Hook — 80–100 words): Start directly with the real tension/questions people are asking right now, what was just announced or debated, and why this video breaks down every detail.
+- Paragraph 1 (Act 1: Relatable High-Stakes Hook — 80–100 words): Start directly with the real tension/questions people are asking right now, what was just announced, attacked, or broken, and why this video breaks down every detail.
 - Paragraph 2 (Act 2: Conversational Channel Welcome — 25–30 words): "நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil. இந்த மாதிரி முக்கியமான அப்டேட்களை உடனுக்குடன் டீடைலா தெரிஞ்சுக்க நம்ம சேனலை மறக்காம சப்ஸ்கிரைப் பண்ணிக்கோங்க."
-- Paragraph 3 (Act 3: The Real Event, Timeline & Context — 150–180 words, 8–10 sentences): Explain the full background — exact dates, which committee/parliament/company session happened, who spoke, and separate official facts from WhatsApp rumors.
-- Paragraph 4 (Act 4: Deep Question #1 — Core Rule Change & Exact Numbers — 160–190 words, 8–10 sentences): Walk through the exact figures (£/$/₹ thresholds, years, percentages), compare the old rule vs. new proposal step-by-step, and explain the logic behind it.
-- Paragraph 5 (Act 5: Deep Question #2 — Who Is Affected vs. Exempt & Transitional Protection — 160–190 words, 8–10 sentences): Break down specific cohorts (e.g., people already in the country, cutoff dates, dependents, students going to university, skilled workers vs. care workers) with concrete examples.
+- Paragraph 3 (Act 3: The Real Event, Timeline & Context — 150–180 words, 8–10 sentences): Explain the full background — exact dates, which company/ministry/regulator or platform is involved, who made statements, and separate official confirmed facts from social media rumors.
+- Paragraph 4 (Act 4: Deep Question #1 — What Actually Happened & Technical/System Breakdown — 160–190 words, 8–10 sentences): Walk through the core mechanism, numbers, affected systems or data, comparing the normal expected state vs what failed or changed step-by-step.
+- Paragraph 5 (Act 5: Deep Question #2 — Who Is Affected vs. What Stays Safe / Operational — 160–190 words, 8–10 sentences): Break down specific user cohorts, public services, customers, or beneficiaries affected, and clarify what is NOT compromised or still working safely.
 - Paragraph 6 (Act 6: Mid-Video Conversational Subscribe Check-In — 25 words): "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணிக்கோங்க."
-- Paragraph 7 (Act 7: Deep Question #3 — The Hidden Catch, Debate Moments & Unanswered Gaps — 160–190 words, 8–10 sentences): Reveal the fine print nobody talks about — what questions were asked in the hearing/report, where officials lacked a draft or Impact Assessment, and what contradictions exist.
-- Paragraph 8 (Act 8: Real-Life Financial / Career Calculation & Practical Action Plan — 150–180 words, 8–10 sentences): Work through a real person/family example (costs, visa fees, university fees, career move) and give a calm, clear 3-step checklist of what viewers should prepare right now.
+- Paragraph 7 (Act 7: Deep Question #3 — The Hidden Vulnerability, Behind-the-Scenes Decisions & Investigation — 160–190 words, 8–10 sentences): Reveal the deeper angle or investigation — why did this happen, what warnings were missed, what the authorities/companies are doing behind the scenes, and what risks remain.
+- Paragraph 8 (Act 8: Practical Action Plan & Real-World Safeguards — 150–180 words, 8–10 sentences): Provide calm, practical advice for viewers and impacted people — what steps to take (e.g. account safety, verification, monitoring status, what not to click/do), and a 3-step checklist.
 - Paragraph 9 (Act 9: Discussion Question & Warm Sign-Off — 50–65 words): Ask viewers a specific question to answer in the comments, tease the next deep-dive topic, and close warmly: "... மறக்காம The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணுங்க, உங்க நண்பர்களுக்கும் ஷேர் பண்ணுங்க. இன்னொரு முக்கியமான வீடியோவில சந்திக்கலாம், நன்றி வணக்கம்."
 
 STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES), 'video_prompt', & 'fact_callouts' (EXACTLY 6 CALLOUTS):
 Each scene object must have:
-- "stamp": Short uppercase English location/topic badge (e.g. "UK PARLIAMENT  •  MAC EVIDENCE SESSION")
+- "stamp": Short uppercase English location/topic badge (e.g. "UK GOVT  •  DWP CYBER INCIDENT" or "AI LAB  •  MODEL RELEASE")
 - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
 - "image_prompt": Detailed 16:9 Google Flow animated cartoon video/scene prompt (bright daylight or warm studio lighting, expressive characters in motion gesturing/reacting, animated background details, smooth camera movement, bold clean outlines, rich detail, NO speech bubbles, NO long text).
-"video_prompt": A master 16:9 Google Flow moving animation video prompt combining the core visual story of this topic (expressive animated characters moving naturally, dynamic glowing holographic/policy/tech visual icons in motion, cinematic camera dolly-in and pan, vibrant Pixar-style 3D/2D animated explainer aesthetic, NO text or speech bubbles).
-"fact_callouts": Array of 6 short uppercase data/number highlights (max 34 chars each, e.g. ["ILR WAIT: 5 YRS -> 10 YRS", "PRE-MAY 2025: EXEMPTION CHECK", "SALARY RULE: £25,000+ COHORT", "UNI FEES: HOME VS INTL IMPACT", "IMPACT ASSESSMENT PENDING", "3 STEPS TO PREPARE NOW"]) matching the 6 scenes.
+"video_prompt": A master 16:9 Google Flow moving animation video prompt combining the core visual story of this topic (expressive animated characters moving naturally, dynamic glowing visual icons in motion, cinematic camera dolly-in and pan, vibrant Pixar-style 3D/2D animated explainer aesthetic, NO text or speech bubbles).
+"fact_callouts": Array of 6 short uppercase data/number highlights (max 34 chars each, e.g. ["SYSTEM ALERT: DWP CYBER BREACH", "ONLINE ACCESS: DELAYS REPORTED", "PAYMENTS SAFE: BANK VERIFIED", "NCSC PROBE: INVESTIGATION ON", "SECURITY TEAM: PATCHES DEPLOYED", "3 STEPS: WHAT USERS MUST DO"]) matching the 6 scenes.
 
 Return ONLY valid JSON with keys:
 {
   "title": "Concise High-CTR Tamil + English Title (MUST be under 92 characters) | The One Techie Tamil",
   "description": "YouTube description with Tamil summary, key takeaways, and Tamil/English hashtags",
   "tags": ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "... 12-18 Tamil script + Tanglish + English search tags ..."],
-  "thumbnail_left_text": "1-3 uppercase English/Tanglish topic keywords with trailing space (e.g. 'ILR RULE ', 'UK VISA ', 'CARE WORKER ', 'SALARY LIMIT ', 'STUDENT VISA ')",
-  "thumbnail_right_text": "MANDATORY HIGH-CTR WORD IN NATIVE TAMIL SCRIPT (தமிழ் எழுத்துகளில்) ending with '?' or '!': The LAST word of the thumbnail headline MUST be written in Tamil characters (e.g. 'மாற்றமா?', 'உண்மையா?', 'சிக்கல்?', 'எச்சரிக்கை!', 'முடிவு?', 'பயமா?', 'ஆபத்தா?'). NEVER use plain English words like 'CHANGED?' or 'UPDATE?'. For example: 'ILR RULE ' + 'மாற்றமா?' -> 'ILR RULE மாற்றமா?'",
+  "thumbnail_left_text": "1-3 uppercase English/Tanglish topic keywords directly matching the topic with trailing space (e.g. 'DWP CYBER ', 'UK ALERT ', 'AI MODEL ', 'PHONE HACK ', 'NEW RULE ')",
+  "thumbnail_right_text": "MANDATORY HIGH-CTR WORD IN NATIVE TAMIL SCRIPT (தமிழ் எழுத்துகளில்) ending with '?' or '!': The LAST word of the thumbnail headline MUST be written in Tamil characters directly relevant to the event (e.g. 'முடக்கமா?', 'தாக்குதலா?', 'உண்மையா?', 'சிக்கல்?', 'எச்சரிக்கை!', 'முடிவு?', 'பயமா?', 'ஆபத்தா?'). NEVER use plain English words like 'ATTACK?' or 'UPDATE?'. For example: 'DWP CYBER ' + 'முடக்கமா?' -> 'DWP CYBER முடக்கமா?'",
   "thumbnail_tamil_hook": "2-3 word catchy Tamil hook in Tamil script (e.g. முழு உண்மை என்ன?, புதிய விதி அமல், யாருக்கு பாதிப்பு?)",
   "video_prompt": "Detailed 16:9 Google Flow moving animation video prompt specific to this topic...",
-  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail photo prompt specific to this topic: vibrant high-CTR Pixar/MrBeast style cartoon artwork, expressive surprised/curious character on the right reacting to topic visuals, bold giant 3D headline text '{thumbnail_left_text + thumbnail_right_text, e.g. ILR RULE மாற்றமா? where the last word is in native Tamil characters}' on the left with thick black outline and glowing yellow/white colors, ultra-catchy composition",
+  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail photo prompt specific to this topic: vibrant high-CTR Pixar/MrBeast style cartoon artwork, expressive surprised/curious character on the right reacting to topic visuals, bold giant 3D headline text '{thumbnail_left_text + thumbnail_right_text, e.g. DWP CYBER முடக்கமா? where the last word is in native Tamil characters}' on the left with thick black outline and glowing yellow/white colors, ultra-catchy composition",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
   "script_tamil": "Full 9-paragraph conversational spoken Tamil script (950-1,300 words)...",
@@ -292,7 +395,7 @@ Return ONLY valid JSON with keys:
 
     user_content = f"USER TOPIC / INPUT:\n{topic_text}\n\n"
     if ref_transcript:
-        user_content += f"REFERENCE VIDEO CONTEXT / TRANSCRIPT (Base your 4 points directly on these real points and examples):\n{ref_transcript}\n"
+        user_content += f"REFERENCE CONTEXT / SCRAPED ARTICLE / TRANSCRIPT:\n{ref_transcript}\n\nCRITICAL INSTRUCTION: You MUST anchor your entire script, title, fact callouts, and visuals strictly in the specific facts, entities, incident, and theme of the USER TOPIC and REFERENCE CONTEXT above. Do NOT default to unrelated UK immigration or visa topics unless the input is explicitly about visas.\n"
 
     last_err = None
 
@@ -1471,7 +1574,7 @@ STRICT COLLOQUIAL SPOKEN TAMIL ('பேச்சுத் தமிழ்') RULE
    - 'என்று கூறினால் / என்பதால் / எனப்படும்' -> 'அப்படின்னு சொன்னா / அப்படிங்கறதுனால / அப்படின்ற'
    - 'செய்ய வேண்டும் / அறிந்து கொள்ள வேண்டும்' -> 'பண்ணனும் / தெரிஞ்சுக்கணும்'
    - 'சப்ஸ்கிரைப் செய்யுங்கள்' -> 'சப்ஸ்கிரைப் பண்ணுங்க' or 'சப்ஸ்கிரைப் பண்ணிக்கோங்க'
-2. Keep everyday English policy & tech terms in clean Latin letters (e.g., Home Office, House of Lords, Migration Advisory Committee, Impact Assessment, Transitional Protection, ILR, Skilled Worker, Care Worker, Exemption, Draft, University, Salary, AI, Google, CEO, The One Techie Tamil). Remove hyphenated suffixes like 'UK-வில்' -> 'UK-ல' or 'UK நாட்டுல', 'AI-ஐ' -> 'AI தொழில்நுட்பத்தை'.
+2. Keep everyday English policy, tech, cyber, company, and domain terms in clean Latin letters (e.g., Home Office, DWP, Universal Credit, Cyber Attack, Ransomware, Microsoft, Google, Apple, AI, Cloud, Update, Salary, The One Techie Tamil). Remove hyphenated suffixes like 'UK-வில்' -> 'UK-ல' or 'UK நாட்டுல', 'AI-ஐ' -> 'AI தொழில்நுட்பத்தை'.
 3. Place commas and full stops at natural conversational breathing points.
 4. Preserve all 9 paragraphs (separated by blank lines), keep the 'The One Techie Tamil' welcome and mid-video Subscribe callout intact, and DO NOT shorten or summarize any paragraph.
 
@@ -1834,7 +1937,7 @@ def run_draft_stage(issue_number: int):
     left_h = (plan.get("thumbnail_left_text") or "BIG ").strip()
     right_h = (plan.get("thumbnail_right_text") or "மாற்றமா?").strip()
 
-    # Ensure the last word of thumbnail headline is written in native Tamil script (e.g. 'ILR RULE மாற்றமா?')
+    # Ensure the last word of thumbnail headline is written in native Tamil script (e.g. 'DWP CYBER முடக்கமா?')
     tamil_hook_map = {
         "CHANGED": "மாற்றமா?",
         "CHANGED?": "மாற்றமா?",
@@ -1874,6 +1977,18 @@ def run_draft_stage(issue_number: int):
         "VIDHIGAL?": "விதிகள்?",
         "NEW?": "புதுசா?",
         "PUDHUSA?": "புதுசா?",
+        "ATTACK": "தாக்குதலா?",
+        "ATTACK?": "தாக்குதலா?",
+        "CYBER": "முடக்கமா?",
+        "CYBER?": "முடக்கமா?",
+        "HACKED": "முடக்கமா?",
+        "HACKED?": "முடக்கமா?",
+        "DOWN": "முடக்கமா?",
+        "DOWN?": "முடக்கமா?",
+        "BREACH": "கசிவா?",
+        "BREACH?": "கசிவா?",
+        "SCAM": "மோசடியா?",
+        "SCAM?": "மோசடியா?",
     }
     clean_r = right_h.upper().strip()
     if clean_r in tamil_hook_map:
