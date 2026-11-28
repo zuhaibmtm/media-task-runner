@@ -2523,6 +2523,18 @@ def upload_instagram_reel(video_path: str, caption: str) -> str:
         except Exception as e:
             print(f"Note: Instagram Business lookup: {e}")
 
+        if not discovered_id:
+            try:
+                aia_url = f"https://{api_host}/{api_ver}/me/assigned_instagram_accounts?access_token={urllib.parse.quote(ig_token)}"
+                aia = _ig_json_request("GET", aia_url)
+                for a in aia.get("data", []):
+                    if a.get("id"):
+                        discovered_id = str(a["id"]).strip()
+                        print(f"Resolved assigned Instagram account -> ID {discovered_id}")
+                        break
+            except Exception as e:
+                pass
+
     if discovered_id:
         ig_user_id = discovered_id
     elif not ig_user_id:
