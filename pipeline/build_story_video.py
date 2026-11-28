@@ -381,6 +381,7 @@ def main():
     ap.add_argument("--scenes", required=True, help="JSON list of scenes: start, image, motion, stamp")
     ap.add_argument("--audio", required=True, help="Voiceover MP3/WAV")
     ap.add_argument("--srt", default="", help="SRT subtitles")
+    ap.add_argument("--ass", default="", help="Optional HarfBuzz ASS subtitle file to burn in single encode")
     ap.add_argument("--music", default="", help="Background thriller music WAV/MP3")
     ap.add_argument("--music-vol", type=float, default=0.14)
     ap.add_argument("--channel", default="The One Techie Tamil")
@@ -494,11 +495,28 @@ def main():
                 mix_labels.append(f"[p{pi}]")
                 next_idx += 1
 
+    v_filter = ""
+    if args.ass and os.path.exists(args.ass):
+        ass_esc = os.path.abspath(args.ass).replace("\\", "/").replace(":", "\\:")
+        fonts_dir = os.path.join(HERE, "assets", "fonts")
+        if os.path.isdir(fonts_dir):
+            fonts_esc = os.path.abspath(fonts_dir).replace("\\", "/").replace(":", "\\:")
+            v_filter = f"[0:v:0]subtitles=filename='{ass_esc}':fontsdir='{fonts_esc}'[vout]"
+        else:
+            v_filter = f"[0:v:0]subtitles=filename='{ass_esc}'[vout]"
+
     if len(mix_labels) > 1:
         filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=2:normalize=0[aout]")
-        cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "0:v:0", "-map", "[aout]"])
+        if v_filter:
+            filter_parts.insert(0, v_filter)
+            cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "[vout]", "-map", "[aout]"])
+        else:
+            cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "0:v:0", "-map", "[aout]"])
     else:
-        cmd.extend(["-map", "0:v:0", "-map", "1:a:0"])
+        if v_filter:
+            cmd.extend(["-filter_complex", v_filter, "-map", "[vout]", "-map", "1:a:0"])
+        else:
+            cmd.extend(["-map", "0:v:0", "-map", "1:a:0"])
 
     cmd.extend([
         "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",

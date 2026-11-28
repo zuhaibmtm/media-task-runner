@@ -955,6 +955,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     all_pcm = bytearray()
     word_events = []
     para_starts = []
+    chunk_timings = []  # real per-chunk audio windows, used for long-form subtitle sync
     cum_offset = 0.0
     sample_rate = 24000
     bytes_per_sec = sample_rate * 2  # 16-bit mono PCM
@@ -1042,6 +1043,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                     all_pcm.extend(pcm_chunk)
                     silence_bytes = int(0.20 * sample_rate) * 2
                     all_pcm.extend(b"\x00" * silence_bytes)
+                    chunk_timings.append({"text": para, "start": round(cum_offset, 3), "dur": round(p_dur, 3)})
                     cum_offset += p_dur + 0.20
 
                     active_tts_model = model
@@ -1105,6 +1107,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                                 all_pcm.extend(pcm_chunk)
                                 silence_bytes = int(0.20 * sample_rate) * 2
                                 all_pcm.extend(b"\x00" * silence_bytes)
+                                chunk_timings.append({"text": para, "start": round(cum_offset, 3), "dur": round(p_dur, 3)})
                                 cum_offset += p_dur + 0.20
                                 active_tts_model = model
                                 chunk_success = True
@@ -1146,6 +1149,11 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
         raise RuntimeError(f"Failed to generate Gemini TTS MP3 ({mp3_path})")
 
     final_dur = _probe_audio_duration_sec(ffmpeg_bin, mp3_path) or cum_offset
+    try:
+        with open(mp3_path + ".chunks.json", "w", encoding="utf-8") as cf:
+            json.dump(chunk_timings, cf, ensure_ascii=False)
+    except Exception as e:
+        print(f"Note: could not save TTS chunk timings ({e})")
     intro_t, mid_t = _detect_paragraph_sub_times(paragraphs, para_starts)
     print(f"Generated Google AI Studio Gemini TTS '{voice_name}' (Friendly) Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs, model={active_tts_model})")
     return _finalize_word_events_to_srt(
@@ -1156,6 +1164,11 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
     """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Knox' - Friendly) -> ElevenLabs -> Edge-TTS fallback."""
     script_text = clean_script_for_tts(script_text)
+    # Remove stale chunk timings so a fallback engine never reuses timings from an older run
+    try:
+        os.remove(mp3_path + ".chunks.json")
+    except OSError:
+        pass
     # Tier 1: Google AI Studio Gemini TTS ('Knox' - Friendly conversational Tamil)
     if os.environ.get("GEMINI_API_KEY", "").strip():
         try:
@@ -2024,17 +2037,60 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
     return total_dur
 
 
+def _detect_silence_midpoints(audio_path: str, ffmpeg_bin: str = "") -> list:
+    """Run ffmpeg silencedetect once over audio_path and return sorted pause midpoints (sec)."""
+    if not audio_path or not os.path.exists(audio_path):
+        return []
+    if not ffmpeg_bin:
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if not ffmpeg_bin:
+            try:
+                import imageio_ffmpeg
+                ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+            except Exception:
+                return []
+    try:
+        res = subprocess.run(
+            [
+                ffmpeg_bin, "-hide_banner", "-i", audio_path,
+                "-af", "silencedetect=noise=-35dB:d=0.18",
+                "-f", "null", "-",
+            ],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90,
+        )
+        starts = []
+        midpoints = []
+        for line in res.stderr.splitlines():
+            ms = re.search(r"silence_start:\s*([0-9]+(?:\.[0-9]+)?)", line)
+            if ms:
+                starts.append(float(ms.group(1)))
+                continue
+            me = re.search(r"silence_end:\s*([0-9]+(?:\.[0-9]+)?)", line)
+            if me and starts:
+                s_t = starts.pop(0)
+                e_t = float(me.group(1))
+                midpoints.append((s_t + e_t) / 2.0)
+        return sorted(midpoints)
+    except Exception as e:
+        print(f"Note: silencedetect skipped ({e})")
+        return []
+
+
 def build_16_9_story_ass(
     script_text: str,
     total_dur: float,
     out_ass_path: str,
     channel_name: str = "THE ONE TECHIE TAMIL",
+    chunks_json: str = "",
+    audio_path: str = "",
+    ffmpeg_bin: str = "",
 ) -> str:
     """Generate 16:9 widescreen animated word-pop ASS subtitles for full YouTube videos.
 
-    Uses Tamil phonetic mora syllable weighting (Nedil = 2.0x, Kuril = 1.0x, Pulli = 0.3x)
-    + 90ms anti-lag pre-roll, active word pop in yellow/cyan (#00E6FF) at 108% scale,
-    and 100% native HarfBuzz ASS typography (Nirmala UI / Noto Sans Tamil UI).
+    Anchors timing to real per-chunk TTS windows (chunks_json) and ffmpeg silencedetect
+    sentence boundaries so sync stays accurate over 7-10+ minute videos, then applies
+    Tamil phonetic mora syllable weighting (Nedil=2.0x, Kuril=1.0x, Pulli=0.3x,
+    Acronyms=1.6x) + 90ms anti-lag pre-roll inside each sentence.
     """
     def _format_ass_time(sec):
         sec = max(0.0, sec)
@@ -2061,76 +2117,139 @@ def build_16_9_story_ass(
 
     LEAD_IN_SEC = 0.09
     ass_font = "Nirmala UI" if sys.platform == "win32" else "Noto Sans Tamil UI"
-    dur_str = _format_ass_time(total_dur)
 
+    # No ChannelBadge here (build_story_video.py already renders the top-right badge & top-left chapter stamp).
+    # WrapStyle: 2 disables automatic line wrapping; MarginV: 60 keeps subtitles below the Key-Fact card (y<=920)
+    # and above the thin progress bar (y=1074).
     ass_header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1920
 PlayResY: 1080
+WrapStyle: 2
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: ChannelBadge,{ass_font},26,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,3,6,0,7,50,50,40,1
-Style: YouTubeSub,{ass_font},54,&H00FFFFFF,&H0000E6FF,&H00080C16,&H90000000,-1,0,0,0,100,100,0,0,1,5.0,2.0,2,80,80,100,1
+Style: YouTubeSub,{ass_font},54,&H00FFFFFF,&H0000E6FF,&H00080C16,&H90000000,-1,0,0,0,100,100,0,0,1,5.0,2.0,2,80,80,60,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:00.00,{dur_str},ChannelBadge,,0,0,0,,  {channel_name.upper()}  
 """
 
-    raw_sentences = [s.strip() for s in re.split(r"[.!?।\n]\s*", script_text.strip()) if s.strip()]
-    if not raw_sentences:
-        raw_sentences = [script_text.strip()]
+    # 1. Load real per-chunk timings if available; otherwise treat full script as a single chunk
+    tts_chunks = []
+    if chunks_json and os.path.exists(chunks_json):
+        try:
+            with open(chunks_json, "r", encoding="utf-8") as cf:
+                loaded = json.load(cf)
+            if isinstance(loaded, list):
+                for item in loaded:
+                    txt = (item.get("text") or "").strip()
+                    st = float(item.get("start", 0.0))
+                    du = float(item.get("dur", 0.0))
+                    if txt and du > 0.05:
+                        tts_chunks.append({"text": txt, "start": st, "dur": du})
+        except Exception as e:
+            print(f"Note: could not read chunks_json ({e}); using single-chunk fallback")
 
-    all_words = script_text.split()
-    total_script_weight = sum(_get_tamil_weight(w) for w in all_words) if all_words else 1.0
+    if not tts_chunks:
+        tts_chunks = [{"text": script_text.strip(), "start": 0.0, "dur": max(0.5, float(total_dur))}]
 
-    sentences = []
-    t_offset = 0.0
-    for stxt in raw_sentences:
-        s_words = stxt.split()
-        if not s_words:
-            continue
-        s_weight = sum(_get_tamil_weight(w) for w in s_words)
-        s_dur = total_dur * (s_weight / total_script_weight)
-        sentences.append({
-            "text": stxt,
-            "start": t_offset,
-            "dur": s_dur,
-        })
-        t_offset += s_dur
+    # 2. Detect natural speech pauses for interior sentence anchoring
+    silence_mids = _detect_silence_midpoints(audio_path, ffmpeg_bin) if audio_path else []
 
     dialogue_lines = []
-    for s in sentences:
-        raw_words = s.get("text", "").split()
-        if not raw_words:
+    for chunk in tts_chunks:
+        c_text = chunk["text"]
+        c_start = chunk["start"]
+        c_dur = chunk["dur"]
+        c_end = c_start + c_dur
+
+        raw_sentences = [s.strip() for s in re.split(r"[.!?।\n]\s*", c_text) if s.strip()]
+        if not raw_sentences:
+            raw_sentences = [c_text]
+
+        s_weights = []
+        valid_sentences = []
+        for stxt in raw_sentences:
+            sw = stxt.split()
+            if sw:
+                valid_sentences.append(stxt)
+                s_weights.append(sum(_get_tamil_weight(w) for w in sw))
+        if not valid_sentences:
             continue
-        weights = [_get_tamil_weight(w) for w in raw_words]
-        total_w = sum(weights)
-        s_dur = s.get("dur", 1.0)
-        w_durations = [(w / total_w) * s_dur for w in weights]
 
-        chunk_size = 3 if len(raw_words) <= 6 else 4
-        chunks = [raw_words[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
-        chunk_durs = [w_durations[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
+        c_tot_w = sum(s_weights) or 1.0
+        n_sent = len(valid_sentences)
 
-        cur_t = s.get("start", 0.0)
-        for c_words, c_durs in zip(chunks, chunk_durs):
-            for i, (word, wd) in enumerate(zip(c_words, c_durs)):
-                w_start = max(0.0, cur_t - LEAD_IN_SEC)
-                w_end = cur_t + wd - LEAD_IN_SEC
-                parts = []
-                for j, w in enumerate(c_words):
-                    if j == i:
-                        parts.append(f"{{\\c&H0000E6FF&\\fscx108\\fscy108}}{w}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
-                    else:
-                        parts.append(f"{{\\c&H00FFFFFF&}}{w}")
-                ass_line_text = " ".join(parts)
-                dialogue_lines.append(
-                    f"Dialogue: 0,{_format_ass_time(w_start)},{_format_ass_time(w_end)},YouTubeSub,,0,0,0,,{ass_line_text}"
-                )
-                cur_t += wd
+        # Build sentence boundaries [b_0, b_1, ..., b_n] strictly inside [c_start, c_end]
+        boundaries = [c_start]
+        chunk_silences = [sm for sm in silence_mids if (c_start + 0.25) < sm < (c_end - 0.25)]
+        used_silences = set()
+        cum_w = 0.0
+        MIN_SENT_DUR = 0.30
+        SNAP_TOL = 1.20
+
+        for idx in range(n_sent - 1):
+            cum_w += s_weights[idx]
+            exp_t = c_start + c_dur * (cum_w / c_tot_w)
+            min_allowed = boundaries[-1] + MIN_SENT_DUR
+            max_allowed = c_end - MIN_SENT_DUR * (n_sent - 1 - idx)
+            if min_allowed >= max_allowed:
+                boundaries.append(min(c_end, max(boundaries[-1], exp_t)))
+                continue
+
+            best_sm = None
+            best_dist = SNAP_TOL + 1.0
+            for si, sm in enumerate(chunk_silences):
+                if si in used_silences:
+                    continue
+                if min_allowed <= sm <= max_allowed:
+                    dist = abs(sm - exp_t)
+                    if dist <= SNAP_TOL and dist < best_dist:
+                        best_dist = dist
+                        best_sm = (si, sm)
+
+            if best_sm is not None:
+                used_silences.add(best_sm[0])
+                boundaries.append(best_sm[1])
+            else:
+                boundaries.append(max(min_allowed, min(max_allowed, exp_t)))
+        boundaries.append(c_end)
+
+        # Emit word-by-word pop events inside each sentence window
+        for idx, stxt in enumerate(valid_sentences):
+            s_start = boundaries[idx]
+            s_end = boundaries[idx + 1]
+            s_dur = max(0.10, s_end - s_start)
+            raw_words = stxt.split()
+            weights = [_get_tamil_weight(w) for w in raw_words]
+            total_w = sum(weights) or 1.0
+            w_durations = [(w / total_w) * s_dur for w in weights]
+
+            # Max 4 words per line so WrapStyle: 2 never overflows 1920px width
+            chunk_size = 3 if len(raw_words) <= 6 else 4
+            w_groups = [raw_words[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
+            d_groups = [w_durations[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
+
+            cur_t = s_start
+            for c_words, c_durs in zip(w_groups, d_groups):
+                for i, (word, wd) in enumerate(zip(c_words, c_durs)):
+                    w_start = max(c_start, cur_t - LEAD_IN_SEC)
+                    w_end = min(c_end, cur_t + wd - LEAD_IN_SEC)
+                    if w_end <= w_start:
+                        w_end = min(c_end, w_start + 0.04)
+                    parts = []
+                    for j, w in enumerate(c_words):
+                        if j == i:
+                            parts.append(f"{{\\c&H0000E6FF&\\fscx108\\fscy108}}{w}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
+                        else:
+                            parts.append(f"{{\\c&H00FFFFFF&}}{w}")
+                    ass_line_text = " ".join(parts)
+                    dialogue_lines.append(
+                        f"Dialogue: 0,{_format_ass_time(w_start)},{_format_ass_time(w_end)},YouTubeSub,,0,0,0,,{ass_line_text}"
+                    )
+                    cur_t += wd
 
     with open(out_ass_path, "w", encoding="utf-8") as f:
         f.write(ass_header + "\n".join(dialogue_lines) + "\n")
@@ -3091,12 +3210,24 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         with open(meta_json_path, "w", encoding="utf-8") as f:
             json.dump(yt_meta, f, ensure_ascii=False, indent=2)
 
-        # Render storyboard video
+        # Build 16:9 Widescreen Animated Subtitles (chunk-anchored + silencedetect + mora-weighted)
+        story_ass_path = os.path.join(OUT_DIR, "cloud_story.ass")
+        build_16_9_story_ass(
+            script_tamil,
+            total_dur,
+            story_ass_path,
+            chunks_json=mp3_path + ".chunks.json",
+            audio_path=mp3_path,
+            ffmpeg_bin=ffmpeg_bin,
+        )
+        print(f"[✓] Generated 16:9 HarfBuzz ASS Subtitles -> {story_ass_path}")
+
+        # Render storyboard video with native HarfBuzz ASS burned in a single encode
         bumper_path = os.path.join(OUT_DIR, "assets", "subscribe_bumper.mp4")
         b_times = []
         if intro_sub_time >= 0:
             b_times.append(f"{intro_sub_time:.1f}")
-        story_cmd = [
+        story_cmd_base = [
             sys.executable,
             os.path.join(HERE, "build_story_video.py"),
             "--scenes", scenes_json_path,
@@ -3105,36 +3236,19 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             "--music-vol", "0.14",
             "--channel", "The One Techie Tamil",
             "--mid-sub-time", f"{mid_sub_time:.1f}",
-            "--out", raw_mp4,
+            "--out", final_mp4,
         ]
         if os.path.exists(bumper_path) and b_times:
-            story_cmd.extend(["--bumper", bumper_path, "--bumper-times", ",".join(b_times)])
+            story_cmd_base.extend(["--bumper", bumper_path, "--bumper-times", ",".join(b_times)])
 
-        subprocess.run(story_cmd, cwd=ROOT, check=True)
-        print(f"[✓] Rendered 1080p Visual Story Video -> {raw_mp4}")
-
-        # Build 16:9 Widescreen Animated Subtitles (Mora-weighted, word pop highlight)
-        story_ass_path = os.path.join(OUT_DIR, "cloud_story.ass")
-        build_16_9_story_ass(script_tamil, total_dur, story_ass_path)
-        print(f"[✓] Generated 16:9 HarfBuzz ASS Subtitles -> {story_ass_path}")
-
-        # Burn HarfBuzz ASS Subtitles into Final 1080p Video
-        ass_escaped = story_ass_path.replace("\\", "/").replace(":", "\\:")
-        burn_cmd = [
-            ffmpeg_bin, "-y",
-            "-i", raw_mp4,
-            "-vf", f"subtitles='{ass_escaped}'",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
-            "-c:a", "copy",
-            final_mp4,
-        ]
+        story_cmd = story_cmd_base + ["--ass", story_ass_path]
         try:
-            subprocess.run(burn_cmd, cwd=ROOT, check=True)
-            print(f"[✓] Rendered 1080p Full Story Video with Animated Subtitles -> {final_mp4}")
+            subprocess.run(story_cmd, cwd=ROOT, check=True)
+            print(f"[✓] Rendered 1080p Full Story Video with Animated Subtitles (single encode) -> {final_mp4}")
         except Exception as e:
-            print(f"Warning: HarfBuzz subtitle burn failed ({e}); falling back to uncaptioned visual story.")
-            if os.path.exists(raw_mp4) and not os.path.exists(final_mp4):
-                shutil.copyfile(raw_mp4, final_mp4)
+            print(f"Warning: Single-encode render with --ass failed ({e}); retrying without subtitles...")
+            subprocess.run(story_cmd_base, cwd=ROOT, check=True)
+            print(f"[✓] Rendered 1080p Full Story Video (uncaptioned fallback) -> {final_mp4}")
 
         full_platform_data = {
             "issue_number": issue_number,
