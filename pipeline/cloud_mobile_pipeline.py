@@ -2024,6 +2024,120 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
     return total_dur
 
 
+def build_16_9_story_ass(
+    script_text: str,
+    total_dur: float,
+    out_ass_path: str,
+    channel_name: str = "THE ONE TECHIE TAMIL",
+) -> str:
+    """Generate 16:9 widescreen animated word-pop ASS subtitles for full YouTube videos.
+
+    Uses Tamil phonetic mora syllable weighting (Nedil = 2.0x, Kuril = 1.0x, Pulli = 0.3x)
+    + 90ms anti-lag pre-roll, active word pop in yellow/cyan (#00E6FF) at 108% scale,
+    and 100% native HarfBuzz ASS typography (Nirmala UI / Noto Sans Tamil UI).
+    """
+    def _format_ass_time(sec):
+        sec = max(0.0, sec)
+        h = int(sec // 3600)
+        m = int((sec % 3600) // 60)
+        s = sec % 60
+        return f"{h:01d}:{m:02d}:{s:05.2f}"
+
+    long_vowels = set('ஆஈஊஏஐஓஔ')
+    long_signs = set('ாீூேைோௌ')
+
+    def _get_tamil_weight(word):
+        if word.isupper() or any(c in word for c in ['DWP', 'UK', 'AI', 'NASA', 'IT', 'API', 'BBC']):
+            return max(3.5, len(word) * 1.6)
+        weight = 0.0
+        for ch in word:
+            if ch in long_vowels or ch in long_signs:
+                weight += 2.0  # Nedil (long vowel) takes 2 beats
+            elif ch == '்':
+                weight += 0.3  # Pure consonant pulli
+            else:
+                weight += 1.0  # Short vowel / kuril
+        return max(1.2, weight)
+
+    LEAD_IN_SEC = 0.09
+    ass_font = "Nirmala UI" if sys.platform == "win32" else "Noto Sans Tamil UI"
+    dur_str = _format_ass_time(total_dur)
+
+    ass_header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: ChannelBadge,{ass_font},26,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,3,6,0,7,50,50,40,1
+Style: YouTubeSub,{ass_font},54,&H00FFFFFF,&H0000E6FF,&H00080C16,&H90000000,-1,0,0,0,100,100,0,0,1,5.0,2.0,2,80,80,100,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,{dur_str},ChannelBadge,,0,0,0,,  {channel_name.upper()}  
+"""
+
+    raw_sentences = [s.strip() for s in re.split(r"[.!?।\n]\s*", script_text.strip()) if s.strip()]
+    if not raw_sentences:
+        raw_sentences = [script_text.strip()]
+
+    all_words = script_text.split()
+    total_script_weight = sum(_get_tamil_weight(w) for w in all_words) if all_words else 1.0
+
+    sentences = []
+    t_offset = 0.0
+    for stxt in raw_sentences:
+        s_words = stxt.split()
+        if not s_words:
+            continue
+        s_weight = sum(_get_tamil_weight(w) for w in s_words)
+        s_dur = total_dur * (s_weight / total_script_weight)
+        sentences.append({
+            "text": stxt,
+            "start": t_offset,
+            "dur": s_dur,
+        })
+        t_offset += s_dur
+
+    dialogue_lines = []
+    for s in sentences:
+        raw_words = s.get("text", "").split()
+        if not raw_words:
+            continue
+        weights = [_get_tamil_weight(w) for w in raw_words]
+        total_w = sum(weights)
+        s_dur = s.get("dur", 1.0)
+        w_durations = [(w / total_w) * s_dur for w in weights]
+
+        chunk_size = 3 if len(raw_words) <= 6 else 4
+        chunks = [raw_words[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
+        chunk_durs = [w_durations[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
+
+        cur_t = s.get("start", 0.0)
+        for c_words, c_durs in zip(chunks, chunk_durs):
+            for i, (word, wd) in enumerate(zip(c_words, c_durs)):
+                w_start = max(0.0, cur_t - LEAD_IN_SEC)
+                w_end = cur_t + wd - LEAD_IN_SEC
+                parts = []
+                for j, w in enumerate(c_words):
+                    if j == i:
+                        parts.append(f"{{\\c&H0000E6FF&\\fscx108\\fscy108}}{w}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
+                    else:
+                        parts.append(f"{{\\c&H00FFFFFF&}}{w}")
+                ass_line_text = " ".join(parts)
+                dialogue_lines.append(
+                    f"Dialogue: 0,{_format_ass_time(w_start)},{_format_ass_time(w_end)},YouTubeSub,,0,0,0,,{ass_line_text}"
+                )
+                cur_t += wd
+
+    with open(out_ass_path, "w", encoding="utf-8") as f:
+        f.write(ass_header + "\n".join(dialogue_lines) + "\n")
+
+    return out_ass_path
+
+
 def run_draft_stage(issue_number: int):
     title = os.environ.get("ISSUE_TITLE", "").strip()
     body = os.environ.get("ISSUE_BODY", "").strip()
@@ -2991,13 +3105,36 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             "--music-vol", "0.14",
             "--channel", "The One Techie Tamil",
             "--mid-sub-time", f"{mid_sub_time:.1f}",
-            "--out", final_mp4,
+            "--out", raw_mp4,
         ]
         if os.path.exists(bumper_path) and b_times:
             story_cmd.extend(["--bumper", bumper_path, "--bumper-times", ",".join(b_times)])
 
         subprocess.run(story_cmd, cwd=ROOT, check=True)
-        print(f"[✓] Rendered 1080p Full Story Video -> {final_mp4}")
+        print(f"[✓] Rendered 1080p Visual Story Video -> {raw_mp4}")
+
+        # Build 16:9 Widescreen Animated Subtitles (Mora-weighted, word pop highlight)
+        story_ass_path = os.path.join(OUT_DIR, "cloud_story.ass")
+        build_16_9_story_ass(script_tamil, total_dur, story_ass_path)
+        print(f"[✓] Generated 16:9 HarfBuzz ASS Subtitles -> {story_ass_path}")
+
+        # Burn HarfBuzz ASS Subtitles into Final 1080p Video
+        ass_escaped = story_ass_path.replace("\\", "/").replace(":", "\\:")
+        burn_cmd = [
+            ffmpeg_bin, "-y",
+            "-i", raw_mp4,
+            "-vf", f"subtitles='{ass_escaped}'",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+            "-c:a", "copy",
+            final_mp4,
+        ]
+        try:
+            subprocess.run(burn_cmd, cwd=ROOT, check=True)
+            print(f"[✓] Rendered 1080p Full Story Video with Animated Subtitles -> {final_mp4}")
+        except Exception as e:
+            print(f"Warning: HarfBuzz subtitle burn failed ({e}); falling back to uncaptioned visual story.")
+            if os.path.exists(raw_mp4) and not os.path.exists(final_mp4):
+                shutil.copyfile(raw_mp4, final_mp4)
 
         full_platform_data = {
             "issue_number": issue_number,

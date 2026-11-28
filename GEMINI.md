@@ -4,19 +4,20 @@
 Never change, swap, or experiment with core architecture or configuration settings without explicitly asking the user and obtaining confirmation first.
 
 ### 1. Voiceover Model & TTS Engine
-- **Full Video & Companion Shorts:** MUST use **Google AI Studio Gemini Flash TTS** with the **`Knox`** voice (friendly conversational Tamil) via `GEMINI_API_KEY`.
-- Edge-TTS (`ta-IN-ValluvarNeural` / `ta-SG-AnbuNeural`) is ONLY an emergency fallback when no `GEMINI_API_KEY` is present. Never switch the primary voice from `Knox`.
+- **Full Video & Companion Shorts:** MUST use **Google AI Studio Gemini Flash TTS** with the **`Knox`** (primary) or **`Puck`** (secondary/fallback) voices (friendly conversational Tamil) via `GEMINI_API_KEY`.
+- Edge-TTS (`ta-IN-ValluvarNeural` / `ta-SG-AnbuNeural`) is ONLY an emergency fallback when no `GEMINI_API_KEY` is present. Never switch to robotic voices.
 
 ### 2. Video Scene Generation Workflow
 - **Google Flow (Free Manual Workflow):** Retain the 100% free manual Google Flow workflow. Never replace it with paid developer video APIs (such as Google Veo or paid third-party generators).
 
 ### 3. Multi-Platform Targets & Identifiers
-- **YouTube:** Public long-form video + YouTube Shorts with SEO Chapters (`📌 முக்கிய பகுதிகள் (Chapters)`) starting at `00:00` and creator discussion comment.
+- **YouTube:** Public long-form video (1080p widescreen with native HarfBuzz ASS animated word-highlight subtitles) + YouTube Shorts with SEO Chapters (`📌 முக்கிய பகுதிகள் (Chapters)`) starting at `00:00` and creator discussion comment.
 - **Instagram Reels:** Vertical 9:16 companion video.
 - **Facebook Reels:** Page ID `1380310265175414` (Page Name: *The One Techie Tamil*) for monetization.
 
 ### 4. Subtitle Typography & Sync Engine
-- **Engine:** Native FFmpeg HarfBuzz ASS (`libass` + `libharfbuzz` with `Nirmala UI` on Windows and `Noto Sans Tamil UI` on Linux). Never route Tamil subtitle/text drawing through Pillow.
+- **Engine:** Native FFmpeg HarfBuzz ASS (`libass` + `libharfbuzz` with `Nirmala UI` on Windows and `Noto Sans Tamil UI` on Linux) applied to BOTH 16:9 full-length YouTube videos and 9:16 companion Reels/Shorts. Never route Tamil subtitle/text drawing through Pillow.
+- **Active Word Pop Highlight:** Word-by-word active pop highlight in cyan/yellow (`#00E6FF`) at 108% scale with pure white text and deep black outline.
 - **Prosody Sync:** Tamil phonetic mora syllable weighting (*Nedil* = 2.0x, *Kuril* = 1.0x, *Pulli* = 0.3x, Acronyms = 1.6x) + 90ms anti-lag pre-roll sync.
 
 ### 5. Three-Job Parallel Pipeline Architecture
