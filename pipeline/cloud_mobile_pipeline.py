@@ -1403,12 +1403,20 @@ def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     src_path = scene1_path if (scene1_path and os.path.exists(scene1_path)) else ""
-    if not src_path:
+    is_poster_bg = False
+    if not src_path or os.path.basename(src_path) == "masked_host_poster.jpg":
         poster_fallback = os.path.join(HERE, "assets", "studio_host", "masked_host_poster.jpg")
         src_path = poster_fallback if os.path.exists(poster_fallback) else ""
+        is_poster_bg = True
 
     if src_path and os.path.exists(src_path):
-        th_rgb = Image.open(src_path).resize((1280, 720), Image.LANCZOS).convert("RGB")
+        raw_bg = Image.open(src_path).convert("RGB")
+        if is_poster_bg:
+            # Use the warm bokeh studio ambient left background blurred so we never duplicate the host's face
+            raw_bg = raw_bg.crop((0, 0, int(raw_bg.width * 0.36), raw_bg.height)).resize((1280, 720), Image.LANCZOS).filter(ImageFilter.GaussianBlur(radius=14))
+        else:
+            raw_bg = raw_bg.resize((1280, 720), Image.LANCZOS)
+        th_rgb = raw_bg
     else:
         th_rgb = Image.new("RGB", (1280, 720), (10, 20, 34))
 
@@ -1434,7 +1442,7 @@ def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out
             th_h = 695
             th_w = int(host_cut.width * (th_h / float(host_cut.height)))
             host_cut = host_cut.resize((th_w, th_h), Image.LANCZOS)
-            th.alpha_composite(host_cut, (1280 - th_w + 18, 720 - th_h))
+            th.alpha_composite(host_cut, (1280 - th_w + 95, 720 - th_h))
         except Exception as e:
             print(f"Note: could not composite masked host cutout ({e})")
 
@@ -2365,6 +2373,28 @@ def _refine_cue_times_from_aligned_words(
     )
 
 
+def _shift_ass_dialogue_lines(dialogue_lines: list, offset_sec: float) -> list:
+    """Shift ASS Dialogue Start and End timestamps by +offset_sec (for pre-speech disclaimer video pause)."""
+    if offset_sec <= 0.005:
+        return dialogue_lines
+
+    def _parse_ass_clock(ts: str) -> float:
+        parts = ts.strip().split(":")
+        return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+
+    shifted = []
+    for line in dialogue_lines:
+        if line.startswith("Dialogue:"):
+            fields = line.split(",", 9)
+            if len(fields) == 10:
+                fields[1] = _format_ass_clock(_parse_ass_clock(fields[1]) + offset_sec)
+                fields[2] = _format_ass_clock(_parse_ass_clock(fields[2]) + offset_sec)
+                shifted.append(",".join(fields))
+                continue
+        shifted.append(line)
+    return shifted
+
+
 def build_16_9_story_ass(
     script_text: str,
     total_dur: float,
@@ -2374,6 +2404,7 @@ def build_16_9_story_ass(
     audio_path: str = "",
     ffmpeg_bin: str = "",
     return_aligned_words: bool = False,
+    speech_delay: float = 0.0,
 ):
     """Generate 16:9 widescreen animated word-pop ASS subtitles for full YouTube videos.
 
@@ -2424,6 +2455,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             audio_path=audio_path,
             ffmpeg_bin=ffmpeg_bin,
         )
+
+    if speech_delay > 0.005:
+        dialogue_lines = _shift_ass_dialogue_lines(dialogue_lines, speech_delay)
 
     with open(out_ass_path, "w", encoding="utf-8") as f:
         f.write(ass_header + "\n".join(dialogue_lines) + "\n")
@@ -3287,83 +3321,100 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         with open(script_path, "w", encoding="utf-8") as f:
             f.write(script_tamil)
 
-        total_dur, mid_sub_time, intro_sub_time = asyncio.run(generate_tamil_tts(script_tamil, mp3_path, srt_path))
-        print(f"Generated full voiceover ({total_dur:.1f}s), intro-sub at {intro_sub_time:.1f}s, mid-sub at {mid_sub_time:.1f}s")
+        voice_dur, mid_sub_time, intro_sub_time = asyncio.run(generate_tamil_tts(script_tamil, mp3_path, srt_path))
+        print(f"Generated full voiceover ({voice_dur:.1f}s), raw intro-sub at {intro_sub_time:.1f}s, raw mid-sub at {mid_sub_time:.1f}s")
 
-        # Build 16:9 Widescreen Animated Subtitles FIRST so forced-aligned intro/mid cue times anchor our visual cuts!
+        # 4.03s opening Disclaimer Video + 0.27s natural pause before narrator starts speaking (4.30s speech delay)
+        disc_end = 4.03
+        speech_delay = 4.30
+
+        # Build 16:9 Widescreen Animated Subtitles FIRST (shifted by +speech_delay so zero captions appear during disclaimer)
         story_ass_path = os.path.join(OUT_DIR, "cloud_story.ass")
         _, aligned_story_words = build_16_9_story_ass(
             script_tamil,
-            total_dur,
+            voice_dur,
             story_ass_path,
             chunks_json=mp3_path + ".chunks.json",
             audio_path=mp3_path,
             ffmpeg_bin=ffmpeg_bin,
             return_aligned_words=True,
+            speech_delay=speech_delay,
         )
         if aligned_story_words:
             intro_sub_time, mid_sub_time = _refine_cue_times_from_aligned_words(
-                aligned_story_words, total_dur, intro_sub_time, mid_sub_time
+                aligned_story_words, voice_dur, intro_sub_time, mid_sub_time
             )
-            print(f"[✓] Refined cue timestamps from acoustic alignment: intro-sub={intro_sub_time:.1f}s, mid-sub={mid_sub_time:.1f}s")
-        print(f"[✓] Generated 16:9 HarfBuzz ASS Subtitles -> {story_ass_path}")
+            print(f"[✓] Refined raw cue timestamps from acoustic alignment: intro-sub={intro_sub_time:.1f}s, mid-sub={mid_sub_time:.1f}s")
 
-        from infographic_canvas import ensure_infographic_data
-        info_data = ensure_infographic_data(meta_payload)
-        info_json_path = os.path.join(OUT_DIR, "cloud_infographics.json")
-        with open(info_json_path, "w", encoding="utf-8") as f:
-            json.dump({"infographic_data": info_data, **meta_payload}, f, ensure_ascii=False, indent=2)
+        # Shift timeline duration and subscribe callout timestamps by +speech_delay
+        total_dur = voice_dur + speech_delay
+        if intro_sub_time >= 0:
+            intro_sub_time += speech_delay
+        if mid_sub_time >= 0:
+            mid_sub_time += speech_delay
+        print(f"[✓] Generated 16:9 HarfBuzz ASS Subtitles (speech starts at {speech_delay:.2f}s, intro-sub={intro_sub_time:.1f}s, mid-sub={mid_sub_time:.1f}s) -> {story_ass_path}")
 
+        disc_vid_rel = "pipeline/assets/studio_host/disclaimer_intro_1080p.mp4"
         host_vid_rel = "pipeline/assets/studio_host/masked_host_studio_1080p.mp4"
         host_img_rel = "pipeline/assets/studio_host/masked_host_poster.jpg"
-        itv_tag = info_data.get("in_this_video_tag", "DEEP DIVE EXPLAINER")
+        itv_tag = (
+            (meta_payload.get("infographic_data") or {}).get("in_this_video_tag")
+            or (raw_scenes[0].get("stamp", "DEEP DIVE EXPLAINER").split("•")[0].strip()[:24])
+            or "DEEP DIVE EXPLAINER"
+        )
 
-        # Choreograph 18-beat Rimaz-style timeline: Masked Host Studio + 4 Infographic Screens + 6 Uploaded Google Flow Clips
-        disc_end = min(2.5, total_dur * 0.06)
-        if intro_sub_time > disc_end + 4.0 and intro_sub_time < total_dur * 0.25:
-            intro_end = min(total_dur * 0.22, intro_sub_time + 7.5)
+        # Choreograph clean timeline: Disclaimer Video (0..4.03s) -> Masked Host Studio + 6 Uploaded Google Flow Clips (No Infographic Canvas)
+        if intro_sub_time > disc_end + 4.0 and intro_sub_time < total_dur * 0.28:
+            intro_end = min(total_dur * 0.24, intro_sub_time + 7.5)
         else:
-            intro_end = min(26.0, max(disc_end + 6.0, total_dur * 0.14))
+            intro_end = min(28.0, max(disc_end + 7.0, total_dur * 0.15))
         intro_mid = round(disc_end + (intro_end - disc_end) * 0.55, 2)
 
-        outro_total = min(28.0, max(10.0, total_dur * 0.12))
+        outro_total = min(22.0, max(9.0, total_dur * 0.10))
         outro_start = max(intro_end + 12.0, total_dur - outro_total)
         mid_anchor = mid_sub_time if (intro_end + 8.0 < mid_sub_time < outro_start - 10.0) else ((intro_end + outro_start) * 0.5)
-        mid_host_dur = min(9.5, max(4.5, (outro_start - intro_end) * 0.08))
+        mid_host_dur = min(9.5, max(4.5, (outro_start - intro_end) * 0.09))
         mid_host_end = min(outro_start - 6.0, mid_anchor + mid_host_dur)
 
-        def _sc_item(idx_sc):
+        def _sc_item(idx_sc, crop_mode="wide", with_callout=False):
             sc_obj = raw_scenes[idx_sc]
+            base_mot = sc_obj.get("motion") or varied_motions[idx_sc % len(varied_motions)]
+            mot = alt_motions.get(base_mot, "pan_right") if crop_mode == "tight" else base_mot
             return {
                 "kind": "scene_video",
                 "image": base_scene_images[idx_sc],
                 "video": base_scene_videos[idx_sc],
-                "motion": sc_obj.get("motion") or varied_motions[idx_sc % len(varied_motions)],
-                "crop_mode": "wide",
-                "stamp": sc_obj.get("stamp", "THE ONE TECHIE TAMIL"),
-                "callout": str(fact_callouts[idx_sc])[:38],
+                "motion": mot,
+                "crop_mode": crop_mode,
+                "stamp": sc_obj.get("stamp", "THE ONE TECHIE TAMIL") if crop_mode == "wide" else "",
+                "callout": str(fact_callouts[idx_sc])[:38] if with_callout else "",
             }
 
-        # Part 1 beats (intro_end -> mid_anchor): Video 1, Dossier, Host Bridge, Video 2, Video 3, Dashboard
+        # Part 1 beats (intro_end -> mid_anchor): Videos 1, 2, 3 interleaved with Masked Host Studio cuts
         p1_specs = [
-            (1.15, _sc_item(0)),
-            (1.00, {"kind": "infographic", "infographic_type": "dossier"}),
+            (1.10, _sc_item(0, "wide", False)),
             (0.65, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_wide"}),
-            (1.15, _sc_item(1)),
-            (1.15, _sc_item(2)),
-            (1.25, {"kind": "infographic", "infographic_type": "dashboard"}),
+            (1.05, _sc_item(0, "tight", True)),
+            (1.15, _sc_item(1, "wide", True)),
+            (0.65, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_closeup"}),
+            (1.15, _sc_item(2, "wide", True)),
         ]
-        # Part 2 beats (mid_host_end -> outro_start): Video 4, Comparison, Host Bridge, Video 5, Video 6
+        # Part 2 beats (mid_host_end -> outro_start): Videos 4, 5, 6 interleaved with Masked Host Studio cuts
         p2_specs = [
-            (1.15, _sc_item(3)),
-            (1.05, {"kind": "infographic", "infographic_type": "comparison"}),
+            (1.10, _sc_item(3, "wide", False)),
             (0.65, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_wide"}),
-            (1.15, _sc_item(4)),
-            (1.15, _sc_item(5)),
+            (1.05, _sc_item(3, "tight", True)),
+            (1.15, _sc_item(4, "wide", True)),
+            (0.65, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_closeup"}),
+            (1.15, _sc_item(5, "wide", True)),
         ]
 
         scene_entries = [
-            {"start": 0.0, "kind": "disclaimer"},
+            {
+                "start": 0.0,
+                "kind": "disclaimer_video",
+                "video": disc_vid_rel,
+            },
             {
                 "start": round(disc_end, 2),
                 "kind": "host_studio",
@@ -3402,20 +3453,18 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         )
         _append_weighted_window(mid_host_end, outro_start, p2_specs)
 
-        # Outro: 4-Point Takeaways Grid -> Masked Host Wide -> Masked Host Close-Up Sign-Off
-        tk_dur = outro_total * 0.44
-        hw_dur = outro_total * 0.28
+        # Outro: Masked Host Wide -> Masked Host Close-Up Sign-Off (no infographic takeaways screen)
+        hw_dur = outro_total * 0.50
         scene_entries.extend([
-            {"start": round(outro_start, 2), "kind": "infographic", "infographic_type": "takeaways"},
             {
-                "start": round(outro_start + tk_dur, 2),
+                "start": round(outro_start, 2),
                 "kind": "host_studio",
                 "video": host_vid_rel,
                 "image": host_img_rel,
                 "crop_mode": "studio_wide",
             },
             {
-                "start": round(outro_start + tk_dur + hw_dur, 2),
+                "start": round(outro_start + hw_dur, 2),
                 "kind": "host_studio",
                 "video": host_vid_rel,
                 "image": host_img_rel,
@@ -3458,7 +3507,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 pass
 
         # Auto-append accurate YouTube Chapter Timestamps aligned to actual scene_video starts & Tamil SEO footer
-        sc_starts = [int(round(e["start"])) for e in scene_entries if e.get("kind") == "scene_video"]
+        sc_starts = [int(round(e["start"])) for e in scene_entries if e.get("kind") == "scene_video" and e.get("crop_mode") == "wide"]
         base_desc = meta_payload.get("description", "").strip()
         if "00:00" not in base_desc and "0:00" not in base_desc:
             ch_lines = ["\n\n📌 முக்கிய பகுதிகள் (Chapters):"]
@@ -3497,19 +3546,28 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         with open(meta_json_path, "w", encoding="utf-8") as f:
             json.dump(yt_meta, f, ensure_ascii=False, indent=2)
 
-        # Render full video with Masked Studio Host + Infographic Canvas + 6 Google Flow Clips + HarfBuzz ASS
+        # Render full video with Opening Disclaimer Video (speech delayed) + Masked Studio Host + Subscribe Bumper + 6 Google Flow Clips + HarfBuzz ASS
+        bumper_path = os.path.join(OUT_DIR, "assets", "subscribe_bumper.mp4")
+        b_times = []
+        if intro_sub_time >= speech_delay:
+            b_times.append(f"{intro_sub_time:.1f}")
+        if mid_sub_time >= speech_delay and (not b_times or abs(mid_sub_time - intro_sub_time) >= 22.0):
+            b_times.append(f"{mid_sub_time:.1f}")
+
         story_cmd_base = [
             sys.executable,
             os.path.join(HERE, "build_story_video.py"),
             "--scenes", scenes_json_path,
-            "--infographics", info_json_path,
             "--audio", mp3_path,
+            "--speech-delay", f"{speech_delay:.2f}",
             "--music", music_path,
             "--music-vol", "0.11",
             "--channel", "The One Techie Tamil",
             "--mid-sub-time", f"{mid_anchor:.1f}",
             "--out", final_mp4,
         ]
+        if os.path.exists(bumper_path) and b_times:
+            story_cmd_base.extend(["--bumper", bumper_path, "--bumper-times", ",".join(b_times)])
 
         story_cmd = story_cmd_base + ["--ass", story_ass_path]
         try:

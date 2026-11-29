@@ -9,9 +9,9 @@ Never change, swap, or experiment with core architecture or configuration settin
 
 ### 2. Video Scene Generation & Masked Studio Host Workflow
 - **Google Flow (Free Manual Workflow):** Retain the 100% free manual Google Flow workflow (6 cinematic photorealistic documentary B-roll `.mp4` clips uploaded per GitHub Issue). Never replace it with paid developer video APIs (such as Google Veo or paid third-party generators).
-- **Signature Masked Creator & Infographic Canvas (`$0.00` Cost, Zero Lip-Sync):**
-  - Permanent `1080p` Masked Studio Host assets live in `pipeline/assets/studio_host/` (`masked_host_studio_1080p.mp4`, `masked_host_poster.jpg`, `masked_host_cutout.png`).
-  - Every full `16:9` video dynamically interleaves **Masked Host Studio cuts** (`studio_wide` & `studio_closeup` + `IN THIS VIDEO` pill), **5 Rimaz-Style Infographic Canvas screens** (`pipeline/infographic_canvas.py`: Disclaimer, Official Briefing Dossier with yellow highlighter, Full Data Dashboard + Neon Timeline, 2-Column Comparison, and 4-Point Key Takeaways), and the **6 uploaded Google Flow story clips**.
+- **Signature Masked Creator, Opening Disclaimer Video & Subscribe Bumper (`$0.00` Cost, Zero Lip-Sync):**
+  - Permanent `1080p` assets live in `pipeline/assets/studio_host/` (`masked_host_studio_1080p.mp4`, `masked_host_poster.jpg`, `masked_host_cutout.png`, `disclaimer_intro_1080p.mp4`) and `output/assets/subscribe_bumper.mp4`.
+  - Every full `16:9` video opens with the `4.03s` **Disclaimer Video** (`disclaimer_intro_1080p.mp4`) with voiceover speech paused until `4.30s`, then dynamically interleaves **Masked Host Studio cuts** (`studio_wide` & `studio_closeup` + `IN THIS VIDEO` pill), the **Channel Subscribe Bumper** (`subscribe_bumper.mp4` triggered automatically when the host tells viewers to subscribe), and the **6 uploaded Google Flow story clips** (no infographic canvas screens).
   - Companion `9:16` Shorts/Reels open with a `3.0s` vertical Masked Host hook before cutting into the 6 story clips, and auto-generated thumbnails feature the Masked Host cutout on the right with HarfBuzz Tamil/English banners on the left.
 
 ### 3. Multi-Platform Targets & Identifiers

@@ -44,6 +44,7 @@ RED = (220, 38, 38)
 
 DEFAULT_HOST_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
 DEFAULT_HOST_POSTER = os.path.join(HERE, "assets", "studio_host", "masked_host_poster.jpg")
+DEFAULT_DISCLAIMER_MP4 = os.path.join(HERE, "assets", "studio_host", "disclaimer_intro_1080p.mp4")
 
 
 @functools.lru_cache(maxsize=64)
@@ -202,10 +203,14 @@ def studio_host_frame(frames: list, global_t: float, crop_mode: str, prog: float
 
 
 def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, info_ctx, w, h, fps=FPS):
-    """Dispatch frame generation across Disclaimer, Masked Host Studio, Infographic Canvas, and Story Video."""
+    """Dispatch frame generation across Disclaimer Video, Masked Host Studio, and Story Video."""
     kind = scene_cfg.get("kind", "scene_video")
 
-    if kind == "disclaimer":
+    if kind in ("disclaimer", "disclaimer_video"):
+        if scene_media["type"] == "video" and scene_media["frames"]:
+            frames = scene_media["frames"]
+            idx = min(len(frames) - 1, max(0, int(elapsed * fps)))
+            return frames[idx].copy()
         return render_disclaimer_frame(elapsed, w, h)
 
     if kind == "host_studio":
@@ -274,7 +279,7 @@ def draw_overlays_rgb(
 ):
     """Draw clean pure-RGB broadcast badges, IN THIS VIDEO pill, callouts, and Subscribe CTA."""
     kind = scene_cfg.get("kind", "scene_video")
-    if kind == "disclaimer":
+    if kind in ("disclaimer", "disclaimer_video"):
         return frame_rgb
 
     d = ImageDraw.Draw(frame_rgb)
@@ -405,6 +410,7 @@ def main():
     ap.add_argument("--music-vol", type=float, default=0.11)
     ap.add_argument("--channel", default="The One Techie Tamil")
     ap.add_argument("--mid-sub-time", type=float, default=0.0)
+    ap.add_argument("--speech-delay", type=float, default=0.0, help="Seconds to delay voiceover speech after disclaimer video")
     ap.add_argument("--bumper", default="")
     ap.add_argument("--bumper-times", default="")
     ap.add_argument("--whoosh", default="")
@@ -425,20 +431,28 @@ def main():
     info_data = ensure_infographic_data(meta_for_info)
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-    total_dur = get_audio_duration(ffmpeg_exe, args.audio)
+    speech_delay = max(0.0, float(args.speech_delay))
+    voice_dur = get_audio_duration(ffmpeg_exe, args.audio)
+    total_dur = voice_dur + speech_delay
 
     scene_media = []
     video_cache = {}
     image_cache = {}
     first_bg_pil = None
+    disclaimer_audio_sources = []
 
     for s in scenes:
         kind = s.get("kind", "scene_video")
-        if kind in ("disclaimer", "infographic"):
+        if kind == "infographic":
             scene_media.append({"type": "synthetic"})
             continue
 
-        if kind == "host_studio":
+        if kind in ("disclaimer", "disclaimer_video"):
+            vpath = _resolve_media_path(s.get("video") or DEFAULT_DISCLAIMER_MP4)
+            ipath = ""
+            if vpath and os.path.exists(vpath) and has_audio_stream(ffmpeg_exe, vpath):
+                disclaimer_audio_sources.append((float(s.get("start", 0.0)), vpath))
+        elif kind == "host_studio":
             vpath = _resolve_media_path(s.get("video") or DEFAULT_HOST_MP4)
             ipath = _resolve_media_path(s.get("image") or DEFAULT_HOST_POSTER)
         else:
@@ -488,7 +502,8 @@ def main():
         sd.line([(0, i), (w, i)], fill=int(180 * ((i / float(grad_h)) ** 1.5)))
     dark_bar = Image.new("RGB", (w, grad_h), (5, 8, 16))
 
-    bumper_frames = load_bumper_frames(ffmpeg_exe, args.bumper, w, h, FPS)
+    bumper_path = args.bumper or os.path.join(ROOT, "output", "assets", "subscribe_bumper.mp4")
+    bumper_frames = load_bumper_frames(ffmpeg_exe, bumper_path, w, h, FPS)
     bumper_dur = len(bumper_frames) / FPS if bumper_frames else 0.0
     bumper_times = []
     if bumper_frames and args.bumper_times.strip():
@@ -503,7 +518,7 @@ def main():
                     pass
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    bumper_has_audio = bool(bumper_frames and bumper_times and has_audio_stream(ffmpeg_exe, args.bumper))
+    bumper_has_audio = bool(bumper_frames and bumper_times and has_audio_stream(ffmpeg_exe, bumper_path))
     has_music = bool(args.music and os.path.exists(args.music))
 
     cmd = [
@@ -513,7 +528,11 @@ def main():
         "-i", "-",
         "-i", args.audio,
     ]
-    filter_parts = ["[1:a]volume=1.0[v]"]
+    if speech_delay > 0.01:
+        vo_delay_ms = int(round(speech_delay * 1000))
+        filter_parts = [f"[1:a]volume=1.0,adelay={vo_delay_ms}|{vo_delay_ms}[v]"]
+    else:
+        filter_parts = ["[1:a]volume=1.0[v]"]
     mix_labels = ["[v]"]
     next_idx = 2
 
@@ -523,9 +542,19 @@ def main():
         mix_labels.append("[m]")
         next_idx += 1
 
+    for di, (d_st, d_vpath) in enumerate(disclaimer_audio_sources):
+        cmd.extend(["-i", d_vpath])
+        d_ms = max(0, int(round(d_st * 1000)))
+        if d_ms > 0:
+            filter_parts.append(f"[{next_idx}:a]volume=0.85,adelay={d_ms}|{d_ms}[da{di}]")
+        else:
+            filter_parts.append(f"[{next_idx}:a]volume=0.85[da{di}]")
+        mix_labels.append(f"[da{di}]")
+        next_idx += 1
+
     if bumper_has_audio:
         for bi, bt in enumerate(bumper_times):
-            cmd.extend(["-i", args.bumper])
+            cmd.extend(["-i", bumper_path])
             delay_ms = int(round(bt * 1000))
             filter_parts.append(f"[{next_idx}:a]volume=0.38,adelay={delay_ms}|{delay_ms}[b{bi}]")
             mix_labels.append(f"[b{bi}]")
@@ -654,7 +683,7 @@ def main():
                         in_bumper = True
                         break
 
-            if not in_bumper and cur_kind != "disclaimer":
+            if not in_bumper and cur_kind not in ("disclaimer", "disclaimer_video"):
                 if cur_kind in ("scene_video", "host_studio"):
                     frame = apply_bottom_scrim_rgb(frame, w, h, scrim_mask, dark_bar)
                 frame = draw_overlays_rgb(
