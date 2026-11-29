@@ -563,7 +563,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def _detect_paragraph_sub_times(paragraphs: list, para_starts: list) -> tuple:
-    """Return exact (intro_sub_time, mid_sub_time) from paragraph start offsets."""
+    """Return approximate (intro_sub_time, mid_sub_time) using sub-chunk word offsets."""
     intro_t = -1.0
     mid_t = -1.0
     n = len(paragraphs)
@@ -571,10 +571,27 @@ def _detect_paragraph_sub_times(paragraphs: list, para_starts: list) -> tuple:
         p_low = para.lower()
         has_sub = ("சப்ஸ்கிரைப்" in para) or ("subscribe" in p_low)
         has_brand = ("one techie" in p_low) or ("பார்த்துக்கொண்டிருப்பது" in para)
+        next_st = para_starts[idx + 1] if idx + 1 < len(para_starts) else (st + max(10.0, len(para.split()) * 0.48))
+        est_chunk_dur = max(5.0, next_st - st - 0.20)
+        p_words = para.split()
+        n_w = max(1, len(p_words))
+
         if intro_t < 0 and idx <= 2 and (has_brand or has_sub):
-            intro_t = st
+            hit_idx = 0
+            for wi, w in enumerate(p_words):
+                wl = w.lower()
+                if "பார்த்துக்கொண்டிருப்பது" in w or "techie" in wl or "சப்ஸ்கிரைப்" in w or "subscribe" in wl:
+                    hit_idx = max(0, wi - 1)
+                    break
+            intro_t = st + est_chunk_dur * (hit_idx / float(n_w))
         elif idx >= 2 and idx < n - 1 and (has_sub or "பயனுள்ளதாக" in para or "இரண்டு வினாடிகள்" in para):
-            mid_t = st
+            hit_idx = 0
+            for wi, w in enumerate(p_words):
+                wl = w.lower()
+                if "பயனுள்ளதாக" in w or "வினாடிகள்" in w or "சப்ஸ்கிரைப்" in w or "subscribe" in wl:
+                    hit_idx = max(0, wi - 1)
+                    break
+            mid_t = st + est_chunk_dur * (hit_idx / float(n_w))
             break
     return intro_t, mid_t
 
@@ -1670,7 +1687,7 @@ def build_vertical_reel(
     exact_mp3_dur = (int(dm.group(1)) * 3600 + int(dm.group(2)) * 60 + float(dm.group(3))) if dm else est_dur
     total_dur = min(58.0, max(1.0, exact_mp3_dur + 0.4))
 
-    # 2. Build Native HarfBuzz ASS Subtitle File with Tamil Mora Syllable Weighting & 90ms Anti-Lag Sync
+    # 2. Build Native HarfBuzz ASS Subtitle File (20ms Acoustic Forced Alignment + Mora Fallback)
     def _format_ass_time(sec):
         sec = max(0.0, sec)
         h = int(sec // 3600)
@@ -1678,23 +1695,6 @@ def build_vertical_reel(
         s = sec % 60
         return f"{h:01d}:{m:02d}:{s:05.2f}"
 
-    long_vowels = set('ஆஈஊஏஐஓஔ')
-    long_signs = set('ாீூேைோௌ')
-
-    def _get_tamil_weight(word):
-        if word.isupper() or any(c in word for c in ['DWP', 'UK', 'AI', 'NASA', 'IT', 'API', 'BBC']):
-            return max(3.5, len(word) * 1.6)
-        weight = 0.0
-        for ch in word:
-            if ch in long_vowels or ch in long_signs:
-                weight += 2.0  # Nedil (long vowel) takes 2 beats
-            elif ch == '்':
-                weight += 0.3  # Pure consonant pulli
-            else:
-                weight += 1.0  # Short vowel / kuril
-        return max(1.2, weight)
-
-    LEAD_IN_SEC = 0.09
     ass_font = "Nirmala UI" if sys.platform == "win32" else "Noto Sans Tamil UI"
 
     p1 = (left_txt or "NEW ").strip().upper()
@@ -1721,57 +1721,31 @@ Dialogue: 0,0:00:00.00,{dur_str},TopHeadline,,0,0,0,,{{\\c&HFFFFFF&}}{p1} {{\\c&
 Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக்கம் YouTube சேனலில் பாருங்கள் 🔥  
 """
 
-    raw_sentences = [s.strip() for s in re.split(r"[.!?।\n]\s*", reel_script.strip()) if s.strip()]
-    if not raw_sentences:
-        raw_sentences = [reel_script.strip()]
-    all_words = reel_script.split()
-    total_script_weight = sum(_get_tamil_weight(w) for w in all_words) if all_words else 1.0
+    reel_chunks = _load_tts_chunks_or_default(reel_script.strip(), exact_mp3_dur, reel_mp3 + ".chunks.json")
+    reel_aligned_words = None
+    try:
+        from forced_aligner import align_chunks_to_words
+        reel_aligned_words = align_chunks_to_words(reel_chunks, reel_mp3, ffmpeg_bin)
+    except Exception as e:
+        print(f"Note: Reel forced aligner unavailable ({e}); using prosody fallback.")
 
-    sentences = []
-    t_offset = 0.0
-    for stxt in raw_sentences:
-        s_words = stxt.split()
-        if not s_words:
-            continue
-        s_weight = sum(_get_tamil_weight(w) for w in s_words)
-        s_dur = exact_mp3_dur * (s_weight / total_script_weight)
-        sentences.append({
-            "text": stxt,
-            "start": t_offset,
-            "dur": s_dur,
-        })
-        t_offset += s_dur
-
-    dialogue_lines = []
-    for s in sentences:
-        raw_words = s.get("text", "").split()
-        if not raw_words:
-            continue
-        weights = [_get_tamil_weight(w) for w in raw_words]
-        total_w = sum(weights)
-        s_dur = s.get("dur", 1.0)
-        w_durations = [(w / total_w) * s_dur for w in weights]
-
-        chunk_size = 2 if len(raw_words) <= 5 else 3
-        chunks = [raw_words[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
-        chunk_durs = [w_durations[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
-
-        cur_t = s.get("start", 0.0)
-        for c_words, c_durs in zip(chunks, chunk_durs):
-            for i, (word, wd) in enumerate(zip(c_words, c_durs)):
-                w_start = max(0.0, cur_t - LEAD_IN_SEC)
-                w_end = cur_t + wd - LEAD_IN_SEC
-                parts = []
-                for j, w in enumerate(c_words):
-                    if j == i:
-                        parts.append(f"{{\\c&H0000E6FF&\\fscx108\\fscy108}}{w}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
-                    else:
-                        parts.append(f"{{\\c&H00FFFFFF&}}{w}")
-                ass_line_text = " ".join(parts)
-                dialogue_lines.append(
-                    f"Dialogue: 0,{_format_ass_time(w_start)},{_format_ass_time(w_end)},ViralSub,,0,0,0,,{ass_line_text}"
-                )
-                cur_t += wd
+    if reel_aligned_words:
+        dialogue_lines = _aligned_words_to_ass_dialogues(
+            reel_aligned_words,
+            style_name="ViralSub",
+            max_words_per_group=3,
+            max_chars_per_group=26,
+            lead_in_sec=0.05,
+        )
+    else:
+        dialogue_lines = _fallback_prosody_ass_dialogues(
+            reel_chunks,
+            style_name="ViralSub",
+            max_words_small=2,
+            max_words_large=3,
+            audio_path=reel_mp3,
+            ffmpeg_bin=ffmpeg_bin,
+        )
 
     with open(reel_ass, "w", encoding="utf-8") as f:
         f.write(ass_header + "\n".join(dialogue_lines) + "\n")
@@ -2076,67 +2050,76 @@ def _detect_silence_midpoints(audio_path: str, ffmpeg_bin: str = "") -> list:
         return []
 
 
-def build_16_9_story_ass(
-    script_text: str,
-    total_dur: float,
-    out_ass_path: str,
-    channel_name: str = "THE ONE TECHIE TAMIL",
-    chunks_json: str = "",
-    audio_path: str = "",
-    ffmpeg_bin: str = "",
-) -> str:
-    """Generate 16:9 widescreen animated word-pop ASS subtitles for full YouTube videos.
+def _format_ass_clock(sec: float) -> str:
+    sec = max(0.0, float(sec))
+    h = int(sec // 3600)
+    m = int((sec % 3600) // 60)
+    s = sec % 60
+    return f"{h:01d}:{m:02d}:{s:05.2f}"
 
-    Anchors timing to real per-chunk TTS windows (chunks_json) and ffmpeg silencedetect
-    sentence boundaries so sync stays accurate over 7-10+ minute videos, then applies
-    Tamil phonetic mora syllable weighting (Nedil=2.0x, Kuril=1.0x, Pulli=0.3x,
-    Acronyms=1.6x) + 90ms anti-lag pre-roll inside each sentence.
-    """
-    def _format_ass_time(sec):
-        sec = max(0.0, sec)
-        h = int(sec // 3600)
-        m = int((sec % 3600) // 60)
-        s = sec % 60
-        return f"{h:01d}:{m:02d}:{s:05.2f}"
 
-    long_vowels = set('ஆஈஊஏஐஓஔ')
-    long_signs = set('ாீூேைோௌ')
+def _spoken_tamil_prosody_weight(word: str) -> float:
+    """Fallback mora syllable weight accounting for Tamil numbers, acronyms, and English words."""
+    long_vowels = set("ஆஈஊஏஐஓஔ")
+    long_signs = set("ாீூேைோௌ")
+    clean = word.strip(".,!?;:\"'()[]")
+    if not clean:
+        return 1.0
 
-    def _get_tamil_weight(word):
-        if word.isupper() or any(c in word for c in ['DWP', 'UK', 'AI', 'NASA', 'IT', 'API', 'BBC']):
-            return max(3.5, len(word) * 1.6)
-        weight = 0.0
-        for ch in word:
-            if ch in long_vowels or ch in long_signs:
-                weight += 2.0  # Nedil (long vowel) takes 2 beats
-            elif ch == '்':
-                weight += 0.3  # Pure consonant pulli
-            else:
-                weight += 1.0  # Short vowel / kuril
-        return max(1.2, weight)
+    def _num_w(ns: str) -> float:
+        ns = ns.replace(",", "")
+        if "." in ns:
+            return sum(_num_w(p) for p in ns.split(".") if p) + 3.5
+        if not ns.isdigit():
+            return len(ns) * 2.5
+        val = int(ns)
+        if val == 0:
+            return 4.5
+        w = 0.0
+        if val >= 1000:
+            w += 4.5 if (val // 1000) == 1 else 8.5
+            val %= 1000
+            if val == 0:
+                return w
+        if val >= 100:
+            w += 4.5 if (val // 100) == 1 else 7.5
+            val %= 100
+            if val == 0:
+                return w
+        if val >= 20:
+            w += 6.5 + (4.5 if (val % 10) else 0.0)
+        elif val >= 10:
+            w += 5.5
+        elif val > 0:
+            w += 4.5
+        return w
 
-    LEAD_IN_SEC = 0.09
-    ass_font = "Nirmala UI" if sys.platform == "win32" else "Noto Sans Tamil UI"
+    m_num = re.match(r"^(\d+(?:[.,]\d+)*)(.*)$", clean)
+    if m_num:
+        nw = _num_w(m_num.group(1))
+        if m_num.group(2):
+            nw += _spoken_tamil_prosody_weight(m_num.group(2))
+        return nw
 
-    # No ChannelBadge here (build_story_video.py already renders the top-right badge & top-left chapter stamp).
-    # WrapStyle: 2 disables automatic line wrapping; MarginV: 60 keeps subtitles below the Key-Fact card (y<=920)
-    # and above the thin progress bar (y=1074).
-    ass_header = f"""[Script Info]
-ScriptType: v4.00+
-PlayResX: 1920
-PlayResY: 1080
-WrapStyle: 2
-ScaledBorderAndShadow: yes
+    if clean.isupper() and clean.isalpha() and len(clean) <= 7:
+        return max(4.0, len(clean) * 3.8)
 
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: YouTubeSub,{ass_font},54,&H00FFFFFF,&H0000E6FF,&H00080C16,&H90000000,-1,0,0,0,100,100,0,0,1,5.0,2.0,2,80,80,60,1
+    if all(ord(c) < 128 for c in clean):
+        syls = max(1, len(re.findall(r"[aeiouyAEIOUY]+", clean)))
+        return max(3.2, syls * 3.6 + 0.8)
 
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
+    weight = 0.0
+    for ch in clean:
+        if ch in long_vowels or ch in long_signs:
+            weight += 2.0
+        elif ch == "்":
+            weight += 0.3
+        else:
+            weight += 1.0
+    return max(1.5, weight)
 
-    # 1. Load real per-chunk timings if available; otherwise treat full script as a single chunk
+
+def _load_tts_chunks_or_default(script_text: str, total_dur: float, chunks_json: str = "") -> list:
     tts_chunks = []
     if chunks_json and os.path.exists(chunks_json):
         try:
@@ -2151,44 +2134,134 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                         tts_chunks.append({"text": txt, "start": st, "dur": du})
         except Exception as e:
             print(f"Note: could not read chunks_json ({e}); using single-chunk fallback")
-
     if not tts_chunks:
         tts_chunks = [{"text": script_text.strip(), "start": 0.0, "dur": max(0.5, float(total_dur))}]
+    return tts_chunks
 
-    # 2. Detect natural speech pauses for interior sentence anchoring
-    silence_mids = _detect_silence_midpoints(audio_path, ffmpeg_bin) if audio_path else []
+
+def _aligned_words_to_ass_dialogues(
+    aligned_words: list,
+    style_name: str = "YouTubeSub",
+    max_words_per_group: int = 4,
+    max_chars_per_group: int = 44,
+    lead_in_sec: float = 0.05,
+) -> list:
+    """Convert acoustic (start_sec, end_sec, word) tuples into pause-aware ASS word-pop events."""
+    if not aligned_words:
+        return []
+
+    groups = []
+    cur = []
+    cur_chars = 0
+    PAUSE_SPLIT_SEC = 0.28
+
+    for st, en, w in aligned_words:
+        if not cur:
+            cur = [(st, en, w)]
+            cur_chars = len(w)
+            continue
+
+        prev_st, prev_en, prev_w = cur[-1]
+        gap = st - prev_en
+        # Sentence/clause punctuation check (never split decimal numbers like 5.1)
+        ends_punct = bool(
+            prev_w.endswith((".", "!", "?", "।", ",", ";", ":"))
+            and not re.search(r"\d\.$", prev_w)
+        )
+        too_many_words = len(cur) >= max_words_per_group
+        too_wide = len(cur) >= 2 and (cur_chars + 1 + len(w)) > max_chars_per_group
+
+        if gap >= PAUSE_SPLIT_SEC or ends_punct or too_many_words or too_wide:
+            groups.append(cur)
+            cur = [(st, en, w)]
+            cur_chars = len(w)
+        else:
+            cur.append((st, en, w))
+            cur_chars += 1 + len(w)
+
+    if cur:
+        groups.append(cur)
 
     dialogue_lines = []
+    last_emitted_end = 0.0
+
+    for gi, grp in enumerate(groups):
+        next_grp_first_on = (
+            max(0.0, groups[gi + 1][0][0] - lead_in_sec)
+            if gi + 1 < len(groups)
+            else (grp[-1][1] + 0.18)
+        )
+        c_words = [item[2] for item in grp]
+        for i, (st, en, _) in enumerate(grp):
+            w_start = max(last_emitted_end, max(0.0, st - lead_in_sec))
+            if i + 1 < len(grp):
+                w_end = max(w_start + 0.04, grp[i + 1][0] - lead_in_sec)
+            else:
+                # Linger up to 140ms after last syllable, but never bleed across a silence into next phrase
+                w_end = min(next_grp_first_on, en + 0.14)
+                if w_end <= w_start + 0.04:
+                    w_end = min(next_grp_first_on, w_start + 0.06) if next_grp_first_on > w_start + 0.04 else (w_start + 0.06)
+
+            parts = []
+            for j, tok in enumerate(c_words):
+                if j == i:
+                    parts.append(f"{{\\c&H0000E6FF&\\fscx108\\fscy108}}{tok}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
+                else:
+                    parts.append(f"{{\\c&H00FFFFFF&}}{tok}")
+            dialogue_lines.append(
+                f"Dialogue: 0,{_format_ass_clock(w_start)},{_format_ass_clock(w_end)},{style_name},,0,0,0,,{' '.join(parts)}"
+            )
+            last_emitted_end = w_end
+
+    return dialogue_lines
+
+
+def _fallback_prosody_ass_dialogues(
+    tts_chunks: list,
+    style_name: str = "YouTubeSub",
+    max_words_small: int = 3,
+    max_words_large: int = 4,
+    audio_path: str = "",
+    ffmpeg_bin: str = "",
+) -> list:
+    """Decimal-safe, number-aware prosody fallback used only if ONNX forced aligner is unavailable."""
+    LEAD_IN_SEC = 0.09
+    silence_mids = _detect_silence_midpoints(audio_path, ffmpeg_bin) if audio_path else []
+    dialogue_lines = []
+
     for chunk in tts_chunks:
         c_text = chunk["text"]
         c_start = chunk["start"]
         c_dur = chunk["dur"]
         c_end = c_start + c_dur
 
-        raw_sentences = [s.strip() for s in re.split(r"[.!?।\n]\s*", c_text) if s.strip()]
+        # Decimal-safe sentence split: never split '5.1' on '.'
+        raw_sentences = [
+            s.strip()
+            for s in re.split(r"(?:(?<!\d)\.(?!\d)|[!?।\n])+\s*", c_text)
+            if s.strip()
+        ]
         if not raw_sentences:
             raw_sentences = [c_text]
 
-        s_weights = []
         valid_sentences = []
+        s_weights = []
         for stxt in raw_sentences:
             sw = stxt.split()
             if sw:
                 valid_sentences.append(stxt)
-                s_weights.append(sum(_get_tamil_weight(w) for w in sw))
+                s_weights.append(sum(_spoken_tamil_prosody_weight(w) for w in sw))
         if not valid_sentences:
             continue
 
         c_tot_w = sum(s_weights) or 1.0
         n_sent = len(valid_sentences)
-
-        # Build sentence boundaries [b_0, b_1, ..., b_n] strictly inside [c_start, c_end]
         boundaries = [c_start]
         chunk_silences = [sm for sm in silence_mids if (c_start + 0.25) < sm < (c_end - 0.25)]
         used_silences = set()
         cum_w = 0.0
         MIN_SENT_DUR = 0.30
-        SNAP_TOL = 1.20
+        SNAP_TOL = 0.85
 
         for idx in range(n_sent - 1):
             cum_w += s_weights[idx]
@@ -2198,18 +2271,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if min_allowed >= max_allowed:
                 boundaries.append(min(c_end, max(boundaries[-1], exp_t)))
                 continue
-
             best_sm = None
             best_dist = SNAP_TOL + 1.0
             for si, sm in enumerate(chunk_silences):
-                if si in used_silences:
-                    continue
-                if min_allowed <= sm <= max_allowed:
+                if si not in used_silences and min_allowed <= sm <= max_allowed:
                     dist = abs(sm - exp_t)
                     if dist <= SNAP_TOL and dist < best_dist:
                         best_dist = dist
                         best_sm = (si, sm)
-
             if best_sm is not None:
                 used_silences.add(best_sm[0])
                 boundaries.append(best_sm[1])
@@ -2217,18 +2286,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 boundaries.append(max(min_allowed, min(max_allowed, exp_t)))
         boundaries.append(c_end)
 
-        # Emit word-by-word pop events inside each sentence window
         for idx, stxt in enumerate(valid_sentences):
             s_start = boundaries[idx]
             s_end = boundaries[idx + 1]
             s_dur = max(0.10, s_end - s_start)
             raw_words = stxt.split()
-            weights = [_get_tamil_weight(w) for w in raw_words]
+            weights = [_spoken_tamil_prosody_weight(w) for w in raw_words]
             total_w = sum(weights) or 1.0
             w_durations = [(w / total_w) * s_dur for w in weights]
 
-            # Max 4 words per line so WrapStyle: 2 never overflows 1920px width
-            chunk_size = 3 if len(raw_words) <= 6 else 4
+            chunk_size = max_words_small if len(raw_words) <= 6 else max_words_large
             w_groups = [raw_words[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
             d_groups = [w_durations[i : i + chunk_size] for i in range(0, len(raw_words), chunk_size)]
 
@@ -2245,15 +2312,121 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                             parts.append(f"{{\\c&H0000E6FF&\\fscx108\\fscy108}}{w}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
                         else:
                             parts.append(f"{{\\c&H00FFFFFF&}}{w}")
-                    ass_line_text = " ".join(parts)
                     dialogue_lines.append(
-                        f"Dialogue: 0,{_format_ass_time(w_start)},{_format_ass_time(w_end)},YouTubeSub,,0,0,0,,{ass_line_text}"
+                        f"Dialogue: 0,{_format_ass_clock(w_start)},{_format_ass_clock(w_end)},{style_name},,0,0,0,,{' '.join(parts)}"
                     )
                     cur_t += wd
+
+    return dialogue_lines
+
+
+def _refine_cue_times_from_aligned_words(
+    aligned_words: list,
+    total_dur: float,
+    fallback_intro: float,
+    fallback_mid: float,
+) -> tuple:
+    """Find exact spoken timestamps for intro subscribe bumper (~00:52) and mid subscribe pill."""
+    if not aligned_words:
+        return fallback_intro, fallback_mid
+
+    intro_t = -1.0
+    mid_t = -1.0
+    n = len(aligned_words)
+
+    for i, (st, _, w) in enumerate(aligned_words):
+        win_txt = " ".join(aligned_words[j][2] for j in range(i, min(n, i + 4)))
+        win_low = win_txt.lower()
+
+        if intro_t < 0 and st < 95.0:
+            if (
+                "பார்த்துக்கொண்டிருப்பது" in w
+                or ("one" in w.lower() and "one techie" in win_low)
+                or (st > 15.0 and ("சப்ஸ்கிரைப்" in w or "subscribe" in w.lower()))
+            ):
+                # Start bumper right on 'நீங்கள் பார்த்துக்கொண்டிருப்பது...' (1 word before if 'நீங்கள்')
+                intro_t = aligned_words[i - 1][0] if (i > 0 and "நீங்கள்" in aligned_words[i - 1][2]) else st
+
+        if mid_t < 0 and (total_dur * 0.20) <= st <= (total_dur * 0.85):
+            if (
+                "பயனுள்ளதாக" in w
+                or "வினாடிகள்" in w
+                or "சப்ஸ்கிரைப்" in w
+                or "subscribe" in w.lower()
+            ):
+                mid_t = max(0.0, st - 1.0)
+
+    return (
+        intro_t if intro_t >= 0 else fallback_intro,
+        mid_t if mid_t >= 0 else fallback_mid,
+    )
+
+
+def build_16_9_story_ass(
+    script_text: str,
+    total_dur: float,
+    out_ass_path: str,
+    channel_name: str = "THE ONE TECHIE TAMIL",
+    chunks_json: str = "",
+    audio_path: str = "",
+    ffmpeg_bin: str = "",
+    return_aligned_words: bool = False,
+):
+    """Generate 16:9 widescreen animated word-pop ASS subtitles for full YouTube videos.
+
+    Uses 20ms-resolution ONNX acoustic CTC forced alignment (`mms-300m-1130-forced-aligner-ONNX`
+    + `uroman`) per TTS chunk so Tamil words, spoken numbers/years (2021, 89, 5.1), English
+    phrases, and dramatic pauses lock tightly to Knox/Puck's voice from 0:00 to the end.
+    """
+    ass_font = "Nirmala UI" if sys.platform == "win32" else "Noto Sans Tamil UI"
+
+    ass_header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: YouTubeSub,{ass_font},54,&H00FFFFFF,&H0000E6FF,&H00080C16,&H90000000,-1,0,0,0,100,100,0,0,1,5.0,2.0,2,80,80,60,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+
+    tts_chunks = _load_tts_chunks_or_default(script_text, total_dur, chunks_json)
+    aligned_words = None
+    if audio_path and os.path.exists(audio_path):
+        try:
+            from forced_aligner import align_chunks_to_words
+            aligned_words = align_chunks_to_words(tts_chunks, audio_path, ffmpeg_bin)
+        except Exception as e:
+            print(f"Note: ONNX forced aligner unavailable ({e}); using prosody fallback.")
+
+    if aligned_words:
+        dialogue_lines = _aligned_words_to_ass_dialogues(
+            aligned_words,
+            style_name="YouTubeSub",
+            max_words_per_group=4,
+            max_chars_per_group=44,
+            lead_in_sec=0.05,
+        )
+    else:
+        dialogue_lines = _fallback_prosody_ass_dialogues(
+            tts_chunks,
+            style_name="YouTubeSub",
+            max_words_small=3,
+            max_words_large=4,
+            audio_path=audio_path,
+            ffmpeg_bin=ffmpeg_bin,
+        )
 
     with open(out_ass_path, "w", encoding="utf-8") as f:
         f.write(ass_header + "\n".join(dialogue_lines) + "\n")
 
+    if return_aligned_words:
+        return out_ass_path, aligned_words
     return out_ass_path
 
 
@@ -3210,16 +3383,22 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         with open(meta_json_path, "w", encoding="utf-8") as f:
             json.dump(yt_meta, f, ensure_ascii=False, indent=2)
 
-        # Build 16:9 Widescreen Animated Subtitles (chunk-anchored + silencedetect + mora-weighted)
+        # Build 16:9 Widescreen Animated Subtitles (20ms ONNX acoustic forced alignment)
         story_ass_path = os.path.join(OUT_DIR, "cloud_story.ass")
-        build_16_9_story_ass(
+        _, aligned_story_words = build_16_9_story_ass(
             script_tamil,
             total_dur,
             story_ass_path,
             chunks_json=mp3_path + ".chunks.json",
             audio_path=mp3_path,
             ffmpeg_bin=ffmpeg_bin,
+            return_aligned_words=True,
         )
+        if aligned_story_words:
+            intro_sub_time, mid_sub_time = _refine_cue_times_from_aligned_words(
+                aligned_story_words, total_dur, intro_sub_time, mid_sub_time
+            )
+            print(f"[✓] Refined cue timestamps from acoustic alignment: intro-sub={intro_sub_time:.1f}s, mid-sub={mid_sub_time:.1f}s")
         print(f"[✓] Generated 16:9 HarfBuzz ASS Subtitles -> {story_ass_path}")
 
         # Render storyboard video with native HarfBuzz ASS burned in a single encode

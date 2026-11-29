@@ -62,9 +62,15 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Cache MMS-300M ONNX Forced Aligner Model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/one_techie_mms_fa
+          key: mms-fa-onnx-v1
+
       - name: Install Python dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi
 
       - name: Render Full 1080p Storyboard Video & Thumbnail
         env:
@@ -113,9 +119,15 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Cache MMS-300M ONNX Forced Aligner Model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/one_techie_mms_fa
+          key: mms-fa-onnx-v1
+
       - name: Install Python dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi
 
       - name: Render Vertical Reel & Shorts
         env:
