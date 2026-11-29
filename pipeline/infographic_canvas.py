@@ -338,7 +338,7 @@ def render_comparison_split_frame(bg_dark: Image.Image, elapsed: float, cfg: dic
     title = _strip_non_ascii_clean(cfg.get("title") or "WHAT CHANGES vs WHAT STAYS PROTECTED", 64).upper()
     f_hdr, title_fit = _fit_text(d, title, w - 200, 42, min_size=28, bold=True)
     tw = d.textbbox((0, 0), title_fit, font=f_hdr)[2]
-    d.text(((w - tw) // 2, 74), title_fit, font=f_hdr, fill=(255, 255, 255))
+    d.text(((w - tw) // 2, 88), title_fit, font=f_hdr, fill=(255, 255, 255))
 
     cols = [
         (130, _strip_non_ascii_clean(cfg.get("left_header") or "AFFECTED / CHANGING", 32).upper(), cfg.get("left_points") or [], (251, 113, 133), 0.15),
@@ -381,7 +381,7 @@ def render_takeaways_grid_frame(bg_blurred: Image.Image, elapsed: float, takeawa
     d = ImageDraw.Draw(im)
     f_hdr, h_fit = _fit_text(d, _strip_non_ascii_clean(heading, 56).upper(), w - 200, 42, min_size=28, bold=True)
     hw = d.textbbox((0, 0), h_fit, font=f_hdr)[2]
-    d.text(((w - hw) // 2, 78), h_fit, font=f_hdr, fill=(251, 191, 36))
+    d.text(((w - hw) // 2, 88), h_fit, font=f_hdr, fill=(251, 191, 36))
 
     palette = [(56, 189, 248), (52, 211, 153), (251, 191, 36), (251, 113, 133)]
     coords = [(160, 192), (990, 192), (160, 492), (990, 492)]
