@@ -3390,22 +3390,20 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 "callout": str(fact_callouts[idx_sc])[:38] if with_callout else "",
             }
 
-        # Part 1 beats (intro_end -> mid_anchor): Videos 1, 2, 3 interleaved with Masked Host Studio cuts
+        # Part 1 beats (intro_end -> mid_anchor): Flow Videos 1, 2, 3 (each played once, interleaved with Masked Host Studio cuts)
         p1_specs = [
-            (1.10, _sc_item(0, "wide", False)),
-            (0.65, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_wide"}),
-            (1.05, _sc_item(0, "tight", True)),
+            (1.15, _sc_item(0, "wide", True)),
+            (0.75, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_wide"}),
             (1.15, _sc_item(1, "wide", True)),
-            (0.65, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_closeup"}),
+            (0.75, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_closeup"}),
             (1.15, _sc_item(2, "wide", True)),
         ]
-        # Part 2 beats (mid_host_end -> outro_start): Videos 4, 5, 6 interleaved with Masked Host Studio cuts
+        # Part 2 beats (mid_host_end -> outro_start): Flow Videos 4, 5, 6 (each played once, interleaved with Masked Host Studio cuts)
         p2_specs = [
-            (1.10, _sc_item(3, "wide", False)),
-            (0.65, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_wide"}),
-            (1.05, _sc_item(3, "tight", True)),
+            (1.15, _sc_item(3, "wide", True)),
+            (0.75, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_wide"}),
             (1.15, _sc_item(4, "wide", True)),
-            (0.65, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_closeup"}),
+            (0.75, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_closeup"}),
             (1.15, _sc_item(5, "wide", True)),
         ]
 
