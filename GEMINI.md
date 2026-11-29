@@ -7,8 +7,12 @@ Never change, swap, or experiment with core architecture or configuration settin
 - **Full Video & Companion Shorts:** MUST use **Google AI Studio Gemini Flash TTS** with the **`Knox`** (primary) or **`Puck`** (secondary/fallback) voices (friendly conversational Tamil) via `GEMINI_API_KEY`.
 - Edge-TTS (`ta-IN-ValluvarNeural` / `ta-SG-AnbuNeural`) is ONLY an emergency fallback when no `GEMINI_API_KEY` is present. Never switch to robotic voices.
 
-### 2. Video Scene Generation Workflow
-- **Google Flow (Free Manual Workflow):** Retain the 100% free manual Google Flow workflow. Never replace it with paid developer video APIs (such as Google Veo or paid third-party generators).
+### 2. Video Scene Generation & Masked Studio Host Workflow
+- **Google Flow (Free Manual Workflow):** Retain the 100% free manual Google Flow workflow (6 cinematic photorealistic documentary B-roll `.mp4` clips uploaded per GitHub Issue). Never replace it with paid developer video APIs (such as Google Veo or paid third-party generators).
+- **Signature Masked Creator & Infographic Canvas (`$0.00` Cost, Zero Lip-Sync):**
+  - Permanent `1080p` Masked Studio Host assets live in `pipeline/assets/studio_host/` (`masked_host_studio_1080p.mp4`, `masked_host_poster.jpg`, `masked_host_cutout.png`).
+  - Every full `16:9` video dynamically interleaves **Masked Host Studio cuts** (`studio_wide` & `studio_closeup` + `IN THIS VIDEO` pill), **5 Rimaz-Style Infographic Canvas screens** (`pipeline/infographic_canvas.py`: Disclaimer, Official Briefing Dossier with yellow highlighter, Full Data Dashboard + Neon Timeline, 2-Column Comparison, and 4-Point Key Takeaways), and the **6 uploaded Google Flow story clips**.
+  - Companion `9:16` Shorts/Reels open with a `3.0s` vertical Masked Host hook before cutting into the 6 story clips, and auto-generated thumbnails feature the Masked Host cutout on the right with HarfBuzz Tamil/English banners on the left.
 
 ### 3. Multi-Platform Targets & Identifiers
 - **YouTube:** Public long-form video (1080p widescreen with native HarfBuzz ASS animated word-highlight subtitles) + YouTube Shorts with SEO Chapters (`📌 முக்கிய பகுதிகள் (Chapters)`) starting at `00:00` and creator discussion comment.

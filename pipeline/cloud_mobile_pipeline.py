@@ -350,7 +350,7 @@ def call_gemini_json(topic_text: str, ref_transcript: str) -> dict:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
     system_prompt = """You are the lead investigative storyteller and voiceover director for the Tamil YouTube channel 'The One Techie Tamil'.
-Create a complete, deep-dive 7 to 10 minute Tamil voiceover script (MINIMUM 950 to 1,300 TAMIL WORDS) and a 6-scene illustrated cartoon storyboard plan that goes deeply into the EXACT specific topic provided (covering Tech, Cybersecurity, AI, UK/Global News, Government Policy, Gadgets, or Society, modeled after high-retention UK/Tech Tamil explainer channels like Rimaz VLOG).
+Create a complete, deep-dive 7 to 10 minute Tamil voiceover script (MINIMUM 950 to 1,300 TAMIL WORDS), structured Rimaz-style infographic data, and a 6-scene cinematic photorealistic documentary B-roll storyboard plan that goes deeply into the EXACT specific topic provided (covering Tech, Cybersecurity, AI, UK/Global News, Government Policy, Gadgets, or Society, modeled after high-retention UK/Tech Tamil explainer channels like Rimaz VLOG).
 
 CRITICAL SPOKEN TAMIL STYLE ('பேச்சுத் தமிழ் + TANGLISH' — NEVER FORMAL NEWSREADER 'செந்தமிழ்'):
 1. Write in warm, natural, everyday conversational spoken Tamil (பேச்சுத் தமிழ்) — like a knowledgeable Tamil friend in the UK/India explaining the full inside story over tea.
@@ -376,13 +376,55 @@ CRITICAL 9-ACT INVESTIGATIVE DEPTH STRUCTURE FOR 'script_tamil' (950–1,300 WOR
 - Paragraph 8 (Act 8: Practical Action Plan & Real-World Safeguards — 150–180 words, 8–10 sentences): Provide calm, practical advice for viewers and impacted people — what steps to take (e.g. account safety, verification, monitoring status, what not to click/do), and a 3-step checklist.
 - Paragraph 9 (Act 9: Discussion Question & Warm Sign-Off — 50–65 words): Ask viewers a specific question to answer in the comments, tease the next deep-dive topic, and close warmly: "... மறக்காம The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணுங்க, உங்க நண்பர்களுக்கும் ஷேர் பண்ணுங்க. இன்னொரு முக்கியமான வீடியோவில சந்திக்கலாம், நன்றி வணக்கம்."
 
-STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES), 'video_prompt', & 'fact_callouts' (EXACTLY 6 CALLOUTS):
+STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES), 'video_prompt', 'fact_callouts' (EXACTLY 6 CALLOUTS), & 'infographic_data':
 Each scene object must have:
 - "stamp": Short uppercase English location/topic badge (e.g. "UK GOVT  •  DWP CYBER INCIDENT" or "AI LAB  •  MODEL RELEASE")
 - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
-- "image_prompt": Detailed 16:9 Google Flow animated cartoon video/scene prompt (bright daylight or warm studio lighting, expressive characters in motion gesturing/reacting, animated background details, smooth camera movement, bold clean outlines, rich detail, NO speech bubbles, NO long text).
-"video_prompt": A master 16:9 Google Flow moving animation video prompt combining the core visual story of this topic (expressive animated characters moving naturally, dynamic glowing visual icons in motion, cinematic camera dolly-in and pan, vibrant Pixar-style 3D/2D animated explainer aesthetic, NO text or speech bubbles).
-"fact_callouts": Array of 6 short uppercase data/number highlights (max 34 chars each, e.g. ["SYSTEM ALERT: DWP CYBER BREACH", "ONLINE ACCESS: DELAYS REPORTED", "PAYMENTS SAFE: BANK VERIFIED", "NCSC PROBE: INVESTIGATION ON", "SECURITY TEAM: PATCHES DEPLOYED", "3 STEPS: WHAT USERS MUST DO"]) matching the 6 scenes.
+- "image_prompt": Detailed 16:9 Google Flow cinematic photorealistic documentary B-roll video prompt (realistic DSLR 35mm footage, natural lighting, authentic locations/screens/servers/people in motion, smooth camera dolly or pan, NO text overlays, NO speech bubbles).
+"video_prompt": A master 16:9 Google Flow photorealistic documentary B-roll video prompt combining the core visual story of this topic (cinematic 4K documentary aesthetic, realistic motion, smooth camera dolly-in, NO text).
+"fact_callouts": Array of 6 short uppercase English data/number highlights (max 34 chars each, e.g. ["SYSTEM ALERT: DWP CYBER BREACH", "ONLINE ACCESS: DELAYS REPORTED", "PAYMENTS SAFE: BANK VERIFIED", "NCSC PROBE: INVESTIGATION ON", "SECURITY TEAM: PATCHES DEPLOYED", "3 STEPS: WHAT USERS MUST DO"]) matching the 6 scenes.
+"infographic_data": Structured English data object driving 4 Rimaz-style motion graphic screens (ALL strings inside infographic_data MUST be concise clean English/numbers ONLY — zero Tamil script inside infographic_data):
+  - "in_this_video_tag": Short uppercase topic tag (max 24 chars, e.g. "UK VISA UPDATE 2026" or "DWP CYBER INCIDENT")
+  - "dossier": { "badge": "OFFICIAL BRIEFING • 2026", "heading": "...", "highlight_quote": "1 crisp sentence summarizing the core verified fact", "bullets": ["Fact 1 with date", "Fact 2 with number", "Fact 3 key twist"] }
+  - "dashboard": {
+      "pill": "THE ONE TECHIE • DATA",
+      "title": "KEY NUMBERS & TIMELINE BREAKDOWN",
+      "stats": [
+        {"num": "short number/metric e.g. 89 or 68% or £1200 or 01", "label": "UPPERCASE METRIC LABEL", "sub": "Short context"},
+        {"num": "...", "label": "...", "sub": "..."},
+        {"num": "...", "label": "...", "sub": "..."}
+      ],
+      "flow_title": "HOW THE PROCESS WORKS",
+      "flow_nodes": [
+        {"title": "STEP 1", "sub": "Short desc"},
+        {"title": "STEP 2", "sub": "Short desc"},
+        {"title": "STEP 3", "sub": "Short desc"}
+      ],
+      "split_label": "PRIMARY SCOPE vs EXEMPTIONS",
+      "split_pct": 68,
+      "split_left": "Primary Impacted Group",
+      "split_right": "Exempt / Protected",
+      "timeline": [
+        {"date": "Date/Stage 1", "label": "..."},
+        {"date": "Date/Stage 2", "label": "..."},
+        {"date": "Date/Stage 3", "label": "..."},
+        {"date": "Date/Stage 4", "label": "..."},
+        {"date": "Date/Stage 5", "label": "..."}
+      ]
+    }
+  - "comparison": {
+      "title": "WHAT CHANGES vs WHAT STAYS SAFE",
+      "left_header": "AFFECTED / CHANGING",
+      "left_points": ["Point 1", "Point 2", "Point 3"],
+      "right_header": "SAFE / PROTECTED",
+      "right_points": ["Point 1", "Point 2", "Point 3"]
+    }
+  - "takeaways": [
+      {"title": "Takeaway 1", "desc": "Short practical explanation"},
+      {"title": "Takeaway 2", "desc": "Short practical explanation"},
+      {"title": "Takeaway 3", "desc": "Short practical explanation"},
+      {"title": "Takeaway 4", "desc": "Short practical explanation"}
+    ]
 
 Return ONLY valid JSON with keys:
 {
@@ -392,10 +434,11 @@ Return ONLY valid JSON with keys:
   "thumbnail_left_text": "1-3 uppercase English/Tanglish topic keywords directly matching the topic with trailing space (e.g. 'DWP CYBER ', 'UK ALERT ', 'AI MODEL ', 'PHONE HACK ', 'NEW RULE ')",
   "thumbnail_right_text": "MANDATORY HIGH-CTR WORD IN NATIVE TAMIL SCRIPT (தமிழ் எழுத்துகளில்) ending with '?' or '!': The LAST word of the thumbnail headline MUST be written in Tamil characters directly relevant to the event (e.g. 'முடக்கமா?', 'தாக்குதலா?', 'உண்மையா?', 'சிக்கல்?', 'எச்சரிக்கை!', 'முடிவு?', 'பயமா?', 'ஆபத்தா?'). NEVER use plain English words like 'ATTACK?' or 'UPDATE?'. For example: 'DWP CYBER ' + 'முடக்கமா?' -> 'DWP CYBER முடக்கமா?'",
   "thumbnail_tamil_hook": "2-3 word catchy Tamil hook in Tamil script (e.g. முழு உண்மை என்ன?, புதிய விதி அமல், யாருக்கு பாதிப்பு?)",
-  "video_prompt": "Detailed 16:9 Google Flow moving animation video prompt specific to this topic...",
-  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail photo prompt specific to this topic: vibrant high-CTR Pixar/MrBeast style cartoon artwork, expressive surprised/curious character on the right reacting to topic visuals, bold giant 3D headline text '{thumbnail_left_text + thumbnail_right_text, e.g. DWP CYBER முடக்கமா? where the last word is in native Tamil characters}' on the left with thick black outline and glowing yellow/white colors, ultra-catchy composition",
+  "video_prompt": "Detailed 16:9 Google Flow cinematic photorealistic documentary video prompt specific to this topic...",
+  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail photo prompt specific to this topic: photorealistic Rimaz VLOG documentary style, South Asian male tech creator wearing a sleek matte-black face mask and brown crew-neck t-shirt on the right looking intrigued, dramatic topic background on left with bold yellow/red Tamil+English headline '{thumbnail_left_text + thumbnail_right_text}'",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
+  "infographic_data": { ... },
   "script_tamil": "Full 9-paragraph conversational spoken Tamil script (950-1,300 words)...",
   "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "..." } ]
 }"""
@@ -1241,8 +1284,8 @@ async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
 def generate_cartoon_scene(prompt: str, out_path: str, idx: int, stamp: str):
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     full_prompt = (
-        "16:9 widescreen vibrant colorful modern animated cartoon illustration, bright natural daylight or warm studio lighting, "
-        "bold clean outlines, cheerful high-contrast colors, expressive characters, no dark horror shadows, no speech bubbles: " + prompt
+        "16:9 widescreen cinematic photorealistic 4K documentary B-roll still, realistic 35mm DSLR photography, "
+        "dramatic natural and warm studio lighting, authentic environment details, zero text overlays, no speech bubbles: " + prompt
     )
 
     # 1. Try Gemini Image Generation (gemini-2.5-flash-image) if enabled on the key
@@ -1348,151 +1391,78 @@ def ensure_thriller_music(wav_path: str, duration_sec: int = 210):
 
 
 def build_cartoon_thumbnail(scene1_path: str, left_txt: str, right_txt: str, out_path: str, tamil_hook: str = "முழு உண்மை என்ன?", title_hint: str = ""):
+    """Build Rimaz VLOG-style Creator-Face Thumbnail with Masked Host cutout on right + HarfBuzz Tamil/English banners on left."""
     from PIL import ImageEnhance
     import hashlib
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    # Generate a dedicated high-CTR expressive thumbnail background (instead of reusing Scene 1)
-    thumb_bg_path = out_path + ".bg.png"
-    thumb_prompt = (
-        f"High-CTR YouTube thumbnail illustration for '{title_hint or (left_txt + ' ' + right_txt)}', "
-        "bright vivid saturated colors, expressive surprised/excited cartoon character on the right side looking at glowing tech/money/news elements, "
-        "clean vibrant gradient space on the left side for big bold headline text, cinematic rim light, Pixar-meets-MrBeast cartoon energy"
-    )
-    try:
-        generate_cartoon_scene(thumb_prompt, thumb_bg_path, 99, "THUMBNAIL")
-    except Exception:
-        thumb_bg_path = scene1_path
+    src_path = scene1_path if (scene1_path and os.path.exists(scene1_path)) else ""
+    if not src_path:
+        poster_fallback = os.path.join(HERE, "assets", "studio_host", "masked_host_poster.jpg")
+        src_path = poster_fallback if os.path.exists(poster_fallback) else ""
 
-    src_path = thumb_bg_path if os.path.exists(thumb_bg_path) else scene1_path
-    th_rgb = Image.open(src_path).resize((1280, 720), Image.LANCZOS).convert("RGB")
-    if thumb_bg_path != scene1_path and os.path.exists(thumb_bg_path):
-        os.remove(thumb_bg_path)
+    if src_path and os.path.exists(src_path):
+        th_rgb = Image.open(src_path).resize((1280, 720), Image.LANCZOS).convert("RGB")
+    else:
+        th_rgb = Image.new("RGB", (1280, 720), (10, 20, 34))
 
-    th_rgb = ImageEnhance.Brightness(th_rgb).enhance(1.08)
-    th_rgb = ImageEnhance.Contrast(th_rgb).enhance(1.18)
-    th_rgb = ImageEnhance.Color(th_rgb).enhance(1.28)
+    th_rgb = ImageEnhance.Contrast(ImageEnhance.Brightness(th_rgb).enhance(0.84)).enhance(1.18)
     th = th_rgb.convert("RGBA")
+
+    style_idx = int(hashlib.md5((title_hint + left_txt + right_txt).encode("utf-8")).hexdigest(), 16) % 3
+    glow_cols = [(14, 165, 233, 82), (239, 68, 68, 76), (16, 185, 129, 78)]
+
     ov = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
     od = ImageDraw.Draw(ov)
-
-    # Pick one of 4 catchy visual styles deterministically per video so thumbnails don't look identical
-    style_idx = int(hashlib.md5((title_hint + left_txt + right_txt).encode("utf-8")).hexdigest(), 16) % 4
-    themes = [
-        {"border": (239, 68, 68, 255), "accent": (250, 204, 21, 255), "badge_bg": (220, 38, 38, 245), "hook_hex": "&H001C1CD6", "badge_hex": "&H0024BFFB"},
-        {"border": (14, 165, 233, 255), "accent": (52, 211, 153, 255), "badge_bg": (2, 132, 199, 245), "hook_hex": "&H00C78402", "badge_hex": "&H0099D334"},
-        {"border": (249, 115, 22, 255), "accent": (254, 240, 138, 255), "badge_bg": (234, 88, 12, 245), "hook_hex": "&H000C58EA", "badge_hex": "&H008AF0FE"},
-        {"border": (168, 85, 247, 255), "accent": (250, 204, 21, 255), "badge_bg": (126, 34, 206, 245), "hook_hex": "&H00CE227E", "badge_hex": "&H0015CCFA"},
-    ]
-    theme = themes[style_idx]
-
-    # Left-side or Top/Bottom readability scrim depending on layout style
-    if style_idx in (1, 3):
-        # Bold Left-side spotlight gradient + diagonal accent slash
-        for x in range(740):
-            a = int(205 * ((1.0 - x / 740) ** 1.15))
-            od.line([(x, 0), (x, 720)], fill=(6, 12, 28, a))
-        od.polygon([(0, 0), (34, 0), (14, 720), (0, 720)], fill=theme["accent"])
-    else:
-        # Top + bottom punchy contrast scrims
-        for i in range(230):
-            a = int(205 * ((1.0 - i / 230) ** 1.25))
-            od.line([(0, i), (1280, i)], fill=(6, 10, 24, a))
-        for i in range(175):
-            a = int(205 * ((i / 175) ** 1.25))
-            od.line([(0, 720 - 175 + i), (1280, 720 - 175 + i)], fill=(6, 10, 24, a))
-
-    # Outer pop frame
-    od.rectangle([0, 0, 1279, 719], outline=theme["border"], width=12)
-    od.rectangle([12, 12, 1267, 707], outline=theme["accent"], width=3)
-
+    for x in range(840):
+        a = int(208 * ((1.0 - x / 840.0) ** 1.18))
+        od.line([(x, 0), (x, 720)], fill=(6, 12, 24, a))
+    od.ellipse([730, 30, 1320, 705], fill=glow_cols[style_idx])
     th = Image.alpha_composite(th, ov)
-    td = ImageDraw.Draw(th)
 
-    font_candidates = [
-        # PRIORITY 1: Repository bundled dual-script fonts (Latin + Tamil full coverage)
-        os.path.join(HERE, "assets", "fonts", "NirmalaB.ttf"),
-        os.path.join(HERE, "assets", "fonts", "HindMadurai-Bold.ttf"),
-        os.path.join(HERE, "assets", "fonts", "MuktaMalar-Bold.ttf"),
-        os.path.join(ROOT, "output", "assets", "fonts", "NirmalaB.ttf"),
-        os.path.join(ROOT, "output", "assets", "fonts", "HindMadurai-Bold.ttf"),
-        os.path.join(ROOT, "output", "assets", "fonts", "MuktaMalar-Bold.ttf"),
-        # System fonts
-        r"C:\Windows\Fonts\NirmalaB.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Bold.ttf",
-        "/usr/share/fonts/opentype/noto/NotoSansTamil-Bold.otf",
-        r"C:\Windows\Fonts\ariblk.ttf",
-        r"C:\Windows\Fonts\segoeuib.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-    ]
-    p1 = (left_txt or "NEW ").upper().strip()
-    p2 = (right_txt or "UPDATE?").upper().strip()
-
-    def pick_font(sz):
-        for fp in font_candidates:
-            if os.path.exists(fp):
-                return ImageFont.truetype(fp, sz)
-        return ImageFont.load_default()
-
-    if style_idx in (1, 3):
-        # Two-line stacked giant left-aligned headline (modern MrBeast/tech-explainer style)
-        f1 = pick_font(94)
-        for sz in (102, 90, 78, 68, 56):
-            f1 = pick_font(sz)
-            w_max = max(
-                td.textbbox((0, 0), p1, font=f1, stroke_width=8)[2],
-                td.textbbox((0, 0), p2, font=f1, stroke_width=8)[2],
-            )
-            if w_max <= 680:
-                break
-        td.text((54, 86), p1, font=f1, fill=(255, 255, 255, 255), stroke_width=9, stroke_fill=(0, 0, 0, 255))
-        # Highlight pill behind second word
-        bb2 = td.textbbox((54, 210), p2, font=f1, stroke_width=9)
-        td.rounded_rectangle([bb2[0] - 16, bb2[1] - 8, bb2[2] + 18, bb2[3] + 12], radius=14, fill=theme["badge_bg"])
-        td.text((54, 210), p2, font=f1, fill=theme["accent"], stroke_width=8, stroke_fill=(0, 0, 0, 255))
-    else:
-        # Full-width top banner headline with glowing accent word
-        p1_sp = p1 + " "
-        f_th = pick_font(104)
-        w1, total_w = 0, 0
-        for sz in (116, 102, 90, 78, 66, 56):
-            f_th = pick_font(sz)
-            bb_full = td.textbbox((0, 0), p1_sp + p2, font=f_th, stroke_width=9)
-            total_w = bb_full[2] - bb_full[0]
-            bb2 = td.textbbox((0, 0), p2, font=f_th, stroke_width=9)
-            w1 = total_w - (bb2[2] - bb2[0])
-            if total_w <= 1180:
-                break
-        x0 = max(40, (1280 - total_w) // 2)
-        td.text((x0, 26), p1_sp, font=f_th, fill=(255, 255, 255, 255), stroke_width=9, stroke_fill=(0, 0, 0, 255))
-        td.text((x0 + w1, 26), p2, font=f_th, fill=theme["accent"], stroke_width=9, stroke_fill=(0, 0, 0, 255))
+    # Composite permanent Masked Host cutout portrait on the right side
+    cutout_path = os.path.join(HERE, "assets", "studio_host", "masked_host_cutout.png")
+    if os.path.exists(cutout_path):
+        try:
+            host_cut = Image.open(cutout_path).convert("RGBA")
+            th_h = 695
+            th_w = int(host_cut.width * (th_h / float(host_cut.height)))
+            host_cut = host_cut.resize((th_w, th_h), Image.LANCZOS)
+            th.alpha_composite(host_cut, (1280 - th_w + 18, 720 - th_h))
+        except Exception as e:
+            print(f"Note: could not composite masked host cutout ({e})")
 
     tmp_thumb = out_path + ".tmp.png"
     ass_thumb = out_path + ".tmp.ass"
     th.convert("RGB").save(tmp_thumb)
 
-    # Burn crisp HarfBuzz-shaped Tamil hook pill + "தமிழில்" badge via bundled Hind Madurai Bold
+    # Render ALL thumbnail typography (English + Tamil) via native FFmpeg HarfBuzz ASS (zero Pillow Tamil rendering!)
+    ass_font = "Nirmala UI" if sys.platform == "win32" else "Noto Sans Tamil UI"
+    p1 = (left_txt or "NEW UPDATE").replace(",", " ").strip().upper()
+    p2 = (right_txt or "உண்மையா?").replace(",", " ").strip()
     t_hook = (tamil_hook or "முழு உண்மை என்ன?").replace(",", " ").strip()
-    hook_hex = theme["hook_hex"]
-    badge_hex = theme["badge_hex"]
+
     with open(ass_thumb, "w", encoding="utf-8") as f:
         f.write(f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1280
 PlayResY: 720
+WrapStyle: 2
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: TamilHook,Hind Madurai,60,&H00FFFFFF,&H000000FF,{hook_hex},{hook_hex},-1,0,0,0,100,100,0,0,3,18.0,0.0,1,42,40,36,1
-Style: TamilBadge,Hind Madurai,38,&H00180C06,&H000000FF,{badge_hex},{badge_hex},-1,0,0,0,100,100,0,0,3,14.0,0.0,3,40,42,42,1
+Style: TopYellow,{ass_font},68,&H000A0F18,&H000A0F18,&H0015CCFA,&H0015CCFA,-1,0,0,0,100,100,0,2,3,16,0,7,46,40,56,1
+Style: MidRed,{ass_font},74,&H00FFFFFF,&H00FFFFFF,&H002626DC,&H002626DC,-1,0,0,0,100,100,0,2,3,18,0,7,46,40,185,1
+Style: SubDark,{ass_font},42,&H0024BFFB,&H00FFFFFF,&H00221810,&H00221810,-1,0,0,0,100,100,0,2,3,13,0,7,48,40,335,1
+Style: BottomPill,{ass_font},32,&H00FFFFFF,&H00FFFFFF,&H001B1B99,&H001B1B99,-1,0,0,0,100,100,0,0,3,11,0,1,48,40,38,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:00.00,0:00:05.00,TamilHook,,0,0,0,,  {t_hook}  
-Dialogue: 0,0:00:00.00,0:00:05.00,TamilBadge,,0,0,0,,  தமிழில் விளக்கம்  
+Dialogue: 0,0:00:00.00,0:00:05.00,TopYellow,,0,0,0,,  {p1}  
+Dialogue: 0,0:00:00.00,0:00:05.00,MidRed,,0,0,0,,  {p2}  
+Dialogue: 0,0:00:00.00,0:00:05.00,SubDark,,0,0,0,,  {t_hook}  
+Dialogue: 0,0:00:00.00,0:00:05.00,BottomPill,,0,0,0,,  THE ONE TECHIE TAMIL • தமிழில் முழு விளக்கம்  
 """)
 
     ffmpeg_bin = shutil.which("ffmpeg")
@@ -1500,9 +1470,9 @@ Dialogue: 0,0:00:00.00,0:00:05.00,TamilBadge,,0,0,0,,  தமிழில் வ
         import imageio_ffmpeg
         ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
 
-    fonts_dir = os.path.join(OUT_DIR, "assets", "fonts")
-    ass_esc = ass_thumb.replace("\\", "/").replace(":", "\\:")
-    fdir_esc = fonts_dir.replace("\\", "/").replace(":", "\\:")
+    fonts_dir = os.path.join(HERE, "assets", "fonts")
+    ass_esc = os.path.abspath(ass_thumb).replace("\\", "/").replace(":", "\\:")
+    fdir_esc = os.path.abspath(fonts_dir).replace("\\", "/").replace(":", "\\:")
 
     png_render_out = out_path + ".render.png"
     try:
@@ -1510,7 +1480,7 @@ Dialogue: 0,0:00:00.00,0:00:05.00,TamilBadge,,0,0,0,,  தமிழில் வ
             [
                 ffmpeg_bin, "-y",
                 "-i", tmp_thumb,
-                "-vf", f"ass='{ass_esc}':fontsdir='{fdir_esc}'",
+                "-vf", f"subtitles=filename='{ass_esc}':fontsdir='{fdir_esc}'",
                 "-frames:v", "1", "-update", "1",
                 png_render_out,
             ],
@@ -1524,10 +1494,9 @@ Dialogue: 0,0:00:00.00,0:00:05.00,TamilBadge,,0,0,0,,  தமிழில் வ
             if os.path.exists(p):
                 os.remove(p)
 
-    # Save cleanly under YouTube's strict 2MB thumbnail limit
     final_im = Image.open(png_render_out).convert("RGB").resize((1280, 720), Image.LANCZOS)
     if out_path.lower().endswith((".jpg", ".jpeg")):
-        final_im.save(out_path, "JPEG", quality=93, optimize=True)
+        final_im.save(out_path, "JPEG", quality=92, optimize=True)
     else:
         final_im.save(out_path, "PNG", optimize=True)
     if os.path.exists(png_render_out):
@@ -1978,18 +1947,44 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
             return frames[idx]
         return cam_frame(media["img"], motion, prog)
 
+    # Load permanent 3.0s Masked Studio Host vertical opener for instant creator brand hook on Shorts/Reels
+    host_reel_mp4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
+    host_hook_frames = []
+    if os.path.exists(host_reel_mp4):
+        vf_host = f"scale=-1:{int(H * 0.78)},crop={W}:{int(H * 0.78)}:(iw-{W})*0.50:0,pad={W}:{H}:0:{int(H * 0.11)}:color=#080E18,fps={FPS}"
+        res_h = subprocess.run(
+            [ffmpeg_bin_pre, "-hide_banner", "-loglevel", "error", "-i", host_reel_mp4, "-vf", vf_host, "-frames:v", "94", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            capture_output=True,
+        )
+        fsize_h = W * H * 3
+        if res_h.returncode == 0 and len(res_h.stdout) >= fsize_h:
+            nh = len(res_h.stdout) // fsize_h
+            host_hook_frames = [Image.frombytes("RGB", (W, H), res_h.stdout[i * fsize_h : (i + 1) * fsize_h]) for i in range(nh)]
+
     n_frames = max(1, int(total_dur * FPS))
+    hook_dur = 3.0 if (host_hook_frames and total_dur >= 9.0) else 0.0
     n_sc = max(1, len(v_media))
-    sc_dur = total_dur / n_sc
+    body_dur = max(1.0, total_dur - hook_dur)
+    sc_dur = body_dur / n_sc
     for f_idx in range(n_frames):
         t = f_idx / FPS
-        s_idx = min(n_sc - 1, int(t / sc_dur))
-        el = t - s_idx * sc_dur
-        prog = min(1.0, max(0.0, el / sc_dur))
-        fr = v_frame(v_media[s_idx], motions[s_idx % len(motions)], prog, el)
-        if s_idx > 0 and el < 0.35:
-            prev = v_frame(v_media[s_idx - 1], motions[(s_idx - 1) % len(motions)], 1.0, sc_dur)
-            fr = Image.blend(prev, fr, el / 0.35)
+        if t < hook_dur:
+            nh = len(host_hook_frames)
+            cyc = 2 * (nh - 1) if nh > 1 else 1
+            pos = f_idx % cyc
+            hi = pos if pos < nh else (cyc - pos)
+            fr = host_hook_frames[hi]
+        else:
+            bt = t - hook_dur
+            s_idx = min(n_sc - 1, int(bt / sc_dur))
+            el = bt - s_idx * sc_dur
+            prog = min(1.0, max(0.0, el / sc_dur))
+            fr = v_frame(v_media[s_idx], motions[s_idx % len(motions)], prog, el)
+            if s_idx == 0 and hook_dur > 0 and el < 0.30:
+                fr = Image.blend(host_hook_frames[min(len(host_hook_frames) - 1, int(hook_dur * FPS) % len(host_hook_frames))], fr, el / 0.30)
+            elif s_idx > 0 and el < 0.35:
+                prev = v_frame(v_media[s_idx - 1], motions[(s_idx - 1) % len(motions)], 1.0, sc_dur)
+                fr = Image.blend(prev, fr, el / 0.35)
         rgba = Image.alpha_composite(fr.convert("RGBA"), ov).convert("RGB")
         d = ImageDraw.Draw(rgba)
         bw = int(W * min(1.0, t / max(0.1, total_dur)))
@@ -2529,18 +2524,17 @@ def run_draft_stage(issue_number: int):
     hook_en = f"{left_h.strip()} {right_h}".strip()
 
     default_thumb_prompt = (
-        f"16:9 YouTube thumbnail, ultra-vibrant high-CTR Pixar & MrBeast 3D/2D cartoon style for '{plan.get('title', topic_input[:70])}': "
-        f"expressive surprised Indian tech narrator character on the right side pointing at glowing visual icons of the topic, "
-        f"bold giant 3D yellow and white headline text \"{hook_en}\" on the left side with thick black outline (last word in bold Tamil letters), "
-        f"dramatic rim lighting, vivid saturated colors, clean clickable YouTube thumbnail composition"
+        f"16:9 YouTube thumbnail, photorealistic Rimaz VLOG investigative documentary style for '{plan.get('title', topic_input[:70])}': "
+        f"expressive South Asian Tamil male tech creator wearing a sleek matte-black contoured face mask and dark brown crew-neck t-shirt on the right side with intrigued raised eyebrows, "
+        f"dramatic dark-graded topic background on the left with bold high-contrast yellow and red banner headline text \"{hook_en}\", "
+        f"cinematic studio rim lighting, sharp 8K DSLR realism, clean high-CTR YouTube thumbnail composition"
     )
     thumb_prompt_raw = (plan.get("thumbnail_prompt") or "").strip()
     if not thumb_prompt_raw:
         thumb_prompt_raw = default_thumb_prompt
     elif "16:9" not in thumb_prompt_raw:
-        thumb_prompt_raw = f"16:9 YouTube thumbnail, ultra-vibrant high-CTR cartoon style: {thumb_prompt_raw}"
+        thumb_prompt_raw = f"16:9 YouTube thumbnail, photorealistic Rimaz VLOG documentary style: {thumb_prompt_raw}"
 
-    # Ensure thumbnail_prompt explicitly features the headline with Tamil last word (e.g. "ILR RULE MAATRAMA?")
     if "headline text" in thumb_prompt_raw:
         thumb_prompt_raw = re.sub(
             r'headline text\s*["\'][^"\']+["\']',
@@ -2550,17 +2544,16 @@ def run_draft_stage(issue_number: int):
         )
 
     default_video_prompt = (
-        f"16:9 widescreen moving animated cartoon explainer video for '{plan.get('title', topic_input[:70])}': "
-        f"vibrant colorful 3D/2D Pixar-meets-modern-explainer animation, expressive characters in natural motion gesturing and reacting, "
-        f"animated glowing visual icons and environment details moving smoothly in the background, "
+        f"16:9 widescreen cinematic photorealistic 4K documentary B-roll video for '{plan.get('title', topic_input[:70])}': "
+        f"authentic real-world 35mm cinema footage, realistic people and environments in natural motion, "
         f"{(scenes_list[0].get('image_prompt') or '').strip()}, "
-        f"smooth cinematic camera dolly and gentle pan motion, bright warm studio and daylight lighting, no text, no speech bubbles"
+        f"smooth gimbal dolly and gentle pan motion, dramatic natural and warm lighting, zero text overlays, no speech bubbles"
     )
     video_prompt_raw = (plan.get("video_prompt") or "").strip()
     if not video_prompt_raw:
         video_prompt_raw = default_video_prompt
     elif "16:9" not in video_prompt_raw:
-        video_prompt_raw = f"16:9 widescreen moving animated cartoon explainer video, smooth cinematic camera motion, no text: {video_prompt_raw}"
+        video_prompt_raw = f"16:9 widescreen cinematic photorealistic documentary video, smooth camera motion, no text: {video_prompt_raw}"
 
     fact_callouts = [str(x).strip() for x in (plan.get("fact_callouts") or []) if str(x).strip()][:6]
     while len(fact_callouts) < 6:
@@ -2578,6 +2571,7 @@ def run_draft_stage(issue_number: int):
         "thumbnail_prompt": thumb_prompt_raw,
         "reel_script_tamil": plan.get("reel_script_tamil", ""),
         "fact_callouts": fact_callouts,
+        "infographic_data": plan.get("infographic_data", {}),
         "scenes": scenes_list,
         "pinned_comment": (
             "💬 இந்த வீடியோ பற்றிய உங்கள் கருத்துக்களை கீழே கமெண்ட்டில் பகிர்ந்து கொள்ளுங்கள்! "
@@ -2593,11 +2587,11 @@ def run_draft_stage(issue_number: int):
         stamp_label = sc.get("stamp", f"SCENE {i}")
         raw_p = (sc.get("image_prompt") or "").strip()
         full_scene_p = (
-            "16:9 widescreen moving animated cartoon video scene, bright natural daylight or warm studio lighting, "
-            f"expressive characters moving naturally, smooth cinematic camera motion, bold clean outlines, no speech bubbles, no text: {raw_p}"
+            "16:9 widescreen cinematic photorealistic 4K documentary B-roll video scene, realistic 35mm DSLR footage, "
+            f"natural human and environment motion, smooth gimbal dolly movement, dramatic lighting, no text overlays, no speech bubbles: {raw_p}"
         )
         all_prompt_lines.append(f"=== VIDEO {i} of 6 ({stamp_label}) - paste in Google Flow ===\n{full_scene_p}")
-    all_prompt_lines.append(f"=== THUMBNAIL PHOTO ({hook_en}) - paste in Gemini ===\n{thumb_prompt_raw}")
+    all_prompt_lines.append(f"=== THUMBNAIL PHOTO ({hook_en}) - optional custom paste in Gemini (auto Masked Host used if skipped) ===\n{thumb_prompt_raw}")
     all_prompts_block = "\n\n".join(all_prompt_lines)
 
     comment_md = f"""### 📝 Tamil Script + 6 Video Prompts & Thumbnail Prompt Ready (`The One Techie Tamil`)
@@ -3288,38 +3282,149 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         total_dur, mid_sub_time, intro_sub_time = asyncio.run(generate_tamil_tts(script_tamil, mp3_path, srt_path))
         print(f"Generated full voiceover ({total_dur:.1f}s), intro-sub at {intro_sub_time:.1f}s, mid-sub at {mid_sub_time:.1f}s")
 
-        scene_entries = []
-        for i, sc in enumerate(raw_scenes):
-            img_rel = base_scene_images[i]
-            vid_rel = base_scene_videos[i]
-            m1 = sc.get("motion") or varied_motions[i % len(varied_motions)]
-            m2 = alt_motions.get(m1, "drama_push")
-            stamp_txt = sc.get("stamp", "THE ONE TECHIE TAMIL")
+        # Build 16:9 Widescreen Animated Subtitles FIRST so forced-aligned intro/mid cue times anchor our visual cuts!
+        story_ass_path = os.path.join(OUT_DIR, "cloud_story.ass")
+        _, aligned_story_words = build_16_9_story_ass(
+            script_tamil,
+            total_dur,
+            story_ass_path,
+            chunks_json=mp3_path + ".chunks.json",
+            audio_path=mp3_path,
+            ffmpeg_bin=ffmpeg_bin,
+            return_aligned_words=True,
+        )
+        if aligned_story_words:
+            intro_sub_time, mid_sub_time = _refine_cue_times_from_aligned_words(
+                aligned_story_words, total_dur, intro_sub_time, mid_sub_time
+            )
+            print(f"[✓] Refined cue timestamps from acoustic alignment: intro-sub={intro_sub_time:.1f}s, mid-sub={mid_sub_time:.1f}s")
+        print(f"[✓] Generated 16:9 HarfBuzz ASS Subtitles -> {story_ass_path}")
 
-            # Beat 1 (Wide Establishing Shot)
-            scene_entries.append(
-                {
-                    "start": round((total_dur / total_beats) * (2 * i), 1),
-                    "image": img_rel,
-                    "video": vid_rel,
-                    "motion": m1,
-                    "crop_mode": "wide",
-                    "stamp": stamp_txt,
-                    "callout": "",
-                }
-            )
-            # Beat 2 (Tight Detail Focal Crop + Animated Key Fact Callout Card)
-            scene_entries.append(
-                {
-                    "start": round((total_dur / total_beats) * (2 * i + 1), 1),
-                    "image": img_rel,
-                    "video": vid_rel,
-                    "motion": m2,
-                    "crop_mode": "tight",
-                    "stamp": "",
-                    "callout": str(fact_callouts[i])[:38],
-                }
-            )
+        from infographic_canvas import ensure_infographic_data
+        info_data = ensure_infographic_data(meta_payload)
+        info_json_path = os.path.join(OUT_DIR, "cloud_infographics.json")
+        with open(info_json_path, "w", encoding="utf-8") as f:
+            json.dump({"infographic_data": info_data, **meta_payload}, f, ensure_ascii=False, indent=2)
+
+        host_vid_rel = "pipeline/assets/studio_host/masked_host_studio_1080p.mp4"
+        host_img_rel = "pipeline/assets/studio_host/masked_host_poster.jpg"
+        itv_tag = info_data.get("in_this_video_tag", "DEEP DIVE EXPLAINER")
+
+        # Choreograph 18-beat Rimaz-style timeline: Masked Host Studio + 4 Infographic Screens + 6 Uploaded Google Flow Clips
+        disc_end = min(2.5, total_dur * 0.06)
+        if intro_sub_time > disc_end + 4.0 and intro_sub_time < total_dur * 0.25:
+            intro_end = min(total_dur * 0.22, intro_sub_time + 7.5)
+        else:
+            intro_end = min(26.0, max(disc_end + 6.0, total_dur * 0.14))
+        intro_mid = round(disc_end + (intro_end - disc_end) * 0.55, 2)
+
+        outro_total = min(28.0, max(10.0, total_dur * 0.12))
+        outro_start = max(intro_end + 12.0, total_dur - outro_total)
+        mid_anchor = mid_sub_time if (intro_end + 8.0 < mid_sub_time < outro_start - 10.0) else ((intro_end + outro_start) * 0.5)
+        mid_host_dur = min(9.5, max(4.5, (outro_start - intro_end) * 0.08))
+        mid_host_end = min(outro_start - 6.0, mid_anchor + mid_host_dur)
+
+        def _sc_item(idx_sc):
+            sc_obj = raw_scenes[idx_sc]
+            return {
+                "kind": "scene_video",
+                "image": base_scene_images[idx_sc],
+                "video": base_scene_videos[idx_sc],
+                "motion": sc_obj.get("motion") or varied_motions[idx_sc % len(varied_motions)],
+                "crop_mode": "wide",
+                "stamp": sc_obj.get("stamp", "THE ONE TECHIE TAMIL"),
+                "callout": str(fact_callouts[idx_sc])[:38],
+            }
+
+        # Part 1 beats (intro_end -> mid_anchor): Video 1, Dossier, Host Bridge, Video 2, Video 3, Dashboard
+        p1_specs = [
+            (1.15, _sc_item(0)),
+            (1.00, {"kind": "infographic", "infographic_type": "dossier"}),
+            (0.65, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_wide"}),
+            (1.15, _sc_item(1)),
+            (1.15, _sc_item(2)),
+            (1.25, {"kind": "infographic", "infographic_type": "dashboard"}),
+        ]
+        # Part 2 beats (mid_host_end -> outro_start): Video 4, Comparison, Host Bridge, Video 5, Video 6
+        p2_specs = [
+            (1.15, _sc_item(3)),
+            (1.05, {"kind": "infographic", "infographic_type": "comparison"}),
+            (0.65, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_wide"}),
+            (1.15, _sc_item(4)),
+            (1.15, _sc_item(5)),
+        ]
+
+        scene_entries = [
+            {"start": 0.0, "kind": "disclaimer"},
+            {
+                "start": round(disc_end, 2),
+                "kind": "host_studio",
+                "video": host_vid_rel,
+                "image": host_img_rel,
+                "crop_mode": "studio_wide",
+                "in_this_video": itv_tag,
+            },
+            {
+                "start": intro_mid,
+                "kind": "host_studio",
+                "video": host_vid_rel,
+                "image": host_img_rel,
+                "crop_mode": "studio_closeup",
+            },
+        ]
+
+        def _append_weighted_window(win_start, win_end, specs):
+            span = max(0.6, win_end - win_start)
+            w_sum = sum(w for w, _ in specs)
+            cur = win_start
+            for w_i, cfg_i in specs:
+                entry = {"start": round(cur, 2), **cfg_i}
+                scene_entries.append(entry)
+                cur += span * (w_i / w_sum)
+
+        _append_weighted_window(intro_end, mid_anchor, p1_specs)
+        scene_entries.append(
+            {
+                "start": round(mid_anchor, 2),
+                "kind": "host_studio",
+                "video": host_vid_rel,
+                "image": host_img_rel,
+                "crop_mode": "studio_closeup",
+            }
+        )
+        _append_weighted_window(mid_host_end, outro_start, p2_specs)
+
+        # Outro: 4-Point Takeaways Grid -> Masked Host Wide -> Masked Host Close-Up Sign-Off
+        tk_dur = outro_total * 0.44
+        hw_dur = outro_total * 0.28
+        scene_entries.extend([
+            {"start": round(outro_start, 2), "kind": "infographic", "infographic_type": "takeaways"},
+            {
+                "start": round(outro_start + tk_dur, 2),
+                "kind": "host_studio",
+                "video": host_vid_rel,
+                "image": host_img_rel,
+                "crop_mode": "studio_wide",
+            },
+            {
+                "start": round(outro_start + tk_dur + hw_dur, 2),
+                "kind": "host_studio",
+                "video": host_vid_rel,
+                "image": host_img_rel,
+                "crop_mode": "studio_closeup",
+            },
+        ])
+
+        # Enforce strictly monotonic timestamps
+        cleaned_entries = []
+        for ent in scene_entries:
+            st_v = max(0.0, float(ent["start"]))
+            if cleaned_entries and st_v <= cleaned_entries[-1]["start"] + 0.15:
+                st_v = round(cleaned_entries[-1]["start"] + 0.25, 2)
+            if st_v < total_dur - 0.2:
+                ent["start"] = round(st_v, 2)
+                cleaned_entries.append(ent)
+        scene_entries = cleaned_entries
 
         with open(scenes_json_path, "w", encoding="utf-8") as f:
             json.dump(scene_entries, f, ensure_ascii=False, indent=2)
@@ -3338,20 +3443,21 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 title_hint=meta_payload.get("title", ""),
             )
 
-        # Copy thumbnail directly under output/ for seamless packaging
         if os.path.exists(thumb_path) and thumb_path != flat_thumb:
             try:
                 shutil.copyfile(thumb_path, flat_thumb)
             except Exception:
                 pass
 
-        # Auto-append accurate YouTube Chapter Timestamps (6 main chapters) & Tamil SEO footer
+        # Auto-append accurate YouTube Chapter Timestamps aligned to actual scene_video starts & Tamil SEO footer
+        sc_starts = [int(round(e["start"])) for e in scene_entries if e.get("kind") == "scene_video"]
         base_desc = meta_payload.get("description", "").strip()
         if "00:00" not in base_desc and "0:00" not in base_desc:
             ch_lines = ["\n\n📌 முக்கிய பகுதிகள் (Chapters):"]
+            ch_lines.append("00:00 - INTRO • THE ONE TECHIE TAMIL")
             for idx_s, sc_raw in enumerate(raw_scenes):
-                ch_sec = int(round((total_dur / n_scenes) * idx_s))
-                mm, ss = divmod(ch_sec, 60)
+                ch_sec = sc_starts[idx_s] if idx_s < len(sc_starts) else int(round((total_dur / (n_scenes + 1)) * (idx_s + 1)))
+                mm, ss = divmod(max(5, ch_sec), 60)
                 stamp_clean = sc_raw.get("stamp", f"Part {idx_s+1}").replace("•", "-")
                 ch_lines.append(f"{mm:02d}:{ss:02d} - {stamp_clean}")
             base_desc = (base_desc + "\n" + "\n".join(ch_lines)).strip()
@@ -3383,42 +3489,19 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         with open(meta_json_path, "w", encoding="utf-8") as f:
             json.dump(yt_meta, f, ensure_ascii=False, indent=2)
 
-        # Build 16:9 Widescreen Animated Subtitles (20ms ONNX acoustic forced alignment)
-        story_ass_path = os.path.join(OUT_DIR, "cloud_story.ass")
-        _, aligned_story_words = build_16_9_story_ass(
-            script_tamil,
-            total_dur,
-            story_ass_path,
-            chunks_json=mp3_path + ".chunks.json",
-            audio_path=mp3_path,
-            ffmpeg_bin=ffmpeg_bin,
-            return_aligned_words=True,
-        )
-        if aligned_story_words:
-            intro_sub_time, mid_sub_time = _refine_cue_times_from_aligned_words(
-                aligned_story_words, total_dur, intro_sub_time, mid_sub_time
-            )
-            print(f"[✓] Refined cue timestamps from acoustic alignment: intro-sub={intro_sub_time:.1f}s, mid-sub={mid_sub_time:.1f}s")
-        print(f"[✓] Generated 16:9 HarfBuzz ASS Subtitles -> {story_ass_path}")
-
-        # Render storyboard video with native HarfBuzz ASS burned in a single encode
-        bumper_path = os.path.join(OUT_DIR, "assets", "subscribe_bumper.mp4")
-        b_times = []
-        if intro_sub_time >= 0:
-            b_times.append(f"{intro_sub_time:.1f}")
+        # Render full video with Masked Studio Host + Infographic Canvas + 6 Google Flow Clips + HarfBuzz ASS
         story_cmd_base = [
             sys.executable,
             os.path.join(HERE, "build_story_video.py"),
             "--scenes", scenes_json_path,
+            "--infographics", info_json_path,
             "--audio", mp3_path,
             "--music", music_path,
-            "--music-vol", "0.14",
+            "--music-vol", "0.11",
             "--channel", "The One Techie Tamil",
-            "--mid-sub-time", f"{mid_sub_time:.1f}",
+            "--mid-sub-time", f"{mid_anchor:.1f}",
             "--out", final_mp4,
         ]
-        if os.path.exists(bumper_path) and b_times:
-            story_cmd_base.extend(["--bumper", bumper_path, "--bumper-times", ",".join(b_times)])
 
         story_cmd = story_cmd_base + ["--ass", story_ass_path]
         try:

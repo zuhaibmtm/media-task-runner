@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
-"""build_story_video.py - Full-screen illustrated cartoon documentary/thriller video engine.
+"""build_story_video.py - Multi-layer investigative video compositor for The One Techie Tamil.
 
-Features:
-- Full-screen 16:9 illustrated scenes (no PowerPoint cards)
-- Smooth cinematic Ken Burns camera moves (zoom_in, zoom_out, pan_left, pan_right, drama_push)
-- Crisp crossfade / dip-to-black cuts + subtle cinematic vignette
-- Bold movie-style dynamic 6-7 word subtitles with dark outline shadow
-- Optional dark thriller ambient music mixed cleanly under voiceover
-- Minimal channel badge + intro/outro Subscribe promo pill
-
-Usage:
-    python pipeline/build_story_video.py --scenes output/story_scenes.json --audio output/voiceover.mp3 --srt output/transcript.srt --music output/assets/bg_music_thriller.wav --out output/story.mp4
+Combines three visual layers in a single fast 1080p FFmpeg encode pass:
+1. Masked Studio Host (`host_studio`): Multi-camera (`studio_wide` 1.0x & `studio_closeup` 1.13x)
+   ping-pong studio loop with Rimaz-style `IN THIS VIDEO` lower-third badge.
+2. Dynamic Infographic Canvas (`disclaimer`, `infographic`: dossier, dashboard, comparison, takeaways).
+3. Uploaded Google Flow Scene Videos (`scene_video` #1..#6) with smooth crossfades & location stamps.
 """
 import argparse
 import functools
@@ -20,53 +15,57 @@ import math
 import os
 import re
 import subprocess
+import sys
 import textwrap
 import imageio_ffmpeg
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from infographic_canvas import (
+    ensure_infographic_data,
+    load_canvas_font,
+    make_dashboard_base,
+    render_comparison_split_frame,
+    render_data_dashboard_frame,
+    render_disclaimer_frame,
+    render_dossier_highlight_frame,
+    render_takeaways_grid_frame,
+)
 
 FPS = 24
 TEXT = (248, 250, 252)
 AMBER = (251, 191, 36)
 ACCENT = (56, 189, 248)
 RED = (220, 38, 38)
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+
+DEFAULT_HOST_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
+DEFAULT_HOST_POSTER = os.path.join(HERE, "assets", "studio_host", "masked_host_poster.jpg")
 
 
 @functools.lru_cache(maxsize=64)
 def load_font(size, bold=True):
-    """Load bold or regular font with prioritized Tamil & Latin Unicode support to eliminate tofu boxes (□□□)."""
+    """Load bold or regular font with prioritized Tamil & Latin Unicode support."""
     candidates = [
-        # PRIORITY 1: Repository bundled dual-script fonts (Latin + Tamil full coverage)
         os.path.join(HERE, "assets", "fonts", "NirmalaB.ttf"),
         os.path.join(HERE, "assets", "fonts", "HindMadurai-Bold.ttf"),
         os.path.join(HERE, "assets", "fonts", "MuktaMalar-Bold.ttf"),
         os.path.join(ROOT, "output", "assets", "fonts", "NirmalaB.ttf"),
-        os.path.join(ROOT, "output", "assets", "fonts", "HindMadurai-Bold.ttf"),
-        os.path.join(ROOT, "output", "assets", "fonts", "MuktaMalar-Bold.ttf"),
-
-        # Windows system fonts
         r"C:\Windows\Fonts\NirmalaB.ttf" if bold else r"C:\Windows\Fonts\Nirmala.ttf",
-        r"C:\Windows\Fonts\NirmalaS.ttf",
-
-        # Linux / Ubuntu system fonts (Noto Sans Tamil)
         "/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansTamilUI-Regular.ttf",
-        "/usr/share/fonts/opentype/noto/NotoSansTamil-Bold.otf" if bold else "/usr/share/fonts/opentype/noto/NotoSansTamil-Regular.otf",
-        "/usr/share/fonts/opentype/noto/NotoSansTamilUI-Bold.otf" if bold else "/usr/share/fonts/opentype/noto/NotoSansTamilUI-Regular.otf",
     ]
-    # Dynamic glob scan for bundled or installed Tamil fonts
     for pattern in (
         os.path.join(HERE, "assets", "fonts", "*Tamil*.ttf"),
-        os.path.join(ROOT, "output", "assets", "fonts", "*Tamil*.ttf"),
         "/usr/share/fonts/truetype/noto/*Tamil*.ttf",
-        "/usr/share/fonts/opentype/noto/*Tamil*.otf",
     ):
         for matched in glob.glob(pattern):
             if matched not in candidates:
                 candidates.append(matched)
 
-    # Latin / standard fallbacks
     candidates.extend([
         r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf",
         r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
@@ -80,49 +79,6 @@ def load_font(size, bold=True):
             except Exception:
                 continue
     return ImageFont.load_default()
-
-
-def parse_ts(s):
-    s = s.strip().replace(",", ".")
-    p = s.split(":")
-    return int(p[0]) * 3600 + int(p[1]) * 60 + float(p[2]) if len(p) == 3 else int(p[0]) * 60 + float(p[1])
-
-
-def load_srt(path, max_words=7):
-    """Load SRT and split long cues into dynamic 6-7 word movie captions."""
-    if not path or not os.path.exists(path):
-        return []
-    raw = open(path, encoding="utf-8", errors="replace").read()
-    raw_cues, cur = [], None
-    for line in raw.splitlines():
-        m = re.match(r"\s*(\d[\d:.,]+)\s*-->\s*(\d[\d:.,]+)", line)
-        if m:
-            cur = [parse_ts(m.group(1)), parse_ts(m.group(2)), []]
-        elif cur and line.strip() == "":
-            txt = " ".join(cur[2]).strip()
-            if txt:
-                raw_cues.append((cur[0], cur[1], txt))
-            cur = None
-        elif cur and not line.strip().isdigit():
-            cur[2].append(line.strip())
-    if cur and cur[2]:
-        raw_cues.append((cur[0], cur[1], " ".join(cur[2]).strip()))
-
-    cues = []
-    for st, en, txt in raw_cues:
-        words = txt.split()
-        if len(words) <= max_words:
-            cues.append((st, en, txt))
-            continue
-        chunks = [" ".join(words[i:i + max_words]) for i in range(0, len(words), max_words)]
-        dur = max(0.2, en - st)
-        total_w = len(words)
-        cur_t = st
-        for ch in chunks:
-            ch_dur = dur * (len(ch.split()) / total_w)
-            cues.append((cur_t, cur_t + ch_dur, ch))
-            cur_t += ch_dur
-    return cues
 
 
 def get_audio_duration(ffmpeg_exe, audio_path):
@@ -143,12 +99,13 @@ def get_audio_duration(ffmpeg_exe, audio_path):
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
 
 
-def load_scene_video_frames(ffmpeg_exe, video_path, w, h, fps=FPS, max_frames=192):
-    """Decode an AI-generated MP4 scene clip (e.g. Google AI Flow) into 1920x1080 RGB PIL frames."""
+def load_scene_video_frames(ffmpeg_exe, video_path, w, h, fps=FPS, max_frames=216):
+    """Decode an MP4 video clip (Google Flow scene or Masked Studio Host) into 1920x1080 RGB PIL frames."""
     if not video_path or not os.path.exists(video_path):
         return []
     cmd = [
-        ffmpeg_exe, "-i", video_path,
+        ffmpeg_exe, "-hide_banner", "-loglevel", "error",
+        "-i", video_path,
         "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps}",
         "-frames:v", str(max_frames),
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
@@ -160,28 +117,8 @@ def load_scene_video_frames(ffmpeg_exe, video_path, w, h, fps=FPS, max_frames=19
     fsize = w * h * 3
     n = min(max_frames, len(res.stdout) // fsize)
     frames = [Image.frombytes("RGB", (w, h), res.stdout[i * fsize : (i + 1) * fsize]) for i in range(n)]
-    print(f"Loaded AI moving video clip: {video_path} ({len(frames)} frames / {len(frames)/fps:.1f}s)")
+    print(f"Loaded moving video clip: {video_path} ({len(frames)} frames / {len(frames)/fps:.1f}s)")
     return frames
-
-
-def get_scene_frame(scene_media, motion, prog, elapsed, w, h, fps=FPS, crop_mode="wide"):
-    """Return a (w, h) RGB PIL frame from either a video clip (ping-pong looped + dynamic camera crop) or a Ken Burns image."""
-    if scene_media["type"] == "video":
-        frames = scene_media["frames"]
-        n = len(frames)
-        if n == 1:
-            base_frame = frames[0]
-        else:
-            raw_idx = int(elapsed * fps)
-            # Smooth ping-pong loop so 5-8s AI Flow clips never jump/snap when repeated
-            cycle = 2 * (n - 1)
-            pos = raw_idx % cycle
-            idx = pos if pos < n else cycle - pos
-            base_frame = frames[idx]
-        if crop_mode == "tight":
-            return camera_frame(base_frame, motion, prog, w, h, crop_mode="tight")
-        return base_frame
-    return camera_frame(scene_media["img"], motion, prog, w, h, crop_mode=crop_mode)
 
 
 def load_scene_image(path, w, h):
@@ -198,8 +135,7 @@ def load_scene_image(path, w, h):
 
 
 def camera_frame(img_hi, motion, prog, w, h, crop_mode="wide"):
-    """Apply smooth Ken Burns camera move from pre-scaled 1.24x image to (w, h)."""
-    # Ease in-out sine
+    """Apply smooth Ken Burns camera move from pre-scaled image to (w, h)."""
     e = 0.5 - 0.5 * math.cos(math.pi * prog)
     bw, bh = img_hi.size
     if motion == "zoom_in":
@@ -214,7 +150,7 @@ def camera_frame(img_hi, motion, prog, w, h, crop_mode="wide"):
     elif motion == "pan_right":
         zoom = 1.08
         pan_x, pan_y = -0.6 + 1.2 * e, 0.0
-    else:  # drama_push
+    else:
         zoom = 1.02 + 0.16 * (prog ** 0.75)
         pan_x, pan_y = 0.0, -0.03 * e
 
@@ -232,121 +168,195 @@ def camera_frame(img_hi, motion, prog, w, h, crop_mode="wide"):
     return img_hi.crop((x0, y0, x0 + cw, y0 + ch)).resize((w, h), Image.BILINEAR)
 
 
-def make_vignette_overlay(w, h):
-    """Subtle bottom gradient for readable movie captions + cinematic frame depth."""
-    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(ov)
-    # Bottom dark gradient for subtitles
-    grad_h = 220
-    for i in range(grad_h):
-        alpha = int(195 * ((i / grad_h) ** 1.5))
-        d.line([(0, h - grad_h + i), (w, h - grad_h + i)], fill=(5, 8, 16, alpha))
-    # Subtle top gradient for badge legibility
-    top_h = 100
-    for i in range(top_h):
-        alpha = int(115 * ((1.0 - i / top_h) ** 1.6))
-        d.line([(0, i), (w, i)], fill=(5, 8, 16, alpha))
-    return ov
+def studio_host_frame(frames: list, global_t: float, crop_mode: str, prog: float, w: int, h: int, fps: int = FPS) -> Image.Image:
+    """Render ping-pong looped Masked Studio Host frame with Wide (1.0x) or Close-Up (1.13x) podcast framing."""
+    n = len(frames)
+    if n == 1:
+        base = frames[0]
+    else:
+        raw_idx = int(global_t * fps)
+        cycle = 2 * (n - 1)
+        pos = raw_idx % cycle
+        idx = pos if pos < n else cycle - pos
+        base = frames[idx]
+
+    if crop_mode in ("studio_closeup", "tight"):
+        # Punch-in second camera angle centered slightly upper on host's eyes/mask & neon sign
+        z = 1.13 + 0.02 * math.sin(math.pi * prog)
+        cw = w / z
+        ch = h / z
+        x0 = (w - cw) * 0.50
+        y0 = (h - ch) * 0.34
+        return base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
+
+    # Subtle 1.00x -> 1.025x documentary breathing drift on wide shot
+    if prog > 0.0:
+        z = 1.0 + 0.022 * (0.5 - 0.5 * math.cos(math.pi * prog))
+        if z > 1.002:
+            cw = w / z
+            ch = h / z
+            x0 = (w - cw) * 0.5
+            y0 = (h - ch) * 0.45
+            return base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
+    return base.copy()
 
 
-def render_movie_caption(text, w, h):
-    """Bold movie-style bottom captions with crisp stroke outline (no bulky box)."""
-    if not text:
-        return None
-    font = load_font(46, bold=True)
-    lines = textwrap.wrap(text, width=48)[:2]
-    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(ov)
-    lh = 58
-    total_h = len(lines) * lh
-    y = h - total_h - 46
-    for ln in lines:
-        bb = d.textbbox((0, 0), ln, font=font, stroke_width=4)
-        tw = bb[2] - bb[0]
-        x = (w - tw) // 2
-        d.text((x, y), ln, font=font, fill=TEXT, stroke_width=5, stroke_fill=(8, 12, 22, 245))
-        y += lh
-    return ov
+def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, info_ctx, w, h, fps=FPS):
+    """Dispatch frame generation across Disclaimer, Masked Host Studio, Infographic Canvas, and Story Video."""
+    kind = scene_cfg.get("kind", "scene_video")
+
+    if kind == "disclaimer":
+        return render_disclaimer_frame(elapsed, w, h)
+
+    if kind == "host_studio":
+        if scene_media["type"] == "video" and scene_media["frames"]:
+            return studio_host_frame(
+                scene_media["frames"],
+                global_t,
+                scene_cfg.get("crop_mode", "studio_wide"),
+                prog,
+                w,
+                h,
+                fps,
+            )
+        return camera_frame(scene_media["img"], "zoom_in", prog, w, h, crop_mode="wide")
+
+    if kind == "infographic":
+        itype = scene_cfg.get("infographic_type", "dashboard")
+        info_data = info_ctx["data"]
+        if itype == "dossier":
+            return render_dossier_highlight_frame(info_ctx["bg_dark"], elapsed, seg_dur, info_data["dossier"], w, h)
+        if itype == "comparison":
+            return render_comparison_split_frame(info_ctx["bg_dark"], elapsed, info_data["comparison"], w, h)
+        if itype == "takeaways":
+            return render_takeaways_grid_frame(info_ctx["bg_blurred"], elapsed, info_data["takeaways"], w=w, h=h)
+        return render_data_dashboard_frame(info_ctx["dash_base"], elapsed, info_data["dashboard"], w, h)
+
+    # Default: Uploaded Google Flow story video or fallback scene image
+    motion = scene_cfg.get("motion", "zoom_in")
+    crop_mode = scene_cfg.get("crop_mode", "wide")
+    if scene_media["type"] == "video":
+        frames = scene_media["frames"]
+        n = len(frames)
+        if n == 1:
+            base_frame = frames[0]
+        else:
+            raw_idx = int(elapsed * fps)
+            cycle = 2 * (n - 1)
+            pos = raw_idx % cycle
+            idx = pos if pos < n else cycle - pos
+            base_frame = frames[idx]
+        if crop_mode == "tight":
+            return camera_frame(base_frame, motion, prog, w, h, crop_mode="tight")
+        return base_frame.copy()
+    return camera_frame(scene_media["img"], motion, prog, w, h, crop_mode=crop_mode)
 
 
-def draw_story_branding(frame_rgba, t, total_dur, channel_name, chapter_title, elapsed, w, h, mid_sub_t=0.0, callout_text=""):
-    d = ImageDraw.Draw(frame_rgba)
-    if channel_name:
-        f_ch = load_font(20, bold=True)
-        lbl = f"  {channel_name.upper()}  "
-        bw = d.textbbox((0, 0), lbl, font=f_ch)[2] + 30
+def apply_bottom_scrim_rgb(frame_rgb: Image.Image, w: int, h: int, scrim_mask: Image.Image, dark_bar: Image.Image) -> Image.Image:
+    """Fast bottom subtitle readability gradient without full-frame RGBA conversion."""
+    grad_h = scrim_mask.height
+    bottom_crop = frame_rgb.crop((0, h - grad_h, w, h))
+    darkened = Image.composite(dark_bar, bottom_crop, scrim_mask)
+    frame_rgb.paste(darkened, (0, h - grad_h))
+    return frame_rgb
+
+
+def draw_overlays_rgb(
+    frame_rgb: Image.Image,
+    scene_cfg: dict,
+    t: float,
+    total_dur: float,
+    channel_name: str,
+    elapsed: float,
+    w: int,
+    h: int,
+    mid_sub_t: float = 0.0,
+):
+    """Draw clean pure-RGB broadcast badges, IN THIS VIDEO pill, callouts, and Subscribe CTA."""
+    kind = scene_cfg.get("kind", "scene_video")
+    if kind == "disclaimer":
+        return frame_rgb
+
+    d = ImageDraw.Draw(frame_rgb)
+
+    # 1. Top-right minimal channel badge (hidden on studio wide shots that already show 'The One Techie' neon sign!)
+    show_corner_badge = bool(channel_name) and kind not in ("host_studio", "infographic")
+    if show_corner_badge:
+        f_ch = load_canvas_font(19, bold=True)
+        lbl = channel_name.upper()
+        tw_c = d.textbbox((0, 0), lbl, font=f_ch)[2]
+        bw = tw_c + 52
         bx0, by0 = w - bw - 34, 24
-        d.rounded_rectangle([bx0, by0, bx0 + bw, by0 + 38], radius=19, fill=(8, 12, 22, 185), outline=AMBER + (180,), width=2)
-        d.ellipse([bx0 + 13, by0 + 13, bx0 + 25, by0 + 25], fill=RED + (255,))
-        d.text((bx0 + 32, by0 + 6), channel_name.upper(), font=f_ch, fill=TEXT)
+        d.rounded_rectangle([bx0, by0, bx0 + bw, by0 + 38], radius=19, fill=(8, 12, 22), outline=AMBER, width=2)
+        d.ellipse([bx0 + 13, by0 + 13, bx0 + 25, by0 + 25], fill=RED)
+        d.text((bx0 + 34, by0 + 7), lbl, font=f_ch, fill=TEXT)
 
-    # Subtle chapter/location stamp fades in for first 3.5s of a new scene
-    if chapter_title and elapsed < 3.8:
-        if elapsed < 0.4:
-            a = elapsed / 0.4
-        elif elapsed > 3.2:
-            a = (3.8 - elapsed) / 0.6
-        else:
-            a = 1.0
-        alpha_bg = int(200 * max(0.0, min(1.0, a)))
-        alpha_txt = int(255 * max(0.0, min(1.0, a)))
-        f_loc = load_font(24, bold=True)
+    # 2. Rimaz-style 'IN THIS VIDEO | <TAG>' lower-third pill on opening Masked Host Studio segment
+    itv_tag = (scene_cfg.get("in_this_video") or "").strip()
+    if itv_tag and 0.45 <= elapsed <= 8.5:
+        f_b = load_canvas_font(20, bold=True)
+        tag_u = itv_tag.upper()[:28]
+        tw_t = d.textbbox((0, 0), tag_u, font=f_b)[2]
+        total_pw = max(380, 168 + tw_t + 36)
+        slide_ox = int((1.0 - min(1.0, (elapsed - 0.45) / 0.35)) * -50) if elapsed < 0.80 else 0
+        x0 = 46 + slide_ox
+        d.rounded_rectangle([x0, 842, x0 + total_pw, 898], radius=10, fill=(248, 250, 252))
+        d.rounded_rectangle([x0, 842, x0 + 154, 898], radius=10, fill=(14, 116, 144))
+        d.text((x0 + 16, 858), "IN THIS VIDEO", font=f_b, fill=(255, 255, 255))
+        d.text((x0 + 170, 858), tag_u, font=f_b, fill=(15, 23, 42))
+
+    # 3. Chapter stamp on uploaded Google Flow scene clips (first 3.6s)
+    chapter_title = (scene_cfg.get("stamp") or "").strip()
+    if kind == "scene_video" and chapter_title and elapsed < 3.6:
+        f_loc = load_canvas_font(22, bold=True)
         tw = d.textbbox((0, 0), chapter_title.upper(), font=f_loc)[2]
-        d.rounded_rectangle([40, 24, 40 + tw + 44, 68], radius=10, fill=(8, 12, 22, alpha_bg), outline=(251, 191, 36, alpha_bg), width=2)
-        d.text((62, 32), chapter_title.upper(), font=f_loc, fill=(251, 191, 36, alpha_txt))
+        d.rounded_rectangle([40, 24, 40 + tw + 44, 66], radius=10, fill=(8, 12, 22), outline=AMBER, width=2)
+        d.text((62, 31), chapter_title.upper(), font=f_loc, fill=AMBER)
 
-    # Animated Key Fact / Data Callout Card on secondary beats (0.35s -> 7.2s)
-    if callout_text and 0.35 <= elapsed <= 7.2:
-        if elapsed < 0.80:
-            ca = (elapsed - 0.35) / 0.45
-        elif elapsed > 6.6:
-            ca = (7.2 - elapsed) / 0.60
-        else:
-            ca = 1.0
-        ca = max(0.0, min(1.0, ca))
-        slide_x = int((1.0 - ca) * -60)
-        f_tag = load_font(17, bold=True)
-        f_val = load_font(30, bold=True)
-        c_str = callout_text.upper().strip()
+    # 4. Key Fact Callout Card on secondary scene_video beats
+    callout_text = (scene_cfg.get("callout") or "").strip()
+    if kind == "scene_video" and callout_text and 0.35 <= elapsed <= 6.8:
+        ca = min(1.0, (elapsed - 0.35) / 0.40)
+        slide_x = int((1.0 - ca) * -55)
+        f_tag = load_canvas_font(17, bold=True)
+        f_val = load_canvas_font(28, bold=True)
+        c_str = callout_text.upper()
         tw_val = d.textbbox((0, 0), c_str, font=f_val)[2]
-        card_w = max(290, tw_val + 58)
-        cx0 = 44 + slide_x
-        cy0 = h - 248
-        bg_a = int(232 * ca)
-        txt_a = int(255 * ca)
-        d.rounded_rectangle([cx0, cy0, cx0 + card_w, cy0 + 88], radius=14, fill=(8, 14, 28, bg_a), outline=(56, 189, 248, bg_a), width=2)
-        d.rounded_rectangle([cx0, cy0, cx0 + 10, cy0 + 88], radius=5, fill=(251, 191, 36, txt_a))
-        d.text((cx0 + 24, cy0 + 12), "KEY FACT  •  HIGHLIGHT", font=f_tag, fill=(56, 189, 248, txt_a))
-        d.text((cx0 + 24, cy0 + 38), c_str, font=f_val, fill=(255, 255, 255, txt_a))
+        card_w = max(290, tw_val + 56)
+        cx0, cy0 = 44 + slide_x, h - 242
+        d.rounded_rectangle([cx0, cy0, cx0 + card_w, cy0 + 86], radius=14, fill=(8, 14, 28), outline=ACCENT, width=2)
+        d.rounded_rectangle([cx0, cy0, cx0 + 10, cy0 + 86], radius=5, fill=AMBER)
+        d.text((cx0 + 24, cy0 + 12), "KEY FACT  •  HIGHLIGHT", font=f_tag, fill=ACCENT)
+        d.text((cx0 + 24, cy0 + 38), c_str, font=f_val, fill=(255, 255, 255))
 
-    # Subscribe promo pill: IN BETWEEN (mid-video for 8.5s) AND near end (last 10s)
-    mid_start = mid_sub_t if mid_sub_t > 0 else (total_dur * 0.45)
+    # 5. Top Subscribe CTA Pill (at spoken mid-video cue AND final 10s sign-off)
+    mid_start = mid_sub_t if mid_sub_t > 0 else (total_dur * 0.48)
     show_mid = total_dur > 30 and (mid_start <= t <= mid_start + 8.5)
-    show_outro = total_dur > 20 and t >= (total_dur - 10.0)
+    show_outro = total_dur > 18 and t >= (total_dur - 10.0)
     if show_mid or show_outro:
         if show_mid:
-            if t < mid_start + 0.5:
-                ease = (t - mid_start) / 0.5
-            elif t > mid_start + 8.0:
-                ease = (mid_start + 8.5 - t) / 0.5
+            if t < mid_start + 0.45:
+                ease = (t - mid_start) / 0.45
+            elif t > mid_start + 8.05:
+                ease = (mid_start + 8.5 - t) / 0.45
             else:
                 ease = 1.0
         else:
-            ease = min(1.0, (t - (total_dur - 10.0)) / 0.5)
+            ease = min(1.0, (t - (total_dur - 10.0)) / 0.45)
         ease = max(0.0, min(1.0, ease))
         offset = int((1.0 - ease) * 80)
-        f_sub = load_font(24, bold=True)
-        f_btn = load_font(20, bold=True)
-        txt = f"Enjoying this story? Subscribe to {channel_name}"
+        f_sub = load_canvas_font(23, bold=True)
+        f_btn = load_canvas_font(19, bold=True)
+        txt = f"Subscribe to {channel_name}"
         tw = d.textbbox((0, 0), txt, font=f_sub)[2]
-        pw = tw + 190
+        pw = tw + 205
         px0, py0 = (w - pw) // 2, 24 - offset
-        d.rounded_rectangle([px0, py0, px0 + pw, py0 + 52], radius=26, fill=(10, 15, 28, 238), outline=AMBER + (235,), width=2)
-        d.text((px0 + 22, py0 + 11), txt, font=f_sub, fill=TEXT)
-        d.rounded_rectangle([px0 + pw - 152, py0 + 8, px0 + pw - 10, py0 + 44], radius=18, fill=RED + (255,))
-        d.text((px0 + pw - 134, py0 + 13), "SUBSCRIBE", font=f_btn, fill=TEXT)
+        d.rounded_rectangle([px0, py0, px0 + pw, py0 + 52], radius=26, fill=(10, 15, 28), outline=AMBER, width=2)
+        d.text((px0 + 26, py0 + 12), txt, font=f_sub, fill=TEXT)
+        d.rounded_rectangle([px0 + pw - 156, py0 + 8, px0 + pw - 12, py0 + 44], radius=18, fill=RED)
+        d.text((px0 + pw - 134, py0 + 14), "SUBSCRIBE", font=f_btn, fill=TEXT)
 
-    return frame_rgba
+    return frame_rgb
 
 
 def has_audio_stream(ffmpeg_exe, path):
@@ -357,70 +367,126 @@ def has_audio_stream(ffmpeg_exe, path):
 
 
 def load_bumper_frames(ffmpeg_exe, bumper_path, w, h, fps=FPS):
-    """Pre-decode a short MP4 channel intro / subscribe bumper into RGB PIL frames."""
     if not bumper_path or not os.path.exists(bumper_path):
         return []
     cmd = [
-        ffmpeg_exe, "-i", bumper_path,
+        ffmpeg_exe, "-hide_banner", "-loglevel", "error",
+        "-i", bumper_path,
         "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps}",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
     ]
     res = subprocess.run(cmd, capture_output=True)
     if res.returncode != 0 or not res.stdout:
-        print(f"Note: could not decode bumper {bumper_path}")
         return []
     fsize = w * h * 3
     n = len(res.stdout) // fsize
-    frames = [Image.frombytes("RGB", (w, h), res.stdout[i * fsize : (i + 1) * fsize]) for i in range(n)]
-    print(f"Loaded channel subscribe bumper: {bumper_path} ({len(frames)} frames / {len(frames)/fps:.1f}s)")
-    return frames
+    return [Image.frombytes("RGB", (w, h), res.stdout[i * fsize : (i + 1) * fsize]) for i in range(n)]
+
+
+def _resolve_media_path(rel_or_abs: str) -> str:
+    if not rel_or_abs:
+        return ""
+    if os.path.isabs(rel_or_abs) and os.path.exists(rel_or_abs):
+        return rel_or_abs
+    cand_root = os.path.join(ROOT, rel_or_abs)
+    if os.path.exists(cand_root):
+        return cand_root
+    return rel_or_abs
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--scenes", required=True, help="JSON list of scenes: start, image, motion, stamp")
+    ap.add_argument("--scenes", required=True, help="JSON list of timeline beats")
+    ap.add_argument("--infographics", default="", help="Optional JSON metadata/infographic_data payload")
     ap.add_argument("--audio", required=True, help="Voiceover MP3/WAV")
-    ap.add_argument("--srt", default="", help="SRT subtitles")
-    ap.add_argument("--ass", default="", help="Optional HarfBuzz ASS subtitle file to burn in single encode")
-    ap.add_argument("--music", default="", help="Background thriller music WAV/MP3")
-    ap.add_argument("--music-vol", type=float, default=0.14)
+    ap.add_argument("--srt", default="", help="SRT subtitles (legacy)")
+    ap.add_argument("--ass", default="", help="HarfBuzz ASS subtitle file to burn in single encode")
+    ap.add_argument("--music", default="", help="Background music WAV/MP3")
+    ap.add_argument("--music-vol", type=float, default=0.11)
     ap.add_argument("--channel", default="The One Techie Tamil")
-    ap.add_argument("--mid-sub-time", type=float, default=0.0, help="Exact second for mid-video Subscribe popup (0 = auto 45%%)")
-    ap.add_argument("--bumper", default="", help="Optional MP4 channel intro / subscribe bumper clip to crossfade in at subscribe callouts")
-    ap.add_argument("--bumper-times", default="", help="Comma-separated seconds to play the bumper (e.g. '18.5,112.0')")
-    ap.add_argument("--whoosh", default="", help="Optional transition whoosh SFX WAV")
-    ap.add_argument("--pop", default="", help="Optional callout pop SFX WAV")
-    ap.add_argument("--sfx-vol", type=float, default=0.22, help="Sound effects volume (default: 0.22)")
-    ap.add_argument("--no-sfx", action="store_true", help="Disable transition and callout sound effects")
+    ap.add_argument("--mid-sub-time", type=float, default=0.0)
+    ap.add_argument("--bumper", default="")
+    ap.add_argument("--bumper-times", default="")
+    ap.add_argument("--whoosh", default="")
+    ap.add_argument("--pop", default="")
+    ap.add_argument("--sfx-vol", type=float, default=0.20)
+    ap.add_argument("--no-sfx", action="store_true")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
     w, h = 1920, 1080
     scenes = json.load(open(args.scenes, encoding="utf-8"))
-    cues = []  # Subtitle generation deactivated
+    meta_for_info = {}
+    if args.infographics and os.path.exists(args.infographics):
+        try:
+            meta_for_info = json.load(open(args.infographics, encoding="utf-8"))
+        except Exception as e:
+            print(f"Note: could not load --infographics JSON ({e})")
+    info_data = ensure_infographic_data(meta_for_info)
+
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     total_dur = get_audio_duration(ffmpeg_exe, args.audio)
 
     scene_media = []
     video_cache = {}
     image_cache = {}
+    first_bg_pil = None
+
     for s in scenes:
-        vpath = s.get("video", "")
-        if vpath:
+        kind = s.get("kind", "scene_video")
+        if kind in ("disclaimer", "infographic"):
+            scene_media.append({"type": "synthetic"})
+            continue
+
+        if kind == "host_studio":
+            vpath = _resolve_media_path(s.get("video") or DEFAULT_HOST_MP4)
+            ipath = _resolve_media_path(s.get("image") or DEFAULT_HOST_POSTER)
+        else:
+            vpath = _resolve_media_path(s.get("video", ""))
+            ipath = _resolve_media_path(s.get("image", ""))
+
+        vframes = []
+        if vpath and os.path.exists(vpath):
             if vpath not in video_cache:
                 video_cache[vpath] = load_scene_video_frames(ffmpeg_exe, vpath, w, h, FPS)
             vframes = video_cache[vpath]
-        else:
-            vframes = []
+
         if vframes:
             scene_media.append({"type": "video", "frames": vframes})
-        else:
-            ipath = s["image"]
+            if first_bg_pil is None and kind == "scene_video":
+                first_bg_pil = vframes[0]
+        elif ipath and os.path.exists(ipath):
             if ipath not in image_cache:
                 image_cache[ipath] = load_scene_image(ipath, w, h)
             scene_media.append({"type": "image", "img": image_cache[ipath]})
+            if first_bg_pil is None and kind == "scene_video":
+                first_bg_pil = image_cache[ipath].resize((w, h), Image.BILINEAR)
+        else:
+            fallback_im = Image.new("RGB", (int(w * 1.24), int(h * 1.24)), (12, 22, 36))
+            scene_media.append({"type": "image", "img": fallback_im})
+
+    if first_bg_pil is None:
+        if os.path.exists(DEFAULT_HOST_POSTER):
+            first_bg_pil = Image.open(DEFAULT_HOST_POSTER).convert("RGB").resize((w, h), Image.LANCZOS)
+        else:
+            first_bg_pil = Image.new("RGB", (w, h), (12, 22, 36))
+
+    info_ctx = {
+        "data": info_data,
+        "bg_dark": ImageEnhance.Brightness(first_bg_pil).enhance(0.34),
+        "bg_blurred": ImageEnhance.Brightness(first_bg_pil).enhance(0.26).filter(ImageFilter.GaussianBlur(radius=8)),
+        "dash_base": make_dashboard_base(info_data["dashboard"], w, h),
+    }
+
     starts = [float(s["start"]) for s in scenes]
-    vignette = make_vignette_overlay(w, h)
+
+    # Pre-build fast bottom subtitle readability scrim mask
+    grad_h = 185
+    scrim_mask = Image.new("L", (w, grad_h), 0)
+    sd = ImageDraw.Draw(scrim_mask)
+    for i in range(grad_h):
+        sd.line([(0, i), (w, i)], fill=int(180 * ((i / float(grad_h)) ** 1.5)))
+    dark_bar = Image.new("RGB", (w, grad_h), (5, 8, 16))
 
     bumper_frames = load_bumper_frames(ffmpeg_exe, args.bumper, w, h, FPS)
     bumper_dur = len(bumper_frames) / FPS if bumper_frames else 0.0
@@ -465,7 +531,6 @@ def main():
             mix_labels.append(f"[b{bi}]")
             next_idx += 1
 
-    # Professional Broadcast Transition Whoosh & Callout Pop SFX
     whoosh_path = args.whoosh
     pop_path = args.pop
     if not args.no_sfx and (not whoosh_path or not pop_path):
@@ -477,23 +542,36 @@ def main():
         except Exception as e:
             print(f"Note: Could not auto-load SFX assets: {e}")
 
+    # Subtle transition whoosh on visual mode switches (capped at 18 inputs to keep FFmpeg graph tiny)
     if not args.no_sfx and whoosh_path and os.path.exists(whoosh_path):
-        for ci, ct in enumerate(starts[1:], start=1):
-            delay_ms = max(0, int(round((ct - 0.15) * 1000)))
+        w_count = 0
+        for ci in range(1, len(scenes)):
+            prev_k = scenes[ci - 1].get("kind", "scene_video")
+            cur_k = scenes[ci].get("kind", "scene_video")
+            if prev_k == "host_studio" and cur_k == "host_studio":
+                continue  # Clean podcast camera angle cut (no whoosh needed)
+            if w_count >= 18:
+                break
+            delay_ms = max(0, int(round((starts[ci] - 0.12) * 1000)))
             cmd.extend(["-i", whoosh_path])
-            filter_parts.append(f"[{next_idx}:a]volume={args.sfx_vol:.2f},adelay={delay_ms}|{delay_ms}[w{ci}]")
-            mix_labels.append(f"[w{ci}]")
+            filter_parts.append(f"[{next_idx}:a]volume={args.sfx_vol:.2f},adelay={delay_ms}|{delay_ms}[w{w_count}]")
+            mix_labels.append(f"[w{w_count}]")
             next_idx += 1
+            w_count += 1
 
     if not args.no_sfx and pop_path and os.path.exists(pop_path):
+        p_count = 0
         for pi, sc in enumerate(scenes):
-            if sc.get("callout"):
+            if sc.get("callout") or sc.get("kind") == "infographic":
+                if p_count >= 12:
+                    break
                 pop_t = starts[pi] + 0.35
                 delay_ms = int(round(pop_t * 1000))
                 cmd.extend(["-i", pop_path])
-                filter_parts.append(f"[{next_idx}:a]volume={min(1.0, args.sfx_vol * 1.15):.2f},adelay={delay_ms}|{delay_ms}[p{pi}]")
-                mix_labels.append(f"[p{pi}]")
+                filter_parts.append(f"[{next_idx}:a]volume={min(1.0, args.sfx_vol * 1.1):.2f},adelay={delay_ms}|{delay_ms}[p{p_count}]")
+                mix_labels.append(f"[p{p_count}]")
                 next_idx += 1
+                p_count += 1
 
     v_filter = ""
     if args.ass and os.path.exists(args.ass):
@@ -519,110 +597,94 @@ def main():
             cmd.extend(["-map", "0:v:0", "-map", "1:a:0"])
 
     cmd.extend([
-        "-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
         "-shortest", args.out,
     ])
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+
+    ff_log_path = os.path.abspath(args.out) + ".ffmpeg.log"
+    ff_log_fh = open(ff_log_path, "wb")
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=ff_log_fh)
 
     total_frames = int(total_dur * FPS)
-    cue_idx = 0
-    cached_txt = None
-    cached_cap = None
+    s_idx = 0
 
-    for f_idx in range(total_frames):
-        t = f_idx / FPS
-        s_idx = 0
-        for i, st in enumerate(starts):
-            if t >= st:
-                s_idx = i
-        s_start = starts[s_idx]
-        s_end = starts[s_idx + 1] if s_idx + 1 < len(starts) else total_dur
-        elapsed = t - s_start
-        prog = min(1.0, max(0.0, elapsed / max(0.1, s_end - s_start)))
+    try:
+        for f_idx in range(total_frames):
+            t = f_idx / FPS
+            while s_idx + 1 < len(starts) and t >= starts[s_idx + 1]:
+                s_idx += 1
 
-        frame = get_scene_frame(
-            scene_media[s_idx],
-            scenes[s_idx].get("motion", "zoom_in"),
-            prog,
-            elapsed,
-            w,
-            h,
-            FPS,
-            crop_mode=scenes[s_idx].get("crop_mode", "wide"),
-        )
+            s_start = starts[s_idx]
+            s_end = starts[s_idx + 1] if s_idx + 1 < len(starts) else total_dur
+            seg_dur = max(0.1, s_end - s_start)
+            elapsed = t - s_start
+            prog = min(1.0, max(0.0, elapsed / seg_dur))
+            cur_cfg = scenes[s_idx]
+            cur_kind = cur_cfg.get("kind", "scene_video")
 
-        # Smooth 0.45s crossfade between cartoon scenes
-        if s_idx > 0 and elapsed < 0.45:
-            prev_dur = max(0.1, starts[s_idx] - starts[s_idx - 1])
-            prev_frame = get_scene_frame(
-                scene_media[s_idx - 1],
-                scenes[s_idx - 1].get("motion", "zoom_in"),
-                1.0,
-                prev_dur,
-                w,
-                h,
-                FPS,
-                crop_mode=scenes[s_idx - 1].get("crop_mode", "wide"),
-            )
-            frame = Image.blend(prev_frame, frame, elapsed / 0.45)
-
-        # Check if we are inside a channel subscribe bumper window
-        in_bumper = False
-        if bumper_frames and bumper_times:
-            for bt in bumper_times:
-                if bt <= t < bt + bumper_dur:
-                    b_el = t - bt
-                    b_idx = min(len(bumper_frames) - 1, int(b_el * FPS))
-                    b_frame = bumper_frames[b_idx]
-                    if b_el < 0.30:
-                        frame = Image.blend(frame, b_frame, b_el / 0.30)
-                    elif b_el > bumper_dur - 0.30:
-                        frame = Image.blend(b_frame, frame, (b_el - (bumper_dur - 0.30)) / 0.30)
-                    else:
-                        frame = b_frame
-                    in_bumper = True
-                    break
-
-        frame_rgba = frame.convert("RGBA")
-        if not in_bumper:
-            frame_rgba.alpha_composite(vignette)
-            frame_rgba = draw_story_branding(
-                frame_rgba,
-                t,
-                total_dur,
-                args.channel,
-                scenes[s_idx].get("stamp", ""),
-                elapsed,
-                w,
-                h,
-                mid_sub_t=args.mid_sub_time,
-                callout_text=scenes[s_idx].get("callout", ""),
+            frame = get_scene_frame(
+                scene_media[s_idx], cur_cfg, prog, elapsed, t, seg_dur, info_ctx, w, h, FPS
             )
 
-        while cue_idx < len(cues) and cues[cue_idx][1] < t:
-            cue_idx += 1
-        active_txt = cues[cue_idx][2] if (cue_idx < len(cues) and cues[cue_idx][0] <= t <= cues[cue_idx][1]) else ""
-        if active_txt != cached_txt:
-            cached_txt = active_txt
-            cached_cap = render_movie_caption(active_txt, w, h)
-        if cached_cap is not None:
-            frame_rgba.alpha_composite(cached_cap)
+            # Smooth 0.32s crossfade across major scene changes (instant hard cut between wide/closeup host cameras!)
+            if s_idx > 0 and elapsed < 0.32:
+                prev_cfg = scenes[s_idx - 1]
+                prev_kind = prev_cfg.get("kind", "scene_video")
+                if not (prev_kind == "host_studio" and cur_kind == "host_studio"):
+                    prev_dur = max(0.1, starts[s_idx] - starts[s_idx - 1])
+                    prev_frame = get_scene_frame(
+                        scene_media[s_idx - 1], prev_cfg, 1.0, prev_dur, t, prev_dur, info_ctx, w, h, FPS
+                    )
+                    frame = Image.blend(prev_frame, frame, elapsed / 0.32)
 
-        frame_rgb = frame_rgba.convert("RGB")
-        # Thin sleek bottom progress line
-        d = ImageDraw.Draw(frame_rgb)
-        bar_w = int(w * min(1.0, t / max(0.1, total_dur)))
-        d.rectangle([0, h - 6, w, h], fill=(15, 23, 42))
-        d.rectangle([0, h - 6, bar_w, h], fill=AMBER)
+            in_bumper = False
+            if bumper_frames and bumper_times:
+                for bt in bumper_times:
+                    if bt <= t < bt + bumper_dur:
+                        b_el = t - bt
+                        b_idx = min(len(bumper_frames) - 1, int(b_el * FPS))
+                        b_frame = bumper_frames[b_idx]
+                        if b_el < 0.28:
+                            frame = Image.blend(frame, b_frame, b_el / 0.28)
+                        elif b_el > bumper_dur - 0.28:
+                            frame = Image.blend(b_frame, frame, (b_el - (bumper_dur - 0.28)) / 0.28)
+                        else:
+                            frame = b_frame.copy()
+                        in_bumper = True
+                        break
 
-        proc.stdin.write(frame_rgb.tobytes())
+            if not in_bumper and cur_kind != "disclaimer":
+                if cur_kind in ("scene_video", "host_studio"):
+                    frame = apply_bottom_scrim_rgb(frame, w, h, scrim_mask, dark_bar)
+                frame = draw_overlays_rgb(
+                    frame, cur_cfg, t, total_dur, args.channel, elapsed, w, h, mid_sub_t=args.mid_sub_time
+                )
+                d_bar = ImageDraw.Draw(frame)
+                bar_w = int(w * min(1.0, t / max(0.1, total_dur)))
+                d_bar.rectangle([0, h - 6, w, h], fill=(15, 23, 42))
+                d_bar.rectangle([0, h - 6, bar_w, h], fill=AMBER)
 
-    proc.stdin.close()
-    ret = proc.wait()
+            proc.stdin.write(frame.tobytes())
+    finally:
+        if proc.stdin and not proc.stdin.closed:
+            proc.stdin.close()
+        ret = proc.wait()
+        ff_log_fh.close()
+
     if ret != 0:
-        raise RuntimeError(f"ffmpeg exited with code {ret}")
-    print(f"Rendered storybook thriller {args.out} ({w}x{h}, {total_dur:.1f}s, {len(scenes)} scenes)")
+        err_tail = ""
+        if os.path.exists(ff_log_path):
+            err_tail = open(ff_log_path, encoding="utf-8", errors="replace").read()[-1200:]
+        raise RuntimeError(f"ffmpeg exited with code {ret}:\n{err_tail}")
+
+    if os.path.exists(ff_log_path):
+        try:
+            os.remove(ff_log_path)
+        except OSError:
+            pass
+
+    print(f"Rendered investigative video {args.out} ({w}x{h}, {total_dur:.1f}s, {len(scenes)} timeline beats)")
 
 
 if __name__ == "__main__":
