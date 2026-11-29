@@ -42,6 +42,8 @@ except ImportError:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
 OUT_DIR = os.path.join(ROOT, "output")
 
 
@@ -1955,7 +1957,9 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
     host_reel_mp4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
     host_hook_frames = []
     if os.path.exists(host_reel_mp4):
-        vf_host = f"scale=-1:{int(H * 0.78)},crop={W}:{int(H * 0.78)}:(iw-{W})*0.50:0,pad={W}:{H}:0:{int(H * 0.11)}:color=#080E18,fps={FPS}"
+        crop_h = int(round((H * 0.78) / 2.0)) * 2
+        pad_y = int(round((H * 0.11) / 2.0)) * 2
+        vf_host = f"scale=-1:{crop_h},crop={W}:{crop_h}:(iw-{W})*0.50:0,pad={W}:{H}:0:{pad_y}:color=#080E18,fps={FPS}"
         res_h = subprocess.run(
             [ffmpeg_bin_pre, "-hide_banner", "-loglevel", "error", "-i", host_reel_mp4, "-vf", vf_host, "-frames:v", "94", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
             capture_output=True,

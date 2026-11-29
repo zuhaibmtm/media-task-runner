@@ -52,9 +52,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install FFmpeg & Tamil HarfBuzz Fonts (Noto Sans Tamil)
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          NEEDRESTART_MODE: l
         run: |
+          echo '$nrconf{restart} = "l";' | sudo tee /etc/needrestart/conf.d/99-disable.conf 2>/dev/null || true
           sudo apt-get update -y || true
-          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra fonts-noto-ui-core fonts-dejavu-core fontconfig || true
+          command -v ffmpeg >/dev/null 2>&1 || sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends ffmpeg || true
+          sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends fonts-noto-core fonts-noto-extra fonts-noto-ui-core fonts-dejavu-core fontconfig || true
           fc-cache -fv || true
 
       - name: Set up Python
@@ -109,9 +114,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install FFmpeg & Tamil HarfBuzz Fonts (Noto Sans Tamil)
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          NEEDRESTART_MODE: l
         run: |
+          echo '$nrconf{restart} = "l";' | sudo tee /etc/needrestart/conf.d/99-disable.conf 2>/dev/null || true
           sudo apt-get update -y || true
-          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra fonts-noto-ui-core fonts-dejavu-core fontconfig || true
+          command -v ffmpeg >/dev/null 2>&1 || sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends ffmpeg || true
+          sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends fonts-noto-core fonts-noto-extra fonts-noto-ui-core fonts-dejavu-core fontconfig || true
           fc-cache -fv || true
 
       - name: Set up Python
