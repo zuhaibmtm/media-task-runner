@@ -77,7 +77,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_TTS_VOICE: ${{ secrets.GEMINI_TTS_VOICE || 'Knox' }}
+          GEMINI_TTS_VOICE: 'Puck'
           REPLICATE_API_TOKEN: ${{ secrets.REPLICATE_API_TOKEN }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID || 'ZofX6WAg9ztroizmikb1' }}
@@ -134,7 +134,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_TTS_VOICE: ${{ secrets.GEMINI_TTS_VOICE || 'Knox' }}
+          GEMINI_TTS_VOICE: 'Puck'
           COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           python -u pipeline/cloud_mobile_pipeline.py --mode render_reel --issue ${{ github.event.issue.number }}

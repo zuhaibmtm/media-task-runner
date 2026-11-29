@@ -1020,9 +1020,9 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     sample_rate = 24000
     bytes_per_sec = sample_rate * 2  # 16-bit mono PCM
 
-    VALID_GEMINI_VOICES = {"Knox", "Puck", "Charon", "Aoede", "Kore", "Fenrir", "Orus"}
+    VALID_GEMINI_VOICES = {"Puck", "Knox", "Charon", "Aoede", "Kore", "Fenrir", "Orus"}
     voice_env = os.environ.get("GEMINI_TTS_VOICE", "").strip()
-    voice_name = voice_env if voice_env in VALID_GEMINI_VOICES else "Knox"
+    voice_name = voice_env if voice_env in VALID_GEMINI_VOICES else "Puck"
 
     # Google AI Studio Gemini TTS models supporting prebuilt voice
     # gemini-3.8-flash-lite-tts has highest RPM quota and lowest latency
@@ -1222,25 +1222,29 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
 
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
-    """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Knox' - Friendly) -> ElevenLabs -> Edge-TTS fallback."""
+    """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Puck' primary / 'Knox' fallback) -> ElevenLabs -> Edge-TTS fallback."""
     script_text = clean_script_for_tts(script_text)
     # Remove stale chunk timings so a fallback engine never reuses timings from an older run
     try:
         os.remove(mp3_path + ".chunks.json")
     except OSError:
         pass
-    # Tier 1: Google AI Studio Gemini TTS ('Knox' - Friendly conversational Tamil)
+    # Tier 1: Google AI Studio Gemini TTS ('Puck' primary - Friendly conversational Tamil)
     if os.environ.get("GEMINI_API_KEY", "").strip():
         try:
             return generate_gemini_native_tts(script_text, mp3_path, srt_path)
         except Exception as e:
-            print(f"Gemini TTS initial attempt failed ({e}); retrying with voice 'Puck'...")
+            cur_v = os.environ.get("GEMINI_TTS_VOICE", "Puck").strip() or "Puck"
+            alt_v = "Knox" if cur_v == "Puck" else "Puck"
+            print(f"Gemini TTS initial attempt with '{cur_v}' failed ({e}); retrying with voice '{alt_v}'...")
             try:
                 orig_v = os.environ.get("GEMINI_TTS_VOICE", "")
-                os.environ["GEMINI_TTS_VOICE"] = "Puck"
+                os.environ["GEMINI_TTS_VOICE"] = alt_v
                 res = generate_gemini_native_tts(script_text, mp3_path, srt_path)
                 if orig_v:
                     os.environ["GEMINI_TTS_VOICE"] = orig_v
+                else:
+                    os.environ.pop("GEMINI_TTS_VOICE", None)
                 return res
             except Exception as e2:
                 print(f"Gemini TTS fallback failed ({e2}); checking secondary engines...")
@@ -3132,7 +3136,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         custom_thumb_img = uploaded_imgs[6] if has_uploaded_thumb else None
         n_uploaded_scenes = 6 if has_moving_video else min(6, len(uploaded_imgs))
 
-    gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE", "Knox").strip() or "Knox"
+    gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE", "Puck").strip() or "Puck"
     active_voice_label = (
         f"Google AI Studio Gemini TTS ('{gemini_tts_voice}' - Friendly)"
         if os.environ.get("GEMINI_API_KEY", "").strip()
