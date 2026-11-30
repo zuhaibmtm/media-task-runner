@@ -271,6 +271,77 @@ def fetch_grounded_video_summary(vid: str, video_title: str, author_name: str, t
     return ""
 
 
+def fetch_youtube_video_via_gemini_native(vid: str) -> str:
+    """Analyze a YouTube video directly on Google's servers via Gemini fileData.fileUri (100% immune to GitHub Actions cloud IP blocks)."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key or not vid:
+        return ""
+    yt_url = f"https://www.youtube.com/watch?v={vid}"
+    prompt = (
+        "Watch/listen to this YouTube video carefully and extract a complete, detailed chronological transcript and factual breakdown: "
+        "every specific point discussed, exact numbers, dates, names, rules, examples, and conclusions in chronological order."
+    )
+    for model in ("gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.0-flash"):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        payload = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"fileData": {"fileUri": yt_url, "mimeType": "video/*"}},
+                        {"text": prompt},
+                    ],
+                }
+            ]
+        }
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=75) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
+            if len(text) > 150:
+                print(f"[✓] Extracted full YouTube video content via Gemini Native Video Analysis ({model}, {len(text)} chars)")
+                return text
+        except Exception:
+            continue
+    return ""
+
+
+def fetch_youtube_official_api_snippet(vid: str) -> dict:
+    """Fetch official YouTube video title, full description, chapters, and tags via authenticated YouTube Data API v3 (never blocked on cloud IPs)."""
+    token_raw = os.environ.get("YOUTUBE_TOKEN_JSON", "").strip()
+    if not token_raw or not vid:
+        return {}
+    try:
+        from google.oauth2.credentials import Credentials
+        from google.auth.transport.requests import Request as GAuthRequest
+
+        info = json.loads(token_raw)
+        creds = Credentials.from_authorized_user_info(info)
+        if creds and creds.expired and creds.refresh_token:
+            creds.refresh(GAuthRequest())
+        api_url = f"https://www.googleapis.com/youtube/v3/videos?part=snippet&id={vid}"
+        req = urllib.request.Request(
+            api_url,
+            headers={"Authorization": f"Bearer {creds.token}", "Accept": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        items = data.get("items") or []
+        if items:
+            snip = items[0].get("snippet") or {}
+            print(f"[✓] Fetched official YouTube Data API v3 snippet for {vid}: {snip.get('title', '')[:65]}")
+            return snip
+    except Exception:
+        pass
+    return {}
+
+
 def fetch_reference_transcript(text: str) -> str:
     vid = extract_youtube_id(text)
     web_urls = extract_web_urls(text)
@@ -280,21 +351,36 @@ def fetch_reference_transcript(text: str) -> str:
     scraped_snippet = ""
 
     if vid:
-        # 1. Always fetch video title & author via noembed.com (never blocked on cloud IPs)
-        try:
-            oembed_url = f"https://noembed.com/embed?url=https://www.youtube.com/watch?v={vid}"
-            req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                oe = json.loads(resp.read().decode("utf-8", errors="replace"))
-            video_title = oe.get("title", "")
-            author_name = oe.get("author_name", "")
-            if video_title:
-                parts.append(f"Reference YouTube Video Title: {video_title} (Channel: {author_name})")
-                print(f"Fetched oEmbed metadata for {vid}: {video_title}")
-        except Exception as e:
-            print(f"Note: oEmbed lookup failed for {vid}: {e}")
+        # 1. Try official authenticated YouTube Data API v3 first (full title, full description, chapters, tags — immune to cloud IP blocks)
+        yt_snip = fetch_youtube_official_api_snippet(vid)
+        if yt_snip:
+            video_title = yt_snip.get("title", "")
+            author_name = yt_snip.get("channelTitle", "")
+            full_desc = yt_snip.get("description", "")
+            tags_list = yt_snip.get("tags") or []
+            parts.append(f"Reference YouTube Video Title: {video_title} (Channel: {author_name})")
+            if full_desc:
+                parts.append(f"Reference YouTube Video Full Description & Chapters:\n{full_desc[:8000]}")
+            if tags_list:
+                parts.append(f"Reference YouTube Video Tags: {', '.join(tags_list[:25])}")
 
-        # 2. Try youtube_transcript_api (capture up to 35,000 chars for full 12-20 min deep-dive videos)
+        # 2. Fallback to noembed.com for title & author if YouTube Data API token was not set
+        if not video_title:
+            try:
+                oembed_url = f"https://noembed.com/embed?url=https://www.youtube.com/watch?v={vid}"
+                req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    oe = json.loads(resp.read().decode("utf-8", errors="replace"))
+                video_title = oe.get("title", "")
+                author_name = oe.get("author_name", "")
+                if video_title:
+                    parts.append(f"Reference YouTube Video Title: {video_title} (Channel: {author_name})")
+                    print(f"Fetched oEmbed metadata for {vid}: {video_title}")
+            except Exception as e:
+                print(f"Note: oEmbed lookup skipped for {vid}: {type(e).__name__}")
+
+        # 3. Try direct youtube_transcript_api, and if cloud IP is blocked by YouTube, use Gemini Native YouTube Video Analysis (fileData.fileUri)
+        got_transcript = False
         try:
             from youtube_transcript_api import YouTubeTranscriptApi
 
@@ -308,10 +394,16 @@ def fetch_reference_transcript(text: str) -> str:
             lines = [getattr(item, "text", "") if not isinstance(item, dict) else item.get("text", "") for item in fetched]
             joined = " ".join(lines)
             if len(joined) > 100:
-                print(f"Fetched full reference transcript for {vid} ({len(joined)} chars)")
+                print(f"[✓] Fetched full reference transcript for {vid} ({len(joined)} chars)")
                 parts.append(f"Full Reference Video Transcript:\n{joined[:35000]}")
+                got_transcript = True
         except Exception as e:
-            print(f"Note: Direct transcript fetch skipped on cloud IP for {vid} ({e}).")
+            print(f"Note: Direct transcript scrape blocked on cloud runner IP ({type(e).__name__}); switching to Gemini Native YouTube Video Analysis...")
+
+        if not got_transcript:
+            native_yt_analysis = fetch_youtube_video_via_gemini_native(vid)
+            if native_yt_analysis:
+                parts.append(f"Full Reference Video Content (Gemini Native YouTube Analysis):\n{native_yt_analysis}")
 
     elif web_urls:
         # Universal Web Article scraping (BBC, Reuters, tech blogs, government portals)
