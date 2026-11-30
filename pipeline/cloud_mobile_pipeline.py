@@ -500,8 +500,15 @@ Return ONLY valid JSON with keys:
   "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right looking expressively toward the camera, bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" on the left with thick black outline and glowing yellow and red colors, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
-  "script_tamil": "Full 9-paragraph conversational spoken Tamil script (950-1,300 words)...",
-  "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, ... 4K realistic film look, no text, no subtitles: ..." } ]
+  "scenes": [
+    { "stamp": "ACT 3 • MAIN DATA", "motion": "drama_push", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 1 for the event/data>" },
+    { "stamp": "ACT 4 • RULE CHANGE", "motion": "pan_right", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, authentic human emotion, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 2 for affected people/rule>" },
+    { "stamp": "ACT 4 • IMPACT & METRICS", "motion": "zoom_in", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, warm desk lamp lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 3 for financial/system impact>" },
+    { "stamp": "ACT 5 • THRESHOLD / AFFECTED", "motion": "drama_push", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, dramatic overcast lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 4 for who is affected/threshold>" },
+    { "stamp": "ACT 7 • INVESTIGATION & CRISIS", "motion": "pan_left", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, moody atmosphere, smooth wide tracking shot, 4K realistic film look, no text, no subtitles: <Distinct shot 5 for institutional scrutiny>" },
+    { "stamp": "ACT 8 • ACTION PLAN & ALTERNATIVES", "motion": "zoom_out", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, warm inspiring indoor lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 6 for solutions/alternatives>" }
+  ],
+  "script_tamil": "Full 9-paragraph conversational spoken Tamil script (950-1,300 words)..."
 }"""
 
     user_content = f"USER TOPIC / INPUT:\n{topic_text}\n\n"
@@ -518,7 +525,7 @@ Return ONLY valid JSON with keys:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
             payload = {
                 "contents": [{"role": "user", "parts": [{"text": system_prompt + "\n\n" + user_content}]}],
-                "generationConfig": {"temperature": 0.45, "responseMimeType": "application/json"},
+                "generationConfig": {"temperature": 0.45, "responseMimeType": "application/json", "maxOutputTokens": 8192},
             }
             try:
                 req = urllib.request.Request(
@@ -1613,7 +1620,7 @@ Return ONLY valid JSON: {{"script_tamil": "expanded 9-paragraph spoken Tamil scr
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
                 payload = {
                     "contents": [{"role": "user", "parts": [{"text": expand_prompt}]}],
-                    "generationConfig": {"temperature": 0.45, "responseMimeType": "application/json"},
+                    "generationConfig": {"temperature": 0.45, "responseMimeType": "application/json", "maxOutputTokens": 8192},
                 }
                 req = urllib.request.Request(
                     url,
@@ -1688,6 +1695,227 @@ Return ONLY valid JSON: {{"script_tamil": "polished conversational spoken Tamil 
         except Exception as e:
             print(f"Tamil literature polish note on {model}: {e}")
     return script_tamil
+
+
+def _generate_distinct_flow_scenes(topic_input: str, script_tamil: str, ref_transcript: str) -> list:
+    """Dedicated LLM pass to generate 6 distinct, photorealistic live-action Google Flow B-roll prompts strictly matching the topic and script."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    topic_clean = topic_input.strip()[:600]
+    script_summary = script_tamil[:1400] if script_tamil else ""
+
+    prompt = f"""You are the visual cinematographer for 'The One Techie Tamil' YouTube channel.
+Write 6 DISTINCT, PHOTOREALISTIC, LIVE-ACTION documentary B-roll video prompts for Google Flow that strictly match the topic and narrative progression below.
+
+TOPIC:
+{topic_clean}
+
+SCRIPT CONTEXT:
+{script_summary}
+
+STRICT VISUAL RULES:
+1. 100% PHOTOREALISTIC LIVE-ACTION CINEMATIC FOOTAGE: NEVER use '3D animated', 'cartoon', 'CGI', or 'illustration'. All scenes must look like high-budget documentary film footage.
+2. 6 DISTINCT SCENES IN SCRIPT CHRONOLOGICAL ORDER:
+   - Scene 1 (Act 3 - The Breaking Event / Data): Ultra-wide glass monitors, glowing charts, newsroom or command center showing breaking data for this topic.
+   - Scene 2 (Act 4 - Core Rule Change / Affected People): Authentic human emotion shot of affected students, professionals, or individuals dealing with the situation.
+   - Scene 3 (Act 4 - Financial / System Impact): Macro close-up on real documents, passports, currency/fees, or technical infrastructure.
+   - Scene 4 (Act 5 - Who is Affected / High-Stakes Dilemma): Dramatic atmospheric cinematic outdoor or indoor shot of subjects facing the new challenge/threshold.
+   - Scene 5 (Act 7 - Behind-the-Scenes Scrutiny / Institution): Wide shot of official institution, government ministry, university courtyard, or headquarters under dramatic moody lighting.
+   - Scene 6 (Act 8 - Practical Action Plan / Solutions): Inspiring, focused shot of a subject at a modern desk analyzing alternatives, maps, digital devices, or action checklist.
+
+Return ONLY valid JSON with format:
+{{
+  "scenes": [
+    {{
+      "stamp": "SHORT UPPERCASE LOCATION/TOPIC (e.g. UK HOME OFFICE • VISA DATA 2024)",
+      "motion": "drama_push",
+      "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific shot description>"
+    }},
+    {{
+      "stamp": "POLICY CHANGE • KEY RULE",
+      "motion": "pan_right",
+      "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight, authentic human emotion, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific shot description>"
+    }},
+    {{
+      "stamp": "FINANCIAL HURDLE • SYSTEM IMPACT",
+      "motion": "zoom_in",
+      "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, warm desk lamp lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific shot description>"
+    }},
+    {{
+      "stamp": "THRESHOLD • WHO IS AFFECTED",
+      "motion": "drama_push",
+      "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, dramatic overcast lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific shot description>"
+    }},
+    {{
+      "stamp": "INSTITUTION • DEEP SCRUTINY",
+      "motion": "pan_left",
+      "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, moody atmosphere, smooth wide tracking shot, 4K realistic film look, no text, no subtitles: <Specific shot description>"
+    }},
+    {{
+      "stamp": "ACTION PLAN • ALTERNATIVES",
+      "motion": "zoom_out",
+      "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, warm inspiring indoor lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific shot description>"
+    }}
+  ]
+}}"""
+
+    if api_key:
+        for model in discover_gemini_text_models(api_key)[:4]:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+                payload = {
+                    "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                    "generationConfig": {
+                        "temperature": 0.45,
+                        "responseMimeType": "application/json",
+                        "maxOutputTokens": 2048,
+                    },
+                }
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=90) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+                obj = _parse_llm_json(body["candidates"][0]["content"]["parts"][0]["text"])
+                scs = obj.get("scenes") or obj.get("scenes_list") or []
+                if isinstance(scs, list) and len(scs) >= 6:
+                    print(f"[✓] Generated 6 distinct Google Flow scene prompts via {model}.")
+                    return scs[:6]
+            except Exception as e:
+                print(f"Scene generation note on {model}: {e}")
+
+    try:
+        req = urllib.request.Request(
+            "https://text.pollinations.ai/openai",
+            data=json.dumps(
+                {
+                    "model": "openai",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "response_format": {"type": "json_object"},
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": "TheOneTechieTamil/1.0"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        obj = _parse_llm_json(body["choices"][0]["message"]["content"])
+        scs = obj.get("scenes") or obj.get("scenes_list") or []
+        if isinstance(scs, list) and len(scs) >= 6:
+            print("[✓] Generated 6 distinct Google Flow scene prompts via cloud LLM.")
+            return scs[:6]
+    except Exception as e:
+        print(f"Cloud LLM scene fallback note: {e}")
+
+    return []
+
+
+def _build_topic_anchored_scenes_fallback(topic_input: str, existing_scenes: list = None) -> list:
+    """Build 6 guaranteed distinct, photorealistic live-action scene prompts dynamically customized with topic keywords."""
+    clean_topic = re.sub(r"[^\w\s-]", " ", topic_input.split("\n")[0]).strip() or "Global Tech & Policy"
+    kw_tokens = [w for w in clean_topic.split() if len(w) > 2][:4]
+    kw_label = " ".join(kw_tokens).upper() or "TECH POLICY"
+
+    templates = [
+        (
+            f"{kw_label} • BREAKING DATA",
+            "drama_push",
+            (
+                f"A close-up cinematic shot of an ultra-wide curved glass monitor inside a modern data center "
+                f"displaying glowing data charts, metrics, and breaking reports for {clean_topic}, cool reflections on the glass screen, subtle camera push-in."
+            ),
+        ),
+        (
+            f"{kw_label} • CORE CHANGE",
+            "pan_right",
+            (
+                f"Authentic human emotion shot of affected individuals and professionals standing near a large airport departures terminal window "
+                f"or busy metropolitan transit hub discussing {clean_topic}, natural daylight, slow cinematic tracking pan."
+            ),
+        ),
+        (
+            f"{kw_label} • FINANCIAL IMPACT",
+            "zoom_in",
+            (
+                f"Macro close-up of a real polished wooden desk featuring official passports, stacks of banknotes, metallic coins, "
+                f"and a modern calculator displaying critical financial figures for {clean_topic}, warm moody desk lamp lighting, shallow depth of field."
+            ),
+        ),
+        (
+            f"{kw_label} • WHO IS AFFECTED",
+            "drama_push",
+            (
+                f"A young professional or student holding document folders standing before a dramatic metropolitan skyline "
+                f"or historic boulevard under overcast golden hour lighting, looking ahead with quiet resilience and determination."
+            ),
+        ),
+        (
+            f"{kw_label} • INSTITUTIONAL CRISIS",
+            "pan_left",
+            (
+                f"A wide cinematic shot of a historic red-brick institutional building, government ministry, and stone courtyard "
+                f"under dramatic moody clouds, capturing the institutional scrutiny of {clean_topic}, autumn leaves blowing across cobblestones."
+            ),
+        ),
+        (
+            f"{kw_label} • ACTION PLAN & ROADMAP",
+            "zoom_out",
+            (
+                f"A focused subject sitting at a modern desk studying an illuminated globe, digital tablet, and notebook "
+                f"outlining a strategic 3-step action roadmap for {clean_topic}, warm inspiring indoor lighting."
+            ),
+        ),
+    ]
+
+    fallback_scenes = []
+    for stamp, motion, shot in templates:
+        fallback_scenes.append(
+            {
+                "stamp": stamp,
+                "motion": motion,
+                "image_prompt": (
+                    "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, "
+                    f"smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: {shot}"
+                ),
+            }
+        )
+    return fallback_scenes
+
+
+def ensure_six_topic_scenes(plan: dict, topic_input: str, script_tamil: str, ref_transcript: str) -> list:
+    """Ensure plan contains exactly 6 distinct, non-generic, topic-specific Google Flow live-action prompts."""
+    raw_scenes = []
+    for k in ("scenes", "scenes_list", "storyboard", "b_roll_scenes"):
+        if isinstance(plan.get(k), list) and plan[k]:
+            raw_scenes = list(plan[k])
+            break
+
+    def _is_generic(sc):
+        p = str(sc.get("image_prompt", "")).lower()
+        return "modern glass cityscape and high-tech newsroom" in p or len(p.strip()) < 30
+
+    all_generic = len(raw_scenes) < 6 or all(_is_generic(s) for s in raw_scenes)
+    prompts_seen = set()
+    has_duplicates = False
+    for s in raw_scenes:
+        p_sub = str(s.get("image_prompt", "")).strip().lower()
+        if p_sub in prompts_seen:
+            has_duplicates = True
+            break
+        prompts_seen.add(p_sub)
+
+    if not all_generic and not has_duplicates and len(raw_scenes) >= 6:
+        return raw_scenes[:6]
+
+    print("[!] Incomplete or duplicate scenes detected; generating 6 distinct topic-specific Google Flow scenes...")
+    generated = _generate_distinct_flow_scenes(topic_input, script_tamil, ref_transcript)
+    if generated and len(generated) >= 6:
+        return generated[:6]
+
+    print("[-] Using dynamic keyword-anchored 6-scene fallback for this topic...")
+    return _build_topic_anchored_scenes_fallback(topic_input, raw_scenes)
 
 
 def _load_ttf(candidates, size):
@@ -2541,15 +2769,7 @@ def run_draft_stage(issue_number: int):
     est_sec = int(word_count * 0.72)
     est_min, est_rem = divmod(est_sec, 60)
 
-    scenes_list = list(plan.get("scenes", []))[:6]
-    while len(scenes_list) < 6:
-        scenes_list.append(
-            {
-                "stamp": f"SCENE {len(scenes_list)+1}",
-                "motion": "zoom_in",
-                "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: Modern glass cityscape and high-tech newsroom workspace with glowing monitors in natural daylight, slow cinematic camera dolly.",
-            }
-        )
+    scenes_list = ensure_six_topic_scenes(plan, topic_input, script_tamil, ref_transcript)
 
     left_h = (plan.get("thumbnail_left_text") or "BIG ").strip()
     right_h = (plan.get("thumbnail_right_text") or "மாற்றமா?").strip()
@@ -2685,21 +2905,22 @@ def run_draft_stage(issue_number: int):
         # Strip any legacy animated/cartoon phrasing
         raw_p = re.sub(r"\b(A\s+3D\s+animated|An\s+animated\s+scene\s+of|3D\s+animated|animated\s+cartoon\s+style|animated|cartoon)\b", "A photorealistic live-action", raw_p, flags=re.IGNORECASE)
         raw_p = re.sub(r"^A\s+photorealistic\s+live-action\s+a\s+", "A ", raw_p, flags=re.IGNORECASE)
-        if ":" in raw_p and raw_p.lower().startswith("16:9"):
-            prefix_part, body_part = raw_p.split(":", 1)
-            if "live-action footage" not in prefix_part.lower():
-                full_scene_p = (
-                    "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, "
-                    f"smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: {body_part.strip()}"
-                )
-            else:
-                full_scene_p = f"{prefix_part.strip()}: {body_part.strip()}"
-        else:
-            raw_clean = re.sub(r"^16:9[^:]*:\s*", "", raw_p).strip()
-            full_scene_p = (
-                "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, "
-                f"smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: {raw_clean}"
-            )
+        # Robustly extract core description without splitting on the colon in '16:9'
+        core_shot = raw_p.strip()
+        prefix_match = re.match(
+            r"^(?:(?:16\s*:\s*9|9)\s*)?(?:widescreen\s*)?(?:cinematic\s*)?(?:live-action\s*)?(?:footage\s*)?[^:]*(?:no text|no subtitles|film look|lighting|footage)[^:]*:\s*",
+            core_shot,
+            flags=re.IGNORECASE,
+        )
+        if prefix_match:
+            core_shot = core_shot[prefix_match.end() :].strip()
+        elif ":" in core_shot and ("16:9" in core_shot[:20] or "cinematic" in core_shot[:30]):
+            core_shot = core_shot.split(":")[-1].strip()
+
+        full_scene_p = (
+            "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, "
+            f"smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: {core_shot}"
+        )
         sc["image_prompt"] = full_scene_p
         act_lbl = script_act_labels[i - 1] if i - 1 < len(script_act_labels) else f"Script Part {i}"
         order_table_lines.append(f"| **`#{i}`** | **`VIDEO {i} of 6`** | `{stamp_label}` | {act_lbl} |")
