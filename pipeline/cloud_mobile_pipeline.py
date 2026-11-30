@@ -378,55 +378,23 @@ CRITICAL 9-ACT INVESTIGATIVE DEPTH STRUCTURE FOR 'script_tamil' (950–1,300 WOR
 - Paragraph 8 (Act 8: Practical Action Plan & Real-World Safeguards — 150–180 words, 8–10 sentences): Provide calm, practical advice for viewers and impacted people — what steps to take (e.g. account safety, verification, monitoring status, what not to click/do), and a 3-step checklist.
 - Paragraph 9 (Act 9: Discussion Question & Warm Sign-Off — 50–65 words): Ask viewers a specific question to answer in the comments, tease the next deep-dive topic, and close warmly: "... மறக்காம The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணுங்க, உங்க நண்பர்களுக்கும் ஷேர் பண்ணுங்க. இன்னொரு முக்கியமான வீடியோவில சந்திக்கலாம், நன்றி வணக்கம்."
 
-STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES), 'video_prompt', 'fact_callouts' (EXACTLY 6 CALLOUTS), & 'infographic_data':
-Each scene object must have:
-- "stamp": Short uppercase English location/topic badge (e.g. "UK GOVT  •  DWP CYBER INCIDENT" or "AI LAB  •  MODEL RELEASE")
-- "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
-- "image_prompt": Detailed 16:9 Google Flow cinematic photorealistic documentary B-roll video prompt (realistic DSLR 35mm footage, natural lighting, authentic locations/screens/servers/people in motion, smooth camera dolly or pan, NO text overlays, NO speech bubbles).
-"video_prompt": A master 16:9 Google Flow photorealistic documentary B-roll video prompt combining the core visual story of this topic (cinematic 4K documentary aesthetic, realistic motion, smooth camera dolly-in, NO text).
-"fact_callouts": Array of 6 short uppercase English data/number highlights (max 34 chars each, e.g. ["SYSTEM ALERT: DWP CYBER BREACH", "ONLINE ACCESS: DELAYS REPORTED", "PAYMENTS SAFE: BANK VERIFIED", "NCSC PROBE: INVESTIGATION ON", "SECURITY TEAM: PATCHES DEPLOYED", "3 STEPS: WHAT USERS MUST DO"]) matching the 6 scenes.
-"infographic_data": Structured English data object driving 4 Rimaz-style motion graphic screens (ALL strings inside infographic_data MUST be concise clean English/numbers ONLY — zero Tamil script inside infographic_data):
-  - "in_this_video_tag": Short uppercase topic tag (max 24 chars, e.g. "UK VISA UPDATE 2026" or "DWP CYBER INCIDENT")
-  - "dossier": { "badge": "OFFICIAL BRIEFING • 2026", "heading": "...", "highlight_quote": "1 crisp sentence summarizing the core verified fact", "bullets": ["Fact 1 with date", "Fact 2 with number", "Fact 3 key twist"] }
-  - "dashboard": {
-      "pill": "THE ONE TECHIE • DATA",
-      "title": "KEY NUMBERS & TIMELINE BREAKDOWN",
-      "stats": [
-        {"num": "short number/metric e.g. 89 or 68% or £1200 or 01", "label": "UPPERCASE METRIC LABEL", "sub": "Short context"},
-        {"num": "...", "label": "...", "sub": "..."},
-        {"num": "...", "label": "...", "sub": "..."}
-      ],
-      "flow_title": "HOW THE PROCESS WORKS",
-      "flow_nodes": [
-        {"title": "STEP 1", "sub": "Short desc"},
-        {"title": "STEP 2", "sub": "Short desc"},
-        {"title": "STEP 3", "sub": "Short desc"}
-      ],
-      "split_label": "PRIMARY SCOPE vs EXEMPTIONS",
-      "split_pct": 68,
-      "split_left": "Primary Impacted Group",
-      "split_right": "Exempt / Protected",
-      "timeline": [
-        {"date": "Date/Stage 1", "label": "..."},
-        {"date": "Date/Stage 2", "label": "..."},
-        {"date": "Date/Stage 3", "label": "..."},
-        {"date": "Date/Stage 4", "label": "..."},
-        {"date": "Date/Stage 5", "label": "..."}
-      ]
-    }
-  - "comparison": {
-      "title": "WHAT CHANGES vs WHAT STAYS SAFE",
-      "left_header": "AFFECTED / CHANGING",
-      "left_points": ["Point 1", "Point 2", "Point 3"],
-      "right_header": "SAFE / PROTECTED",
-      "right_points": ["Point 1", "Point 2", "Point 3"]
-    }
-  - "takeaways": [
-      {"title": "Takeaway 1", "desc": "Short practical explanation"},
-      {"title": "Takeaway 2", "desc": "Short practical explanation"},
-      {"title": "Takeaway 3", "desc": "Short practical explanation"},
-      {"title": "Takeaway 4", "desc": "Short practical explanation"}
-    ]
+STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY 6 CALLOUTS):
+1. ZERO AI ANIMATED / CARTOON CHARACTERS: NEVER use '3D animated', 'cartoon', 'illustrated', or 'CGI character'. Every single prompt MUST be 100% photorealistic live-action cinema footage.
+2. STRICT CHRONOLOGICAL ORDER MATCHING THE SCRIPT:
+   - Scene 1 (VIDEO 1 of 6): Matches Act 3 (Paragraph 3 — The main event / data / announcement).
+   - Scene 2 (VIDEO 2 of 6): Matches Act 4 Part 1 (Paragraph 4 — Core rule change / technical breakdown #1).
+   - Scene 3 (VIDEO 3 of 6): Matches Act 4 Part 2 / Act 5 (Financial/system impact or key metric).
+   - Scene 4 (VIDEO 4 of 6): Matches Act 5 (Who is affected / threshold / comparison).
+   - Scene 5 (VIDEO 5 of 6): Matches Act 7 (Paragraph 7 — Behind-the-scenes investigation / institutional crisis).
+   - Scene 6 (VIDEO 6 of 6): Matches Act 8 (Paragraph 8 — Practical 3-step action plan / global alternatives).
+3. Each scene object in 'scenes' must have:
+   - "stamp": Short uppercase English location/topic badge (e.g. "UK HOME OFFICE • VISA DATA 2024" or "POLICY CHANGE • DEPENDANT BAN")
+   - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
+   - "image_prompt": MUST start with this EXACT prefix followed by a colon and the specific photorealistic live-action scene description:
+     "16:9 widescreen cinematic live-action footage, photorealistic, <specific lighting e.g. natural daylight / warm desk lamp lighting / dramatic overcast lighting>, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific live-action shot description>"
+4. "thumbnail_prompt": MUST be written for Google Flow using the creator's saved Masked Man character in this EXACT format:
+   "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right looking expressively toward the camera, bold giant 3D headline text \"<TAMIL + ENGLISH HEADLINE>\" on the left with thick black outline and glowing yellow and red colors, realistic background featuring <topic-specific photorealistic landmarks/visuals>, high-contrast commercial thumbnail composition."
+5. "fact_callouts": Array of 6 short uppercase English data/number highlights (max 34 chars each) matching Scenes 1 to 6 in exact order.
 
 Return ONLY valid JSON with keys:
 {
@@ -436,13 +404,12 @@ Return ONLY valid JSON with keys:
   "thumbnail_left_text": "1-3 uppercase English/Tanglish topic keywords directly matching the topic with trailing space (e.g. 'DWP CYBER ', 'UK ALERT ', 'AI MODEL ', 'PHONE HACK ', 'NEW RULE ')",
   "thumbnail_right_text": "MANDATORY HIGH-CTR WORD IN NATIVE TAMIL SCRIPT (தமிழ் எழுத்துகளில்) ending with '?' or '!': The LAST word of the thumbnail headline MUST be written in Tamil characters directly relevant to the event (e.g. 'முடக்கமா?', 'தாக்குதலா?', 'உண்மையா?', 'சிக்கல்?', 'எச்சரிக்கை!', 'முடிவு?', 'பயமா?', 'ஆபத்தா?'). NEVER use plain English words like 'ATTACK?' or 'UPDATE?'. For example: 'DWP CYBER ' + 'முடக்கமா?' -> 'DWP CYBER முடக்கமா?'",
   "thumbnail_tamil_hook": "2-3 word catchy Tamil hook in Tamil script (e.g. முழு உண்மை என்ன?, புதிய விதி அமல், யாருக்கு பாதிப்பு?)",
-  "video_prompt": "Detailed 16:9 Google Flow cinematic photorealistic documentary video prompt specific to this topic...",
-  "thumbnail_prompt": "Detailed 16:9 YouTube thumbnail photo prompt specific to this topic: photorealistic Rimaz VLOG documentary style, South Asian male tech creator wearing a sleek matte-black face mask and brown crew-neck t-shirt on the right looking intrigued, dramatic topic background on left with bold yellow/red Tamil+English headline '{thumbnail_left_text + thumbnail_right_text}'",
+  "video_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Master visual summary of the topic>",
+  "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right looking expressively toward the camera, bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" on the left with thick black outline and glowing yellow and red colors, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
-  "infographic_data": { ... },
   "script_tamil": "Full 9-paragraph conversational spoken Tamil script (950-1,300 words)...",
-  "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "..." } ]
+  "scenes": [ { "stamp": "...", "motion": "...", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, ... 4K realistic film look, no text, no subtitles: ..." } ]
 }"""
 
     user_content = f"USER TOPIC / INPUT:\n{topic_text}\n\n"
@@ -2489,7 +2456,7 @@ def run_draft_stage(issue_number: int):
             {
                 "stamp": f"SCENE {len(scenes_list)+1}",
                 "motion": "zoom_in",
-                "image_prompt": "Modern colorful cityscape and technology workspace in daylight, vibrant animated cartoon style",
+                "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: Modern glass cityscape and high-tech newsroom workspace with glowing monitors in natural daylight, slow cinematic camera dolly.",
             }
         )
 
@@ -2566,16 +2533,25 @@ def run_draft_stage(issue_number: int):
     hook_en = f"{left_h.strip()} {right_h}".strip()
 
     default_thumb_prompt = (
-        f"16:9 YouTube thumbnail, photorealistic Rimaz VLOG investigative documentary style for '{plan.get('title', topic_input[:70])}': "
-        f"expressive South Asian Tamil male tech creator wearing a sleek matte-black contoured face mask and dark brown crew-neck t-shirt on the right side with intrigued raised eyebrows, "
-        f"dramatic dark-graded topic background on the left with bold high-contrast yellow and red banner headline text \"{hook_en}\", "
-        f"cinematic studio rim lighting, sharp 8K DSLR realism, clean high-CTR YouTube thumbnail composition"
+        f"16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: "
+        f"Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right looking expressively toward the camera, "
+        f"bold giant 3D headline text \"{hook_en}\" on the left with thick black outline and glowing yellow and red colors, "
+        f"realistic dramatic background featuring visual elements for '{plan.get('title', topic_input[:70])}', high-contrast commercial thumbnail composition."
     )
     thumb_prompt_raw = (plan.get("thumbnail_prompt") or "").strip()
     if not thumb_prompt_raw:
         thumb_prompt_raw = default_thumb_prompt
-    elif "16:9" not in thumb_prompt_raw:
-        thumb_prompt_raw = f"16:9 YouTube thumbnail, photorealistic Rimaz VLOG documentary style: {thumb_prompt_raw}"
+    else:
+        # Strip any legacy cartoon/animated wording and ensure Masked Man character instruction for Google Flow is present
+        thumb_prompt_raw = re.sub(r"\b(3D\s+animated|animated|cartoon|illustrated)\b", "photorealistic", thumb_prompt_raw, flags=re.IGNORECASE)
+        if "masked man" not in thumb_prompt_raw.lower() and "face mask" not in thumb_prompt_raw.lower():
+            thumb_prompt_raw = (
+                f"16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: "
+                f"Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right, "
+                f"{thumb_prompt_raw}"
+            )
+        elif "16:9" not in thumb_prompt_raw:
+            thumb_prompt_raw = f"16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: {thumb_prompt_raw}"
 
     if "headline text" in thumb_prompt_raw:
         thumb_prompt_raw = re.sub(
@@ -2586,21 +2562,66 @@ def run_draft_stage(issue_number: int):
         )
 
     default_video_prompt = (
-        f"16:9 widescreen cinematic photorealistic 4K documentary B-roll video for '{plan.get('title', topic_input[:70])}': "
-        f"authentic real-world 35mm cinema footage, realistic people and environments in natural motion, "
-        f"{(scenes_list[0].get('image_prompt') or '').strip()}, "
-        f"smooth gimbal dolly and gentle pan motion, dramatic natural and warm lighting, zero text overlays, no speech bubbles"
+        f"16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, "
+        f"smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: "
+        f"{(scenes_list[0].get('image_prompt') or '').strip()}"
     )
     video_prompt_raw = (plan.get("video_prompt") or "").strip()
     if not video_prompt_raw:
         video_prompt_raw = default_video_prompt
     elif "16:9" not in video_prompt_raw:
-        video_prompt_raw = f"16:9 widescreen cinematic photorealistic documentary video, smooth camera motion, no text: {video_prompt_raw}"
+        video_prompt_raw = f"16:9 widescreen cinematic live-action footage, photorealistic, natural daylight, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: {video_prompt_raw}"
 
     fact_callouts = [str(x).strip() for x in (plan.get("fact_callouts") or []) if str(x).strip()][:6]
     while len(fact_callouts) < 6:
         sc_stamp = scenes_list[len(fact_callouts)].get("stamp", f"KEY POINT {len(fact_callouts)+1}")
         fact_callouts.append(sc_stamp[:34])
+
+    # Normalize each of the 6 scene prompts to the exact Google Flow live-action prefix (zero animated/cartoon words)
+    all_prompt_lines = []
+    order_table_lines = []
+    script_act_labels = [
+        "Script Act 3 (Main Data / Event)",
+        "Script Act 4 Part 1 (Key Rule / Change #1)",
+        "Script Act 4 Part 2 (Financial / System Impact)",
+        "Script Act 5 (Threshold / Who Is Affected)",
+        "Script Act 7 (Behind-the-Scenes / Institutional Crisis)",
+        "Script Act 8 (3-Step Action Plan / Alternatives)",
+    ]
+    for i, sc in enumerate(scenes_list, start=1):
+        stamp_label = sc.get("stamp", f"SCENE {i}")
+        raw_p = (sc.get("image_prompt") or "").strip()
+        # Strip any legacy animated/cartoon phrasing
+        raw_p = re.sub(r"\b(A\s+3D\s+animated|An\s+animated\s+scene\s+of|3D\s+animated|animated\s+cartoon\s+style|animated|cartoon)\b", "A photorealistic live-action", raw_p, flags=re.IGNORECASE)
+        raw_p = re.sub(r"^A\s+photorealistic\s+live-action\s+a\s+", "A ", raw_p, flags=re.IGNORECASE)
+        if ":" in raw_p and raw_p.lower().startswith("16:9"):
+            prefix_part, body_part = raw_p.split(":", 1)
+            if "live-action footage" not in prefix_part.lower():
+                full_scene_p = (
+                    "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, "
+                    f"smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: {body_part.strip()}"
+                )
+            else:
+                full_scene_p = f"{prefix_part.strip()}: {body_part.strip()}"
+        else:
+            raw_clean = re.sub(r"^16:9[^:]*:\s*", "", raw_p).strip()
+            full_scene_p = (
+                "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, "
+                f"smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: {raw_clean}"
+            )
+        sc["image_prompt"] = full_scene_p
+        act_lbl = script_act_labels[i - 1] if i - 1 < len(script_act_labels) else f"Script Part {i}"
+        order_table_lines.append(f"| **`#{i}`** | **`VIDEO {i} of 6`** | `{stamp_label}` | {act_lbl} |")
+        all_prompt_lines.append(f"=== VIDEO {i} of 6 ({stamp_label}) - paste in Google Flow ===\n{full_scene_p}")
+
+    order_table_lines.append(
+        f"| **`#7`** | **`THUMBNAIL PHOTO`** | `{hook_en}` | Paste in **Google Flow** using your saved **Masked Man** character |"
+    )
+    all_prompt_lines.append(
+        f"=== THUMBNAIL PHOTO ({hook_en}) - paste in Google Flow (using your saved Masked Man character) ===\n{thumb_prompt_raw}"
+    )
+    all_prompts_block = "\n\n".join(all_prompt_lines)
+    order_table_md = "\n".join(order_table_lines)
 
     meta_payload = {
         "title": plan.get("title", "UK & Tech Update in Tamil | The One Techie Tamil"),
@@ -2624,33 +2645,26 @@ def run_draft_stage(issue_number: int):
 
     delete_previous_bot_drafts(issue_number)
 
-    all_prompt_lines = []
-    for i, sc in enumerate(scenes_list, start=1):
-        stamp_label = sc.get("stamp", f"SCENE {i}")
-        raw_p = (sc.get("image_prompt") or "").strip()
-        full_scene_p = (
-            "16:9 widescreen cinematic photorealistic 4K documentary B-roll video scene, realistic 35mm DSLR footage, "
-            f"natural human and environment motion, smooth gimbal dolly movement, dramatic lighting, no text overlays, no speech bubbles: {raw_p}"
-        )
-        all_prompt_lines.append(f"=== VIDEO {i} of 6 ({stamp_label}) - paste in Google Flow ===\n{full_scene_p}")
-    all_prompt_lines.append(f"=== THUMBNAIL PHOTO ({hook_en}) - optional custom paste in Gemini (auto Masked Host used if skipped) ===\n{thumb_prompt_raw}")
-    all_prompts_block = "\n\n".join(all_prompt_lines)
-
-    comment_md = f"""### 📝 Tamil Script + 6 Video Prompts & Thumbnail Prompt Ready (`The One Techie Tamil`)
+    comment_md = f"""### 📝 Tamil Script + 6 Live-Action Google Flow Video Prompts & Masked Man Thumbnail Prompt Ready (`The One Techie Tamil`)
 
 - **Proposed Title:** `{meta_payload['title']}`
 - **Script Length:** `{word_count} Tamil words` (Estimated video duration: **`~{est_min}m {est_rem:02d}s`**)
 
 ---
 
+#### 📋 Prompt & Upload Order (`1` → `7` in Script Chronological Order):
+| Order | Type | Scene / Headline | Script Position / Instruction |
+| :--- | :--- | :--- | :--- |
+{order_table_md}
+
 #### ✏️ Mobile Workflow:
-1. **Tap the Copy icon (`📋`) on the single box below** to copy all 7 prompts at once (6 video prompts + 1 thumbnail prompt).
-2. **Generate:** paste each `VIDEO 1`–`VIDEO 6` prompt into **Google Flow** (6 `.mp4` clips) and the `THUMBNAIL` prompt into **Gemini** (1 photo).
-3. **Upload the 6 videos in order (`1` → `6`) + the 1 thumbnail photo, then reply `/approve`.** Videos and the photo are told apart automatically.
+1. **Tap the Copy icon (`📋`) on the single box below** to copy all 7 prompts at once (6 live-action video prompts + 1 Masked Man thumbnail prompt).
+2. **Generate in Google Flow:** paste `VIDEO 1`–`VIDEO 6` into **Google Flow** (6 `.mp4` clips) and paste `THUMBNAIL PHOTO` into **Google Flow** selecting your saved **Masked Man** character (1 photo).
+3. **Upload in exact order (`#1` → `#6` videos + `#7` thumbnail photo), then reply `/approve`.**
 
 ---
 
-#### 🎬 All Prompts — One Tap Copy
+#### 🎬 All 7 Google Flow Prompts — One Tap Copy (`#1` → `#7`)
 
 ```text
 {all_prompts_block}
