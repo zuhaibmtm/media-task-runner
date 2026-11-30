@@ -4,7 +4,7 @@
 Never change, swap, or experiment with core architecture or configuration settings without explicitly asking the user and obtaining confirmation first.
 
 ### 1. Voiceover Model & TTS Engine
-- **Full Video & Companion Shorts:** MUST use **Google AI Studio Gemini Flash TTS** with the **`Charon`** voice (friendly conversational Tamil, natural pitch) via `GEMINI_API_KEY`, with **`Puck`** as secondary fallback.
+- **Full Video & Companion Shorts:** MUST use **Google AI Studio Gemini Flash TTS** with the **`Enceladus`** voice (friendly conversational Tamil, natural pitch) via `GEMINI_API_KEY`, with **`Puck`** as secondary fallback.
 - Edge-TTS (`ta-IN-ValluvarNeural` / `ta-SG-AnbuNeural`) is ONLY an emergency fallback when no `GEMINI_API_KEY` is present. Never switch to robotic voices.
 
 ### 2. Video Scene Generation & Masked Studio Host Workflow
@@ -26,6 +26,6 @@ Never change, swap, or experiment with core architecture or configuration settin
 
 ### 5. Three-Job Parallel Pipeline Architecture
 - Stage 2 (`/approve`) is divided into parallel rendering and fast upload jobs:
-  1. `render_full_video` (~10 mins): Renders full 1080p video with Charon voiceover, thumbnail, metadata, and chapters. Packages `rendered-full-media-<issue>` artifact.
-  2. `render_reel` (~3 mins, runs in parallel with Job 1): Renders 9:16 vertical Reel/Short with Charon voiceover and HarfBuzz animated subtitles. Packages `rendered-reel-media-<issue>` artifact.
+  1. `render_full_video` (~10 mins): Renders full 1080p video with Enceladus voiceover, thumbnail, metadata, and chapters. Packages `rendered-full-media-<issue>` artifact.
+  2. `render_reel` (~3 mins, runs in parallel with Job 1): Renders 9:16 vertical Reel/Short with Enceladus voiceover and HarfBuzz animated subtitles. Packages `rendered-reel-media-<issue>` artifact.
   3. `upload_platforms` (needs: `[render_full_video, render_reel]`, ~30s): Downloads both pre-rendered artifacts and uploads to YouTube, YouTube Shorts, Instagram Reels, and Facebook Reels. If either job or upload fails, re-running only executes that specific piece without re-rendering everything.

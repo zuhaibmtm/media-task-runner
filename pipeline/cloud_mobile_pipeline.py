@@ -1088,9 +1088,9 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     sample_rate = 24000
     bytes_per_sec = sample_rate * 2  # 16-bit mono PCM
 
-    VALID_GEMINI_VOICES = {"Charon", "Puck", "Knox", "Aoede", "Kore", "Fenrir", "Orus"}
+    VALID_GEMINI_VOICES = {"Enceladus", "Charon", "Puck", "Knox", "Aoede", "Kore", "Fenrir", "Orus"}
     voice_env = os.environ.get("GEMINI_TTS_VOICE", "").strip()
-    voice_name = voice_env if voice_env in VALID_GEMINI_VOICES else "Charon"
+    voice_name = voice_env if voice_env in VALID_GEMINI_VOICES else "Enceladus"
 
     # Google AI Studio Gemini TTS models supporting prebuilt voice
     # gemini-3.8-flash-lite-tts has highest RPM quota and lowest latency
@@ -1201,7 +1201,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                                     "responseModalities": ["AUDIO"],
                                     "speechConfig": {
                                         "voiceConfig": {
-                                            "prebuiltVoiceConfig": {"voiceName": voice_name if voice_name in VALID_GEMINI_VOICES else "Charon"}
+                                            "prebuiltVoiceConfig": {"voiceName": voice_name if voice_name in VALID_GEMINI_VOICES else "Enceladus"}
                                         }
                                     },
                                 },
@@ -1283,7 +1283,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     except Exception as e:
         print(f"Note: could not save TTS chunk timings ({e})")
     intro_t, mid_t = _detect_paragraph_sub_times(paragraphs, para_starts)
-    voice_desc = "Friendly Conversational" if voice_name in ("Charon", "Puck") else "Conversational"
+    voice_desc = "Friendly Conversational" if voice_name in ("Enceladus", "Charon", "Puck") else "Conversational"
     print(f"Generated Google AI Studio Gemini TTS '{voice_name}' ({voice_desc}) Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs, model={active_tts_model})")
     return _finalize_word_events_to_srt(
         word_events, srt_path, fallback_dur=final_dur, exact_intro_time=intro_t, exact_mid_time=mid_t
@@ -1291,20 +1291,20 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
 
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
-    """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Charon' primary: Friendly conversational Tamil / 'Puck' fallback) -> ElevenLabs -> Edge-TTS fallback."""
+    """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Enceladus' primary: Friendly conversational Tamil / 'Puck' fallback) -> ElevenLabs -> Edge-TTS fallback."""
     script_text = clean_script_for_tts(script_text)
     # Remove stale chunk timings so a fallback engine never reuses timings from an older run
     try:
         os.remove(mp3_path + ".chunks.json")
     except OSError:
         pass
-    # Tier 1: Google AI Studio Gemini TTS ('Charon' primary - Friendly conversational Tamil)
+    # Tier 1: Google AI Studio Gemini TTS ('Enceladus' primary - Friendly conversational Tamil)
     if os.environ.get("GEMINI_API_KEY", "").strip():
         try:
             return generate_gemini_native_tts(script_text, mp3_path, srt_path)
         except Exception as e:
-            cur_v = os.environ.get("GEMINI_TTS_VOICE", "Charon").strip() or "Charon"
-            alt_v = "Puck" if cur_v == "Charon" else "Charon"
+            cur_v = os.environ.get("GEMINI_TTS_VOICE", "Enceladus").strip() or "Enceladus"
+            alt_v = "Puck" if cur_v == "Enceladus" else "Enceladus"
             print(f"Gemini TTS initial attempt with '{cur_v}' failed ({e}); retrying with voice '{alt_v}'...")
             try:
                 orig_v = os.environ.get("GEMINI_TTS_VOICE", "")
@@ -2701,7 +2701,7 @@ def build_16_9_story_ass(
 
     Uses 20ms-resolution ONNX acoustic CTC forced alignment (`mms-300m-1130-forced-aligner-ONNX`
     + `uroman`) per TTS chunk so Tamil words, spoken numbers/years (2021, 89, 5.1), English
-    phrases, and dramatic pauses lock tightly to Charon / Puck's voice from 0:00 to the end.
+    phrases, and dramatic pauses lock tightly to Enceladus / Puck's voice from 0:00 to the end.
     """
     ass_font = "Nirmala UI" if sys.platform == "win32" else "Noto Sans Tamil UI"
 
@@ -3652,8 +3652,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         custom_thumb_img = uploaded_imgs[6] if has_uploaded_thumb else None
         n_uploaded_scenes = 6 if has_moving_video else min(6, len(uploaded_imgs))
 
-    gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE", "Charon").strip() or "Charon"
-    voice_tone_label = "Friendly Conversational" if gemini_tts_voice in ("Charon", "Puck") else "Conversational"
+    gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE", "Enceladus").strip() or "Enceladus"
+    voice_tone_label = "Friendly Conversational" if gemini_tts_voice in ("Enceladus", "Charon", "Puck") else "Conversational"
     active_voice_label = (
         f"Google AI Studio Gemini TTS ('{gemini_tts_voice}' - {voice_tone_label})"
         if os.environ.get("GEMINI_API_KEY", "").strip()
