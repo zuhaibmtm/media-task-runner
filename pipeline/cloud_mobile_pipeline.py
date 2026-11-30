@@ -459,15 +459,15 @@ CRITICAL SPOKEN TAMIL STYLE ('பேச்சுத் தமிழ் + TANGLIS
 3. Keep everyday English tech, policy, cybersecurity, organization, and domain terms in clean Latin letters (e.g., DWP, Universal Credit, Ransomware, Microsoft, Cyber Attack, NCSC, Home Office, AI, Google, CEO, Cloud, Update, Security) so the voice engine pronounces them naturally like a real local vlogger.
 4. CRITICAL TTS RULE - NO HYPHENS ON NUMBERS OR YEARS: NEVER write '2026-ல்', '2026-ஆம்', '2025-2026', or trailing '2026-'. The text-to-speech engine reads '-' as the word 'minus' (e.g. '2026 minus il')! Instead, write '2026 இல்' or '2026ல்', '2026 ஆம் ஆண்டு', '2025 முதல் 2026 வரை', and use commas for breathing pauses.
 
-CRITICAL 9-ACT INVESTIGATIVE DEPTH STRUCTURE FOR 'script_tamil' (950–1,300 WORDS across 9 PARAGRAPHS separated by blank lines):
+CRITICAL 9-ACT HIGH-RETENTION INVESTIGATIVE STRUCTURE FOR 'script_tamil' (950–1,300 WORDS across 9 PARAGRAPHS separated by blank lines):
 - Paragraph 1 (Act 1: Relatable High-Stakes Hook — 80–100 words): Start directly with the real tension/questions people are asking right now, what was just announced, attacked, or broken, and why this video breaks down every detail.
 - Paragraph 2 (Act 2: Conversational Channel Welcome — 25–30 words): "நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil. இந்த மாதிரி முக்கியமான அப்டேட்களை உடனுக்குடன் டீடைலா தெரிஞ்சுக்க நம்ம சேனலை மறக்காம சப்ஸ்கிரைப் பண்ணிக்கோங்க."
-- Paragraph 3 (Act 3: The Real Event, Timeline & Context — 150–180 words, 8–10 sentences): Explain the full background — exact dates, which company/ministry/regulator or platform is involved, who made statements, and separate official confirmed facts from social media rumors.
-- Paragraph 4 (Act 4: Deep Question #1 — What Actually Happened & Technical/System Breakdown — 160–190 words, 8–10 sentences): Walk through the core mechanism, numbers, affected systems or data, comparing the normal expected state vs what failed or changed step-by-step.
-- Paragraph 5 (Act 5: Deep Question #2 — Who Is Affected vs. What Stays Safe / Operational — 160–190 words, 8–10 sentences): Break down specific user cohorts, public services, customers, or beneficiaries affected, and clarify what is NOT compromised or still working safely.
+- Paragraph 3 (Act 3: The Real Event, Timeline & Open Loop — 150–180 words, 8–10 sentences): Explain the full background — exact dates, which company/ministry/regulator or platform is involved, and official confirmed facts. End this paragraph with a 1-sentence curiosity Open Loop teasing the hidden technical/rule breakdown coming next (e.g., "ஆனா இதுல எல்லாரும் கவனிக்காத ஒரு முக்கியமான ட்விஸ்ட் இருக்கு — அது என்னனு அடுத்ததா பார்க்கலாம்...").
+- Paragraph 4 (Act 4: Deep Question #1 — Mechanism + Relatable Everyday Example + Open Loop — 160–190 words, 8–10 sentences): Walk through what actually happened (before vs. after numbers), then ground it in a quick relatable real-life scenario or mini-calculation ("இதை ஒரு சாதாரண உதாரணத்தோட பார்ப்போம்..."), and close with a 1-sentence Open Loop leading into who is affected.
+- Paragraph 5 (Act 5: Deep Question #2 — Who Is Affected vs. Safe + Social Media Myth vs. Fact — 160–190 words, 8–10 sentences): Break down specific user cohorts affected vs. safe, and include a sharp 1–2 sentence "Social Media வதந்தி vs. உண்மை" (Myth vs. Fact) contrast busting viral WhatsApp/Reels rumors with verified truth.
 - Paragraph 6 (Act 6: Mid-Video Conversational Subscribe Check-In — 25 words): "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணிக்கோங்க."
-- Paragraph 7 (Act 7: Deep Question #3 — The Hidden Vulnerability, Behind-the-Scenes Decisions & Investigation — 160–190 words, 8–10 sentences): Reveal the deeper angle or investigation — why did this happen, what warnings were missed, what the authorities/companies are doing behind the scenes, and what risks remain.
-- Paragraph 8 (Act 8: Practical Action Plan & Real-World Safeguards — 150–180 words, 8–10 sentences): Provide calm, practical advice for viewers and impacted people — what steps to take (e.g. account safety, verification, monitoring status, what not to click/do), and a 3-step checklist.
+- Paragraph 7 (Act 7: Deep Question #3 — The Hidden Catch, Behind-the-Scenes Decisions & Investigation — 160–190 words, 8–10 sentences): Reveal the deeper angle or investigation — why did this happen, what warnings were missed, what authorities/companies are doing behind the scenes, and what risks remain.
+- Paragraph 8 (Act 8: Smart Decision Split + 1 Critical Mistake to Avoid + Next Milestone — 150–180 words, 8–10 sentences): Instead of a generic 3-step list, deliver: (a) a tailored "If you are X → do Y" decision split for different viewer groups, (b) 1 critical "இந்தத் தப்பை மட்டும் பண்ணாதீங்க" (mistake/scam trap to avoid), and (c) "அடுத்து என்ன பார்க்கணும்" (the exact upcoming date, deadline, or milestone to watch out for).
 - Paragraph 9 (Act 9: Discussion Question & Warm Sign-Off — 50–65 words): Ask viewers a specific question to answer in the comments, tease the next deep-dive topic, and close warmly: "... மறக்காம The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணுங்க, உங்க நண்பர்களுக்கும் ஷேர் பண்ணுங்க. இன்னொரு முக்கியமான வீடியோவில சந்திக்கலாம், நன்றி வணக்கம்."
 
 STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY 6 CALLOUTS):
@@ -1594,15 +1594,15 @@ def expand_tamil_script_if_short(script_tamil: str, topic_input: str, ref_transc
     print(f"Initial script has {len(words)} words (<820); running deep-dive 7-10 min expansion pass...")
     expand_prompt = f"""Expand the following Tamil voiceover script for 'The One Techie Tamil' into a full 950 to 1,250 word deep-dive investigative script (~7.5 to 10 minutes) in natural everyday spoken Tamil + Tanglish ('பேச்சுத் தமிழ்': இருக்கு, பார்க்கப் போறோம், சொல்றாங்க, வர்றாங்க, பண்ணனும், தெரிஞ்சுக்கணும், அப்படின்னு சொன்னா).
 
-Keep the 9-paragraph structure separated by blank lines:
+Keep the 9-paragraph high-retention structure separated by blank lines:
 1. Relatable Hook (80-100 words)
 2. Channel Welcome ("நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil...")
-3. The Real Event, Exact Dates, Timeline & Context (160-185 words, 8-10 sentences with exact dates, committee/company names, and official context)
-4. Deep Question #1: Core Rule Change & Exact Numbers Before vs. After (170-195 words, 8-10 sentences)
-5. Deep Question #2: Who Is Affected vs. Exempt & Transitional Protection (170-195 words, 8-10 sentences with specific cohorts, dates, students/workers/families)
+3. The Real Event, Exact Dates, Timeline & 1-sentence Curiosity Open Loop at the end (160-185 words, 8-10 sentences)
+4. Deep Question #1: Core Rule Change, Before vs. After Numbers, Relatable Everyday Example & 1-sentence Open Loop (170-195 words, 8-10 sentences)
+5. Deep Question #2: Who Is Affected vs. Exempt + Sharp "Social Media வதந்தி vs. உண்மை" (Myth vs. Fact) beat (170-195 words, 8-10 sentences)
 6. Mid-video Subscribe Callout ("இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணிக்கோங்க.")
 7. Deep Question #3: The Hidden Catch, Real Debate Moments & Unanswered Questions (170-195 words, 8-10 sentences)
-8. Real-Life Financial / Career Calculation & 3-Step Practical Action Plan (160-185 words, 8-10 sentences)
+8. Smart Decision Split ("If you are X -> do Y") + 1 Critical Mistake/Scam to Avoid + Upcoming Milestone/Date to Watch (160-185 words, 8-10 sentences)
 9. Discussion Question & Warm Sign-Off (50-65 words)
 
 TOPIC & RESEARCH DOSSIER:
