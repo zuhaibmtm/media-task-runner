@@ -45,6 +45,8 @@ RED = (220, 38, 38)
 
 DEFAULT_HOST_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
 DEFAULT_HOST_POSTER = os.path.join(HERE, "assets", "studio_host", "masked_host_poster.jpg")
+DEFAULT_HOST_CAM2_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_1080p.mp4")
+DEFAULT_HOST_CAM2_POSTER = os.path.join(HERE, "assets", "studio_host", "masked_host_cam2_poster.jpg")
 DEFAULT_DISCLAIMER_MP4 = os.path.join(HERE, "assets", "studio_host", "disclaimer_intro_1080p.mp4")
 
 
@@ -472,8 +474,11 @@ def main():
             if vpath and os.path.exists(vpath) and has_audio_stream(ffmpeg_exe, vpath):
                 disclaimer_audio_sources.append((float(s.get("start", 0.0)), vpath))
         elif kind == "host_studio":
-            vpath = _resolve_media_path(s.get("video") or DEFAULT_HOST_MP4)
-            ipath = _resolve_media_path(s.get("image") or DEFAULT_HOST_POSTER)
+            use_cam2 = (s.get("host_cam") == 2) or ("cam2" in str(s.get("video", "")).lower())
+            def_v = DEFAULT_HOST_CAM2_MP4 if (use_cam2 and os.path.exists(DEFAULT_HOST_CAM2_MP4)) else DEFAULT_HOST_MP4
+            def_i = DEFAULT_HOST_CAM2_POSTER if (use_cam2 and os.path.exists(DEFAULT_HOST_CAM2_POSTER)) else DEFAULT_HOST_POSTER
+            vpath = _resolve_media_path(s.get("video") or def_v)
+            ipath = _resolve_media_path(s.get("image") or def_i)
         else:
             vpath = _resolve_media_path(s.get("video", ""))
             ipath = _resolve_media_path(s.get("image", ""))

@@ -2247,21 +2247,24 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
             return frames[idx]
         return cam_frame(media["img"], motion, prog)
 
-    # Load permanent 3.0s Masked Studio Host vertical opener for instant creator brand hook on Shorts/Reels
+    # Load permanent 3.0s Masked Studio Host vertical opener mixing Cam 1 (Front) & Cam 2 (3/4 Angle) for Shorts/Reels
     host_reel_mp4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
+    host_reel_cam2_mp4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_1080p.mp4")
     host_hook_frames = []
-    if os.path.exists(host_reel_mp4):
-        crop_h = int(round((H * 0.78) / 2.0)) * 2
-        pad_y = int(round((H * 0.11) / 2.0)) * 2
-        vf_host = f"crop=iw:ih-168:0:84,scale=-1:{crop_h},crop={W}:{crop_h}:(iw-{W})*0.50:0,pad={W}:{H}:0:{pad_y}:color=#080E18,fps={FPS}"
-        res_h = subprocess.run(
-            [ffmpeg_bin_pre, "-hide_banner", "-loglevel", "error", "-i", host_reel_mp4, "-vf", vf_host, "-frames:v", "94", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-            capture_output=True,
-        )
-        fsize_h = W * H * 3
-        if res_h.returncode == 0 and len(res_h.stdout) >= fsize_h:
-            nh = len(res_h.stdout) // fsize_h
-            host_hook_frames = [Image.frombytes("RGB", (W, H), res_h.stdout[i * fsize_h : (i + 1) * fsize_h]) for i in range(nh)]
+    host_hook_cam2_frames = []
+    crop_h = int(round((H * 0.78) / 2.0)) * 2
+    pad_y = int(round((H * 0.11) / 2.0)) * 2
+    vf_host = f"crop=iw:ih-168:0:84,scale=-1:{crop_h},crop={W}:{crop_h}:(iw-{W})*0.50:0,pad={W}:{H}:0:{pad_y}:color=#080E18,fps={FPS}"
+    fsize_h = W * H * 3
+    for h_mp4, target_list in ((host_reel_mp4, host_hook_frames), (host_reel_cam2_mp4, host_hook_cam2_frames)):
+        if os.path.exists(h_mp4):
+            res_h = subprocess.run(
+                [ffmpeg_bin_pre, "-hide_banner", "-loglevel", "error", "-i", h_mp4, "-vf", vf_host, "-frames:v", "60", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                capture_output=True,
+            )
+            if res_h.returncode == 0 and len(res_h.stdout) >= fsize_h:
+                nh = len(res_h.stdout) // fsize_h
+                target_list.extend([Image.frombytes("RGB", (W, H), res_h.stdout[i * fsize_h : (i + 1) * fsize_h]) for i in range(nh)])
 
     n_frames = max(1, int(total_dur * FPS))
     hook_dur = 3.0 if (host_hook_frames and total_dur >= 9.0) else 0.0
@@ -2271,11 +2274,12 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
     for f_idx in range(n_frames):
         t = f_idx / FPS
         if t < hook_dur:
-            nh = len(host_hook_frames)
+            active_hook = host_hook_cam2_frames if (t >= hook_dur * 0.5 and host_hook_cam2_frames) else host_hook_frames
+            nh = len(active_hook)
             cyc = 2 * (nh - 1) if nh > 1 else 1
             pos = f_idx % cyc
             hi = pos if pos < nh else (cyc - pos)
-            fr = host_hook_frames[hi]
+            fr = active_hook[hi]
         else:
             bt = t - hook_dur
             s_idx = min(n_sc - 1, int(bt / sc_dur))
@@ -3830,13 +3834,30 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         disc_vid_rel = "pipeline/assets/studio_host/disclaimer_intro_1080p.mp4"
         host_vid_rel = "pipeline/assets/studio_host/masked_host_studio_1080p.mp4"
         host_img_rel = "pipeline/assets/studio_host/masked_host_poster.jpg"
+        host_vid2_rel = "pipeline/assets/studio_host/masked_host_studio_cam2_1080p.mp4"
+        host_img2_rel = "pipeline/assets/studio_host/masked_host_cam2_poster.jpg"
+        has_cam2 = os.path.exists(os.path.join(ROOT, host_vid2_rel))
         itv_tag = (
             (meta_payload.get("infographic_data") or {}).get("in_this_video_tag")
             or (raw_scenes[0].get("stamp", "DEEP DIVE EXPLAINER").split("•")[0].strip()[:24])
             or "DEEP DIVE EXPLAINER"
         )
 
-        # Choreograph clean timeline: Disclaimer Video (0..4.03s) -> Masked Host Studio + 6 Uploaded Google Flow Clips (No Infographic Canvas)
+        def _make_host_entry(start_sec: float, cam_num: int = 1, crop_mode: str = "studio_wide", in_this_video: str = "") -> dict:
+            use_c2 = (cam_num == 2) and has_cam2
+            ent = {
+                "start": round(start_sec, 2),
+                "kind": "host_studio",
+                "host_cam": 2 if use_c2 else 1,
+                "video": host_vid2_rel if use_c2 else host_vid_rel,
+                "image": host_img2_rel if use_c2 else host_img_rel,
+                "crop_mode": crop_mode,
+            }
+            if in_this_video:
+                ent["in_this_video"] = in_this_video
+            return ent
+
+        # Choreograph clean timeline: Disclaimer Video (0..4.03s) -> Masked Host Studio (Cam 1 & Cam 2 Mix) + 6 Uploaded Google Flow Clips
         if intro_sub_time > disc_end + 4.0 and intro_sub_time < total_dur * 0.28:
             intro_end = min(total_dur * 0.24, intro_sub_time + 7.5)
         else:
@@ -3884,37 +3905,17 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 "kind": "disclaimer_video",
                 "video": disc_vid_rel,
             },
-            {
-                "start": round(disc_end, 2),
-                "kind": "host_studio",
-                "video": host_vid_rel,
-                "image": host_img_rel,
-                "crop_mode": "studio_wide",
-                "in_this_video": itv_tag,
-            },
-            {
-                "start": intro_mid,
-                "kind": "host_studio",
-                "video": host_vid_rel,
-                "image": host_img_rel,
-                "crop_mode": "studio_closeup",
-            },
+            _make_host_entry(disc_end, cam_num=1, crop_mode="studio_wide", in_this_video=itv_tag),
+            _make_host_entry(intro_mid, cam_num=2, crop_mode="studio_wide"),
         ]
 
-        # Interleave each script-synced Google Flow clip (~16s visual B-roll showcase) with Masked Host Studio commentary
+        # Interleave each script-synced Google Flow clip (~8.4s forward pass) with alternating Mask Man 1 & Mask Man 2 studio cuts
         inserted_mid_host = False
+        host_beat_counter = 0
         for idx_sc in range(n_scenes):
             sc_st = scene_starts[idx_sc]
             if not inserted_mid_host and sc_st >= mid_anchor - 4.0:
-                scene_entries.append(
-                    {
-                        "start": round(mid_anchor, 2),
-                        "kind": "host_studio",
-                        "video": host_vid_rel,
-                        "image": host_img_rel,
-                        "crop_mode": "studio_closeup",
-                    }
-                )
+                scene_entries.append(_make_host_entry(mid_anchor, cam_num=2, crop_mode="studio_closeup"))
                 inserted_mid_host = True
                 sc_st = max(sc_st, round(mid_host_end, 2))
 
@@ -3927,50 +3928,29 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             slot_span = max(6.0, next_boundary - sc_st)
             scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", True)})
 
-            # After the 8s Flow clip completes a single forward pass (~8.4s), cut back to Masked Studio Host for the remainder of that spoken point
+            # After the 8s Flow clip completes a single forward pass (~8.4s), cut back to alternating Mask Man 1 & Mask Man 2 studio angles
             flow_show_dur = min(8.4, slot_span * 0.55)
-            if slot_span - flow_show_dur >= 4.0:
-                host_cut_t = round(sc_st + flow_show_dur, 2)
-                host_cam = "studio_wide" if (idx_sc % 2 == 0) else "studio_closeup"
-                scene_entries.append(
-                    {
-                        "start": host_cut_t,
-                        "kind": "host_studio",
-                        "video": host_vid_rel,
-                        "image": host_img_rel,
-                        "crop_mode": host_cam,
-                    }
-                )
+            rem_host_span = slot_span - flow_show_dur
+            if rem_host_span >= 4.0:
+                # Subdivide long host commentary stretches into ~11s multi-camera studio beats alternating Cam 1 and Cam 2
+                n_host_cuts = max(1, min(4, int(round(rem_host_span / 11.5))))
+                cut_dur = rem_host_span / n_host_cuts
+                for hc in range(n_host_cuts):
+                    host_cut_t = round(sc_st + flow_show_dur + hc * cut_dur, 2)
+                    cam_choice = 2 if ((host_beat_counter + hc) % 2 == 0) else 1
+                    crop_choice = "studio_wide" if ((idx_sc + hc) % 2 == 0) else "studio_closeup"
+                    scene_entries.append(_make_host_entry(host_cut_t, cam_num=cam_choice, crop_mode=crop_choice))
+                host_beat_counter += n_host_cuts
 
         if not inserted_mid_host:
-            scene_entries.append(
-                {
-                    "start": round(mid_anchor, 2),
-                    "kind": "host_studio",
-                    "video": host_vid_rel,
-                    "image": host_img_rel,
-                    "crop_mode": "studio_closeup",
-                }
-            )
+            scene_entries.append(_make_host_entry(mid_anchor, cam_num=2, crop_mode="studio_closeup"))
             scene_entries.sort(key=lambda x: float(x["start"]))
 
-        # Outro: Masked Host Wide -> Masked Host Close-Up Sign-Off (no infographic takeaways screen)
+        # Outro: Mask Man 2 (3/4 Podcast B-Cam Wide) -> Mask Man 1 (Front A-Cam Close-Up Sign-Off)
         hw_dur = outro_total * 0.50
         scene_entries.extend([
-            {
-                "start": round(outro_start, 2),
-                "kind": "host_studio",
-                "video": host_vid_rel,
-                "image": host_img_rel,
-                "crop_mode": "studio_wide",
-            },
-            {
-                "start": round(outro_start + hw_dur, 2),
-                "kind": "host_studio",
-                "video": host_vid_rel,
-                "image": host_img_rel,
-                "crop_mode": "studio_closeup",
-            },
+            _make_host_entry(outro_start, cam_num=2, crop_mode="studio_wide"),
+            _make_host_entry(outro_start + hw_dur, cam_num=1, crop_mode="studio_closeup"),
         ])
 
         # Enforce strictly monotonic timestamps
