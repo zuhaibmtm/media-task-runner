@@ -3134,6 +3134,153 @@ def upload_facebook_reel(video_path: str, caption: str) -> str:
     return reel_url
 
 
+def _find_script_synced_scene_starts(
+    raw_scenes: list,
+    fact_callouts: list,
+    aligned_words: list,
+    tts_chunks: list,
+    speech_delay: float,
+    intro_end: float,
+    mid_anchor: float,
+    mid_host_end: float,
+    outro_start: float,
+) -> list:
+    """Anchor each of the 6 Google Flow scene videos to the exact spoken timestamp where its topic is discussed."""
+    n_scenes = len(raw_scenes)
+    # Default evenly-spaced fallback anchors across Part 1 (Scenes 1..3) and Part 2 (Scenes 4..6)
+    p1_span = max(12.0, mid_anchor - intro_end)
+    p2_span = max(12.0, outro_start - mid_host_end)
+    default_starts = [
+        intro_end,
+        intro_end + p1_span * 0.34,
+        intro_end + p1_span * 0.68,
+        mid_host_end,
+        mid_host_end + p2_span * 0.34,
+        mid_host_end + p2_span * 0.68,
+    ][:n_scenes]
+
+    if not aligned_words and not tts_chunks:
+        return [round(t, 2) for t in default_starts]
+
+    stop_words = {
+        "THE", "ONE", "TECHIE", "TAMIL", "AND", "FOR", "WITH", "FROM", "THAT", "THIS",
+        "ARE", "WAS", "WERE", "INTO", "OVER", "NEW", "KEY", "FACT", "SCENE", "PART",
+        "VIDEO", "ANIMATED", "SHOT", "WIDE", "CLOSE", "SHOWING", "LARGE", "DIGITAL",
+    }
+    bilingual_synonyms = {
+        "dependant": ["டிபென்டன்ட்", "குடும்ப"],
+        "dependent": ["டிபென்டன்ட்", "குடும்ப"],
+        "ban": ["தடை", "ரூல்"],
+        "salary": ["சம்பள", "38,700", "38700"],
+        "threshold": ["38,700", "26,200", "உயர்வு"],
+        "ihs": ["1,035", "1035", "மருத்துவ", "surcharge"],
+        "fee": ["கட்டண", "1,035", "செலவு"],
+        "financial": ["பினான்சியல்", "செலவு", "1,035"],
+        "universities": ["யுனிவர்சிட்டி", "கல்லூரி"],
+        "university": ["யுனிவர்சிட்டி", "கல்லூரி"],
+        "budget": ["பட்ஜெட்", "வருமான", "நெருக்கடி"],
+        "action": ["பிளான்", "plan", " என்ன பண்ணனும்"],
+        "plan": ["பிளான்", "step", "முதல்ல"],
+        "alternatives": ["ஜெர்மனி", "அயர்லாந்து", "ஆஸ்திரேலியா", "வேற"],
+        "global": ["ஜெர்மனி", "அயர்லாந்து", "பிரான்ஸ்"],
+        "crash": ["23%", "வீழ்ச்சி", "குறைஞ்சி"],
+        "drop": ["23%", "1,10,143", "சரிஞ்சி"],
+    }
+
+    scene_keywords = []
+    for i in range(n_scenes):
+        sc = raw_scenes[i] if i < len(raw_scenes) else {}
+        co = str(fact_callouts[i]) if i < len(fact_callouts) else ""
+        raw_txt = f"{sc.get('stamp', '')} {co}"
+        tokens = re.findall(r"[A-Za-z0-9£%.,]+", raw_txt)
+        kws = []
+        for tok in tokens:
+            t_clean = tok.strip(".,").upper()
+            if len(t_clean) >= 2 and t_clean not in stop_words:
+                kws.append(t_clean.lower())
+                for syn in bilingual_synonyms.get(t_clean.lower(), []):
+                    kws.append(syn.lower())
+        scene_keywords.append(kws)
+
+    # Build sentence-level time windows from aligned_words (shifted by +speech_delay)
+    windows = []
+    if aligned_words:
+        cur_w = []
+        w_st = 0.0
+        for st, et, word in aligned_words:
+            if not cur_w:
+                w_st = st + speech_delay
+            cur_w.append(word)
+            if word.endswith((".", "?", "!")) or len(cur_w) >= 14:
+                windows.append((w_st, " ".join(cur_w).lower()))
+                cur_w = []
+        if cur_w:
+            windows.append((w_st, " ".join(cur_w).lower()))
+    elif tts_chunks:
+        for ch in tts_chunks:
+            windows.append((float(ch.get("start", 0.0)) + speech_delay, str(ch.get("text", "")).lower()))
+
+    if not windows:
+        return [round(t, 2) for t in default_starts]
+
+    # Also collect paragraph starts from tts_chunks for clean paragraph-level alignment
+    para_starts = [
+        float(ch.get("start", 0.0)) + speech_delay
+        for ch in (tts_chunks or [])
+        if (intro_end - 4.0) <= (float(ch.get("start", 0.0)) + speech_delay) <= (outro_start - 8.0)
+    ]
+
+    anchored = list(default_starts)
+    last_t = intro_end
+    for i in range(n_scenes):
+        if i == 0:
+            anchored[0] = round(intro_end, 2)
+            last_t = intro_end
+            continue
+
+        rem_scenes = n_scenes - i
+        min_t = last_t + 18.0
+        # Reserve enough room for all remaining scenes before outro_start
+        max_t = min(default_starts[i] + 42.0, outro_start - rem_scenes * 24.0)
+        if min_t >= max_t:
+            anchored[i] = round(max(last_t + 14.0, default_starts[i]), 2)
+            last_t = anchored[i]
+            continue
+
+        kws = scene_keywords[i]
+        best_t = None
+        best_score = 0
+        for w_t, w_txt in windows:
+            # Skip matching right before or inside the mid-video subscribe bumper window itself
+            if (mid_anchor - 16.0) <= w_t < (mid_host_end - 1.0):
+                continue
+            if min_t <= w_t <= max_t:
+                score = sum(2 if (kw.isdigit() or "%" in kw or "£" in kw) else 1 for kw in kws if kw in w_txt)
+                if score > best_score:
+                    best_score = score
+                    best_t = w_t
+                    if score >= 3:
+                        break
+
+        if best_t is not None and best_score >= 1:
+            # Snap to paragraph start if a paragraph begins within 5.5 seconds of the matched sentence
+            for pst in para_starts:
+                if min_t <= pst <= max_t and abs(pst - best_t) <= 5.5:
+                    best_t = pst
+                    break
+            anchored[i] = round(best_t, 2)
+        else:
+            # Snap to the nearest paragraph start in [min_t, max_t] if available
+            cand_paras = [pst for pst in para_starts if min_t <= pst <= max_t and not ((mid_anchor - 2.0) <= pst < (mid_host_end - 1.0))]
+            if cand_paras:
+                anchored[i] = round(cand_paras[0], 2)
+            else:
+                anchored[i] = round(max(min_t, min(max_t, default_starts[i])), 2)
+        last_t = anchored[i]
+
+    return anchored
+
+
 def run_render_stage(issue_number: int, render_only: bool = False, target: str = "all"):
     comments = list_issue_comments(issue_number)
     script_tamil = ""
@@ -3390,22 +3537,20 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 "callout": str(fact_callouts[idx_sc])[:38] if with_callout else "",
             }
 
-        # Part 1 beats (intro_end -> mid_anchor): Flow Videos 1, 2, 3 (each played once, interleaved with Masked Host Studio cuts)
-        p1_specs = [
-            (1.15, _sc_item(0, "wide", True)),
-            (0.75, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_wide"}),
-            (1.15, _sc_item(1, "wide", True)),
-            (0.75, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_closeup"}),
-            (1.15, _sc_item(2, "wide", True)),
-        ]
-        # Part 2 beats (mid_host_end -> outro_start): Flow Videos 4, 5, 6 (each played once, interleaved with Masked Host Studio cuts)
-        p2_specs = [
-            (1.15, _sc_item(3, "wide", True)),
-            (0.75, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_wide"}),
-            (1.15, _sc_item(4, "wide", True)),
-            (0.75, {"kind": "host_studio", "video": host_vid_rel, "image": host_img_rel, "crop_mode": "studio_closeup"}),
-            (1.15, _sc_item(5, "wide", True)),
-        ]
+        # Anchor each of the 6 Google Flow scene videos directly to the spoken script timestamps
+        tts_chunks_for_sync = _load_tts_chunks_or_default(script_tamil, voice_dur, mp3_path + ".chunks.json")
+        scene_starts = _find_script_synced_scene_starts(
+            raw_scenes,
+            fact_callouts,
+            aligned_story_words or [],
+            tts_chunks_for_sync,
+            speech_delay,
+            intro_end,
+            mid_anchor,
+            mid_host_end,
+            outro_start,
+        )
+        print(f"[✓] Script-synced 6 Google Flow scene start times: {scene_starts}")
 
         scene_entries = [
             {
@@ -3430,26 +3575,58 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             },
         ]
 
-        def _append_weighted_window(win_start, win_end, specs):
-            span = max(0.6, win_end - win_start)
-            w_sum = sum(w for w, _ in specs)
-            cur = win_start
-            for w_i, cfg_i in specs:
-                entry = {"start": round(cur, 2), **cfg_i}
-                scene_entries.append(entry)
-                cur += span * (w_i / w_sum)
+        # Interleave each script-synced Google Flow clip (~16s visual B-roll showcase) with Masked Host Studio commentary
+        inserted_mid_host = False
+        for idx_sc in range(n_scenes):
+            sc_st = scene_starts[idx_sc]
+            if not inserted_mid_host and sc_st >= mid_anchor - 4.0:
+                scene_entries.append(
+                    {
+                        "start": round(mid_anchor, 2),
+                        "kind": "host_studio",
+                        "video": host_vid_rel,
+                        "image": host_img_rel,
+                        "crop_mode": "studio_closeup",
+                    }
+                )
+                inserted_mid_host = True
+                sc_st = max(sc_st, round(mid_host_end, 2))
 
-        _append_weighted_window(intro_end, mid_anchor, p1_specs)
-        scene_entries.append(
-            {
-                "start": round(mid_anchor, 2),
-                "kind": "host_studio",
-                "video": host_vid_rel,
-                "image": host_img_rel,
-                "crop_mode": "studio_closeup",
-            }
-        )
-        _append_weighted_window(mid_host_end, outro_start, p2_specs)
+            next_sc_st = outro_start if idx_sc == n_scenes - 1 else scene_starts[idx_sc + 1]
+            if not inserted_mid_host and sc_st < mid_anchor < next_sc_st:
+                next_boundary = mid_anchor
+            else:
+                next_boundary = next_sc_st
+
+            slot_span = max(6.0, next_boundary - sc_st)
+            scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", True)})
+
+            # After the Flow clip plays for ~15-17s, cut back to Masked Studio Host for the remainder of that spoken point
+            flow_show_dur = min(16.5, slot_span * 0.58)
+            if slot_span - flow_show_dur >= 5.0:
+                host_cut_t = round(sc_st + flow_show_dur, 2)
+                host_cam = "studio_wide" if (idx_sc % 2 == 0) else "studio_closeup"
+                scene_entries.append(
+                    {
+                        "start": host_cut_t,
+                        "kind": "host_studio",
+                        "video": host_vid_rel,
+                        "image": host_img_rel,
+                        "crop_mode": host_cam,
+                    }
+                )
+
+        if not inserted_mid_host:
+            scene_entries.append(
+                {
+                    "start": round(mid_anchor, 2),
+                    "kind": "host_studio",
+                    "video": host_vid_rel,
+                    "image": host_img_rel,
+                    "crop_mode": "studio_closeup",
+                }
+            )
+            scene_entries.sort(key=lambda x: float(x["start"]))
 
         # Outro: Masked Host Wide -> Masked Host Close-Up Sign-Off (no infographic takeaways screen)
         hw_dur = outro_total * 0.50
