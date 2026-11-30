@@ -248,25 +248,35 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
             return render_takeaways_grid_frame(info_ctx["bg_blurred"], elapsed, info_data["takeaways"], w=w, h=h)
         return render_data_dashboard_frame(info_ctx["dash_base"], elapsed, info_data["dashboard"], w, h)
 
-    # Default: Uploaded Google Flow story video (strictly forward-only playback — never reverse live-action motion!)
+    # Default: Uploaded Google Flow story video (strictly forward-only smooth slow-motion playback — never reverse or repeat!)
     motion = scene_cfg.get("motion", "zoom_in")
     crop_mode = scene_cfg.get("crop_mode", "wide")
     if scene_media["type"] == "video":
         frames = scene_media["frames"]
         n = len(frames)
         if n == 1:
-            base_frame = frames[0]
+            base_frame = frames[0].copy()
         else:
-            # Play forward at 0.95x cinema cadence; if segment exceeds clip length, wrap forward with a tight punch-in
-            raw_idx = int(elapsed * fps * 0.95)
-            pass_num = raw_idx // n
-            idx = raw_idx % n
-            base_frame = frames[idx]
-            if pass_num >= 1 and crop_mode != "tight":
-                crop_mode = "tight"
+            # Map the clip across a single smooth ~13.5s forward pass (~0.60x cinema slow-motion) with sub-frame blending
+            clip_native_dur = n / float(fps)
+            target_dur = max(clip_native_dur, min(seg_dur, clip_native_dur * 1.75))
+            exact_pos = min(float(n - 1), (elapsed / max(0.1, target_dur)) * (n - 1))
+            idx0 = int(exact_pos)
+            idx1 = min(n - 1, idx0 + 1)
+            frac = exact_pos - idx0
+            if frac > 0.02 and idx1 != idx0:
+                base_frame = Image.blend(frames[idx0], frames[idx1], frac)
+            else:
+                base_frame = frames[idx0].copy()
         if crop_mode == "tight":
             return camera_frame(base_frame, motion, prog, w, h, crop_mode="tight")
-        return base_frame.copy()
+        # Subtle 1.00x -> 1.045x documentary lens push keeps slow-motion B-roll fluid
+        z = 1.0 + 0.045 * (0.5 - 0.5 * math.cos(math.pi * prog))
+        if z > 1.002:
+            cw, ch = w / z, h / z
+            x0, y0 = (w - cw) * 0.5, (h - ch) * 0.5
+            return base_frame.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
+        return base_frame
     return camera_frame(scene_media["img"], motion, prog, w, h, crop_mode=crop_mode)
 
 
@@ -323,9 +333,9 @@ def draw_overlays_rgb(
         d.text((x0 + 16, 858), "IN THIS VIDEO", font=f_b, fill=(255, 255, 255))
         d.text((x0 + 170, 858), tag_u, font=f_b, fill=(15, 23, 42))
 
-    # 3. Chapter stamp on uploaded Google Flow scene clips (first 3.6s)
+    # 3. Chapter stamp on uploaded Google Flow scene clips (first 4.8s)
     chapter_title = (scene_cfg.get("stamp") or "").strip()
-    if kind == "scene_video" and chapter_title and elapsed < 3.6:
+    if kind == "scene_video" and chapter_title and elapsed < 4.8:
         f_loc = load_canvas_font(22, bold=True)
         tw = d.textbbox((0, 0), chapter_title.upper(), font=f_loc)[2]
         d.rounded_rectangle([40, 24, 40 + tw + 44, 66], radius=10, fill=(8, 12, 22), outline=AMBER, width=2)
@@ -333,7 +343,7 @@ def draw_overlays_rgb(
 
     # 4. Key Fact Callout Card on secondary scene_video beats
     callout_text = (scene_cfg.get("callout") or "").strip()
-    if kind == "scene_video" and callout_text and 0.35 <= elapsed <= 6.8:
+    if kind == "scene_video" and callout_text and 0.45 <= elapsed <= 9.2:
         ca = min(1.0, (elapsed - 0.35) / 0.40)
         slide_x = int((1.0 - ca) * -55)
         f_tag = load_canvas_font(17, bold=True)

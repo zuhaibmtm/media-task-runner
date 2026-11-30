@@ -3928,8 +3928,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             slot_span = max(6.0, next_boundary - sc_st)
             scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", True)})
 
-            # After the 8s Flow clip completes a single forward pass (~8.4s), cut back to alternating Mask Man 1 & Mask Man 2 studio angles
-            flow_show_dur = min(8.4, slot_span * 0.55)
+            # Let each Google Flow clip play across a rich ~13.5s smooth slow-motion forward pass before cutting back to Mask Man 1 & 2
+            flow_show_dur = min(13.5, slot_span * 0.65)
             rem_host_span = slot_span - flow_show_dur
             if rem_host_span >= 4.0:
                 # Subdivide long host commentary stretches into ~11s multi-camera studio beats alternating Cam 1 and Cam 2
