@@ -170,36 +170,35 @@ def camera_frame(img_hi, motion, prog, w, h, crop_mode="wide"):
 
 
 def studio_host_frame(frames: list, global_t: float, crop_mode: str, prog: float, w: int, h: int, fps: int = FPS) -> Image.Image:
-    """Render ping-pong looped Masked Studio Host frame with Wide (1.0x) or Close-Up (1.13x) podcast framing."""
+    """Render ping-pong looped Masked Studio Host frame with Full-Bleed Wide (1.18x, no black bars) or Close-Up (1.32x) framing."""
     n = len(frames)
+    is_closeup = crop_mode in ("studio_closeup", "tight")
     if n == 1:
         base = frames[0]
     else:
-        raw_idx = int(global_t * fps)
+        # Offset phase by 37 frames on close-up cuts so camera switches land on a fresh natural expression
+        raw_idx = int(global_t * fps) + (37 if is_closeup else 0)
         cycle = 2 * (n - 1)
         pos = raw_idx % cycle
         idx = pos if pos < n else cycle - pos
         base = frames[idx]
 
-    if crop_mode in ("studio_closeup", "tight"):
-        # Punch-in second camera angle centered slightly upper on host's eyes/mask & neon sign
-        z = 1.13 + 0.02 * math.sin(math.pi * prog)
+    if is_closeup:
+        # 1.32x second-camera punch-in centered on host's eyes and mask (zero top/bottom black bars)
+        z = 1.32 + 0.025 * math.sin(math.pi * prog)
         cw = w / z
         ch = h / z
         x0 = (w - cw) * 0.50
-        y0 = (h - ch) * 0.34
+        y0 = (h - ch) * 0.36
         return base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
 
-    # Subtle 1.00x -> 1.025x documentary breathing drift on wide shot
-    if prog > 0.0:
-        z = 1.0 + 0.022 * (0.5 - 0.5 * math.cos(math.pi * prog))
-        if z > 1.002:
-            cw = w / z
-            ch = h / z
-            x0 = (w - cw) * 0.5
-            y0 = (h - ch) * 0.45
-            return base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
-    return base.copy()
+    # Full-bleed 1.18x base framing removes the 82px top/bottom black letterbox bars with subtle 0.022x breathing drift
+    z = 1.18 + 0.022 * (0.5 - 0.5 * math.cos(math.pi * prog))
+    cw = w / z
+    ch = h / z
+    x0 = (w - cw) * 0.50
+    y0 = (h - ch) * 0.50
+    return base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
 
 
 def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, info_ctx, w, h, fps=FPS):
@@ -237,7 +236,7 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
             return render_takeaways_grid_frame(info_ctx["bg_blurred"], elapsed, info_data["takeaways"], w=w, h=h)
         return render_data_dashboard_frame(info_ctx["dash_base"], elapsed, info_data["dashboard"], w, h)
 
-    # Default: Uploaded Google Flow story video or fallback scene image
+    # Default: Uploaded Google Flow story video (strictly forward-only playback — never reverse live-action motion!)
     motion = scene_cfg.get("motion", "zoom_in")
     crop_mode = scene_cfg.get("crop_mode", "wide")
     if scene_media["type"] == "video":
@@ -246,11 +245,13 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
         if n == 1:
             base_frame = frames[0]
         else:
-            raw_idx = int(elapsed * fps)
-            cycle = 2 * (n - 1)
-            pos = raw_idx % cycle
-            idx = pos if pos < n else cycle - pos
+            # Play forward at 0.95x cinema cadence; if segment exceeds clip length, wrap forward with a tight punch-in
+            raw_idx = int(elapsed * fps * 0.95)
+            pass_num = raw_idx // n
+            idx = raw_idx % n
             base_frame = frames[idx]
+            if pass_num >= 1 and crop_mode != "tight":
+                crop_mode = "tight"
         if crop_mode == "tight":
             return camera_frame(base_frame, motion, prog, w, h, crop_mode="tight")
         return base_frame.copy()
@@ -528,11 +529,18 @@ def main():
         "-i", "-",
         "-i", args.audio,
     ]
+    vo_eq_chain = (
+        "highpass=f=75,"
+        "equalizer=f=160:t=q:w=1.2:g=2.0,"
+        "equalizer=f=3200:t=q:w=1.4:g=1.5,"
+        "acompressor=threshold=-18dB:ratio=2.5:attack=15:release=180:makeup=1.5dB,"
+        "volume=1.0"
+    )
     if speech_delay > 0.01:
         vo_delay_ms = int(round(speech_delay * 1000))
-        filter_parts = [f"[1:a]volume=1.0,adelay={vo_delay_ms}|{vo_delay_ms}[v]"]
+        filter_parts = [f"[1:a]{vo_eq_chain},adelay={vo_delay_ms}|{vo_delay_ms}[v]"]
     else:
-        filter_parts = ["[1:a]volume=1.0[v]"]
+        filter_parts = [f"[1:a]{vo_eq_chain}[v]"]
     mix_labels = ["[v]"]
     next_idx = 2
 
@@ -556,7 +564,7 @@ def main():
         for bi, bt in enumerate(bumper_times):
             cmd.extend(["-i", bumper_path])
             delay_ms = int(round(bt * 1000))
-            filter_parts.append(f"[{next_idx}:a]volume=0.38,adelay={delay_ms}|{delay_ms}[b{bi}]")
+            filter_parts.append(f"[{next_idx}:a]volume=0.22,adelay={delay_ms}|{delay_ms}[b{bi}]")
             mix_labels.append(f"[b{bi}]")
             next_idx += 1
 

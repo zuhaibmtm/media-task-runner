@@ -1922,9 +1922,8 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
             n = len(frames)
             if n == 1:
                 return frames[0]
-            cycle = 2 * (n - 1)
-            pos = int(el_sec * FPS) % cycle
-            idx = pos if pos < n else cycle - pos
+            # Forward-only playback on live-action Google Flow clips (never reverse-play!)
+            idx = int(el_sec * FPS * 0.95) % n
             return frames[idx]
         return cam_frame(media["img"], motion, prog)
 
@@ -1934,7 +1933,7 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
     if os.path.exists(host_reel_mp4):
         crop_h = int(round((H * 0.78) / 2.0)) * 2
         pad_y = int(round((H * 0.11) / 2.0)) * 2
-        vf_host = f"scale=-1:{crop_h},crop={W}:{crop_h}:(iw-{W})*0.50:0,pad={W}:{H}:0:{pad_y}:color=#080E18,fps={FPS}"
+        vf_host = f"crop=iw:ih-168:0:84,scale=-1:{crop_h},crop={W}:{crop_h}:(iw-{W})*0.50:0,pad={W}:{H}:0:{pad_y}:color=#080E18,fps={FPS}"
         res_h = subprocess.run(
             [ffmpeg_bin_pre, "-hide_banner", "-loglevel", "error", "-i", host_reel_mp4, "-vf", vf_host, "-frames:v", "94", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
             capture_output=True,
@@ -3615,9 +3614,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             slot_span = max(6.0, next_boundary - sc_st)
             scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", True)})
 
-            # After the Flow clip plays for ~15-17s, cut back to Masked Studio Host for the remainder of that spoken point
-            flow_show_dur = min(16.5, slot_span * 0.58)
-            if slot_span - flow_show_dur >= 5.0:
+            # After the 8s Flow clip completes a single forward pass (~8.4s), cut back to Masked Studio Host for the remainder of that spoken point
+            flow_show_dur = min(8.4, slot_span * 0.55)
+            if slot_span - flow_show_dur >= 4.0:
                 host_cut_t = round(sc_st + flow_show_dur, 2)
                 host_cam = "studio_wide" if (idx_sc % 2 == 0) else "studio_closeup"
                 scene_entries.append(
