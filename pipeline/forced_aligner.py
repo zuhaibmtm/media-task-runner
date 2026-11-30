@@ -76,10 +76,21 @@ def _load_aligner():
 
     sess_opts = ort.SessionOptions()
     sess_opts.intra_op_num_threads = max(1, min(4, os.cpu_count() or 2))
+    sess_opts.enable_cpu_mem_arena = False
     sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     _CACHED_SESSION = ort.InferenceSession(onnx_path, sess_options=sess_opts, providers=["CPUExecutionProvider"])
     _CACHED_UROMAN = ur.Uroman()
     return _CACHED_SESSION, _CACHED_VOCAB, _CACHED_UROMAN
+
+
+def release_aligner_memory():
+    """Free ONNX Runtime session and uroman buffers so video rendering has full system RAM."""
+    global _CACHED_SESSION, _CACHED_VOCAB, _CACHED_UROMAN
+    _CACHED_SESSION = None
+    _CACHED_VOCAB = None
+    _CACHED_UROMAN = None
+    import gc
+    gc.collect()
 
 
 # Spoken Tamil number phonetics (romanized directly so digits align to Knox's spoken syllables)
@@ -455,5 +466,7 @@ def align_chunks_to_words(
             for wi, w in enumerate(words):
                 all_word_events.append((round(c_start + wi * step_t, 3), round(c_start + (wi + 1) * step_t, 3), w))
 
-    print(f"[ForcedAligner] Aligned {len(all_word_events)} words acoustically across {len(tts_chunks)} chunk(s).")
+    del wav_all, session, vocab, uroman_obj
+    release_aligner_memory()
+    print(f"[ForcedAligner] Aligned {len(all_word_events)} words acoustically across {len(tts_chunks)} chunk(s) (memory released).")
     return all_word_events if all_word_events else None

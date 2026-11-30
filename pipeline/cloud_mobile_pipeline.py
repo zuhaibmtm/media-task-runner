@@ -4055,8 +4055,12 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         if mid_sub_time >= speech_delay and (not b_times or abs(mid_sub_time - intro_sub_time) >= 22.0):
             b_times.append(f"{mid_sub_time:.1f}")
 
+        import gc
+        gc.collect()
+
         story_cmd_base = [
             sys.executable,
+            "-u",
             os.path.join(HERE, "build_story_video.py"),
             "--scenes", scenes_json_path,
             "--audio", mp3_path,

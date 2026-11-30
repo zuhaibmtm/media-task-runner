@@ -9,6 +9,7 @@ Combines three visual layers in a single fast 1080p FFmpeg encode pass:
 """
 import argparse
 import functools
+import gc
 import glob
 import json
 import math
@@ -101,7 +102,7 @@ def get_audio_duration(ffmpeg_exe, audio_path):
 
 
 def load_scene_video_frames(ffmpeg_exe, video_path, w, h, fps=FPS, max_frames=216):
-    """Decode an MP4 video clip (Google Flow scene or Masked Studio Host) into 1920x1080 RGB PIL frames."""
+    """Stream-decode an MP4 video clip (Google Flow scene or Masked Studio Host) into 1920x1080 RGB PIL frames."""
     if not video_path or not os.path.exists(video_path):
         return []
     cmd = [
@@ -111,14 +112,23 @@ def load_scene_video_frames(ffmpeg_exe, video_path, w, h, fps=FPS, max_frames=21
         "-frames:v", str(max_frames),
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
     ]
-    res = subprocess.run(cmd, capture_output=True)
-    if res.returncode != 0 or not res.stdout:
-        print(f"Note: could not decode scene video {video_path}")
-        return []
     fsize = w * h * 3
-    n = min(max_frames, len(res.stdout) // fsize)
-    frames = [Image.frombytes("RGB", (w, h), res.stdout[i * fsize : (i + 1) * fsize]) for i in range(n)]
-    print(f"Loaded moving video clip: {video_path} ({len(frames)} frames / {len(frames)/fps:.1f}s)")
+    frames = []
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        while len(frames) < max_frames:
+            buf = proc.stdout.read(fsize)
+            if not buf or len(buf) < fsize:
+                break
+            frames.append(Image.frombytes("RGB", (w, h), buf))
+    finally:
+        if proc.stdout:
+            proc.stdout.close()
+        proc.wait()
+    if not frames:
+        print(f"Note: could not decode scene video {video_path}", flush=True)
+        return []
+    print(f"Loaded moving video clip: {video_path} ({len(frames)} frames / {len(frames)/fps:.1f}s)", flush=True)
     return frames
 
 
@@ -381,12 +391,20 @@ def load_bumper_frames(ffmpeg_exe, bumper_path, w, h, fps=FPS):
         "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps}",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
     ]
-    res = subprocess.run(cmd, capture_output=True)
-    if res.returncode != 0 or not res.stdout:
-        return []
     fsize = w * h * 3
-    n = len(res.stdout) // fsize
-    return [Image.frombytes("RGB", (w, h), res.stdout[i * fsize : (i + 1) * fsize]) for i in range(n)]
+    frames = []
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        while True:
+            buf = proc.stdout.read(fsize)
+            if not buf or len(buf) < fsize:
+                break
+            frames.append(Image.frombytes("RGB", (w, h), buf))
+    finally:
+        if proc.stdout:
+            proc.stdout.close()
+        proc.wait()
+    return frames
 
 
 def _resolve_media_path(rel_or_abs: str) -> str:
@@ -460,16 +478,14 @@ def main():
             vpath = _resolve_media_path(s.get("video", ""))
             ipath = _resolve_media_path(s.get("image", ""))
 
-        vframes = []
         if vpath and os.path.exists(vpath):
-            if vpath not in video_cache:
-                video_cache[vpath] = load_scene_video_frames(ffmpeg_exe, vpath, w, h, FPS)
-            vframes = video_cache[vpath]
-
-        if vframes:
-            scene_media.append({"type": "video", "frames": vframes})
-            if first_bg_pil is None and kind == "scene_video":
-                first_bg_pil = vframes[0]
+            # Defer decoding 1080p video frames until the scene becomes active (prevents multi-GB OOM on 7GB cloud runners)
+            scene_media.append({"type": "video", "vpath": vpath, "ipath": ipath, "frames": None})
+            if first_bg_pil is None and kind == "scene_video" and ipath and os.path.exists(ipath):
+                try:
+                    first_bg_pil = Image.open(ipath).convert("RGB").resize((w, h), Image.BILINEAR)
+                except Exception:
+                    pass
         elif ipath and os.path.exists(ipath):
             if ipath not in image_cache:
                 image_cache[ipath] = load_scene_image(ipath, w, h)
@@ -479,6 +495,47 @@ def main():
         else:
             fallback_im = Image.new("RGB", (int(w * 1.24), int(h * 1.24)), (12, 22, 36))
             scene_media.append({"type": "image", "img": fallback_im})
+
+    def _get_media_for_scene(idx: int) -> dict:
+        sm = scene_media[idx]
+        if sm.get("type") == "video" and sm.get("frames") is None:
+            vp = sm.get("vpath", "")
+            if vp not in video_cache:
+                video_cache[vp] = load_scene_video_frames(ffmpeg_exe, vp, w, h, FPS)
+            vframes = video_cache[vp]
+            if vframes:
+                sm["frames"] = vframes
+            else:
+                ip = sm.get("ipath", "")
+                if ip and os.path.exists(ip):
+                    if ip not in image_cache:
+                        image_cache[ip] = load_scene_image(ip, w, h)
+                    sm["type"] = "image"
+                    sm["img"] = image_cache[ip]
+                else:
+                    sm["type"] = "image"
+                    sm["img"] = Image.new("RGB", (int(w * 1.24), int(h * 1.24)), (12, 22, 36))
+        return sm
+
+    def _evict_past_videos(active_idx: int):
+        """Free decoded 1080p RGB frames for any video clip that is no longer referenced at or after active_idx - 1."""
+        needed_vpaths = set()
+        for fut_i in range(max(0, active_idx - 1), len(scene_media)):
+            vp = scene_media[fut_i].get("vpath")
+            if vp:
+                needed_vpaths.add(vp)
+        freed = False
+        for old_i in range(0, max(0, active_idx - 1)):
+            if scene_media[old_i].get("frames") is not None:
+                vp = scene_media[old_i].get("vpath")
+                if vp not in needed_vpaths:
+                    scene_media[old_i]["frames"] = None
+        for vp in list(video_cache.keys()):
+            if vp not in needed_vpaths:
+                del video_cache[vp]
+                freed = True
+        if freed:
+            gc.collect()
 
     if first_bg_pil is None:
         if os.path.exists(DEFAULT_HOST_POSTER):
@@ -649,8 +706,12 @@ def main():
     try:
         for f_idx in range(total_frames):
             t = f_idx / FPS
+            advanced = False
             while s_idx + 1 < len(starts) and t >= starts[s_idx + 1]:
                 s_idx += 1
+                advanced = True
+            if advanced:
+                _evict_past_videos(s_idx)
 
             s_start = starts[s_idx]
             s_end = starts[s_idx + 1] if s_idx + 1 < len(starts) else total_dur
@@ -661,7 +722,7 @@ def main():
             cur_kind = cur_cfg.get("kind", "scene_video")
 
             frame = get_scene_frame(
-                scene_media[s_idx], cur_cfg, prog, elapsed, t, seg_dur, info_ctx, w, h, FPS
+                _get_media_for_scene(s_idx), cur_cfg, prog, elapsed, t, seg_dur, info_ctx, w, h, FPS
             )
 
             # Smooth 0.32s crossfade across major scene changes (instant hard cut between wide/closeup host cameras!)
@@ -671,7 +732,7 @@ def main():
                 if not (prev_kind == "host_studio" and cur_kind == "host_studio"):
                     prev_dur = max(0.1, starts[s_idx] - starts[s_idx - 1])
                     prev_frame = get_scene_frame(
-                        scene_media[s_idx - 1], prev_cfg, 1.0, prev_dur, t, prev_dur, info_ctx, w, h, FPS
+                        _get_media_for_scene(s_idx - 1), prev_cfg, 1.0, prev_dur, t, prev_dur, info_ctx, w, h, FPS
                     )
                     frame = Image.blend(prev_frame, frame, elapsed / 0.32)
 
