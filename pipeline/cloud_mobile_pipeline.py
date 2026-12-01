@@ -3835,8 +3835,10 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
         disc_vid_rel = "pipeline/assets/studio_host/disclaimer_intro_1080p.mp4"
         host_vid_rel = "pipeline/assets/studio_host/masked_host_studio_1080p.mp4"
+        host_matte_rel = "pipeline/assets/studio_host/masked_host_studio_matte_1080p.mp4"
         host_img_rel = "pipeline/assets/studio_host/masked_host_poster.jpg"
         host_vid2_rel = "pipeline/assets/studio_host/masked_host_studio_cam2_1080p.mp4"
+        host_matte2_rel = "pipeline/assets/studio_host/masked_host_studio_cam2_matte_1080p.mp4"
         host_img2_rel = "pipeline/assets/studio_host/masked_host_cam2_poster.jpg"
         has_cam2 = os.path.exists(os.path.join(ROOT, host_vid2_rel))
         itv_tag = (
@@ -3845,18 +3847,38 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             or "DEEP DIVE EXPLAINER"
         )
 
-        def _make_host_entry(start_sec: float, cam_num: int = 1, crop_mode: str = "studio_wide", in_this_video: str = "") -> dict:
+        def _build_host_graphic(mode: str, title: str, sub: str = "", trend_down: bool = False) -> dict:
+            t_up = str(title or "").upper()
+            is_down = trend_down or any(k in t_up for k in ("DROP", "BAN", "CRASH", "FALL", "CUT", "DOWN", "RISK"))
+            return {
+                "mode": mode,
+                "title": str(title or "KEY UPDATE"),
+                "sub": str(sub or ""),
+                "trend_down": is_down,
+                "color": [239, 68, 68] if is_down else [56, 189, 248],
+            }
+
+        def _make_host_entry(
+            start_sec: float,
+            cam_num: int = 1,
+            crop_mode: str = "studio_wide",
+            in_this_video: str = "",
+            host_graphic: dict = None,
+        ) -> dict:
             use_c2 = (cam_num == 2) and has_cam2
             ent = {
                 "start": round(start_sec, 2),
                 "kind": "host_studio",
                 "host_cam": 2 if use_c2 else 1,
                 "video": host_vid2_rel if use_c2 else host_vid_rel,
+                "matte": host_matte2_rel if use_c2 else host_matte_rel,
                 "image": host_img2_rel if use_c2 else host_img_rel,
                 "crop_mode": crop_mode,
             }
             if in_this_video:
                 ent["in_this_video"] = in_this_video
+            if host_graphic:
+                ent["host_graphic"] = host_graphic
             return ent
 
         # Choreograph clean timeline: Disclaimer Video (0..4.03s) -> Masked Host Studio (Cam 1 & Cam 2 Mix) + 6 Uploaded Google Flow Clips
@@ -3901,23 +3923,47 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         )
         print(f"[✓] Script-synced 6 Google Flow scene start times: {scene_starts}")
 
+        intro_stat = str(fact_callouts[0]) if fact_callouts else itv_tag
+        intro_stamp = raw_scenes[0].get("stamp", itv_tag) if raw_scenes else itv_tag
         scene_entries = [
             {
                 "start": 0.0,
                 "kind": "disclaimer_video",
                 "video": disc_vid_rel,
             },
-            _make_host_entry(disc_end, cam_num=1, crop_mode="studio_wide", in_this_video=itv_tag),
-            _make_host_entry(intro_mid, cam_num=2, crop_mode="studio_wide"),
+            _make_host_entry(
+                disc_end,
+                cam_num=1,
+                crop_mode="studio_wide",
+                in_this_video=itv_tag,
+                host_graphic=_build_host_graphic("big_stat", intro_stat, itv_tag),
+            ),
+            _make_host_entry(
+                intro_mid,
+                cam_num=2,
+                crop_mode="studio_wide",
+                host_graphic=_build_host_graphic("neon_chart", intro_stamp, intro_stat),
+            ),
         ]
 
-        # Interleave each script-synced Google Flow clip (~8.4s forward pass) with alternating Mask Man 1 & Mask Man 2 studio cuts
+        # Interleave each script-synced Google Flow clip (~13.5s) with alternating Mask Man 1 & 2 depth-layered studio cuts
         inserted_mid_host = False
         host_beat_counter = 0
+        graphic_modes = ("neon_chart", "big_stat", "neon_box")
         for idx_sc in range(n_scenes):
             sc_st = scene_starts[idx_sc]
+            sc_callout = str(fact_callouts[idx_sc]) if idx_sc < len(fact_callouts) else itv_tag
+            sc_stamp = raw_scenes[idx_sc].get("stamp", itv_tag) if idx_sc < len(raw_scenes) else itv_tag
+
             if not inserted_mid_host and sc_st >= mid_anchor - 4.0:
-                scene_entries.append(_make_host_entry(mid_anchor, cam_num=2, crop_mode="studio_closeup"))
+                scene_entries.append(
+                    _make_host_entry(
+                        mid_anchor,
+                        cam_num=2,
+                        crop_mode="studio_closeup",
+                        host_graphic=_build_host_graphic("neon_box", "THE ONE TECHIE", "SUBSCRIBE FOR FULL UPDATES"),
+                    )
+                )
                 inserted_mid_host = True
                 sc_st = max(sc_st, round(mid_host_end, 2))
 
@@ -3934,25 +3980,52 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             flow_show_dur = min(13.5, slot_span * 0.65)
             rem_host_span = slot_span - flow_show_dur
             if rem_host_span >= 4.0:
-                # Subdivide long host commentary stretches into ~11s multi-camera studio beats alternating Cam 1 and Cam 2
-                n_host_cuts = max(1, min(4, int(round(rem_host_span / 11.5))))
+                # Subdivide long host commentary stretches into ~10s multi-camera studio beats alternating Cam 1/Cam 2 & behind-host graphics
+                n_host_cuts = max(1, min(4, int(round(rem_host_span / 10.5))))
                 cut_dur = rem_host_span / n_host_cuts
                 for hc in range(n_host_cuts):
                     host_cut_t = round(sc_st + flow_show_dur + hc * cut_dur, 2)
                     cam_choice = 2 if ((host_beat_counter + hc) % 2 == 0) else 1
                     crop_choice = "studio_wide" if ((idx_sc + hc) % 2 == 0) else "studio_closeup"
-                    scene_entries.append(_make_host_entry(host_cut_t, cam_num=cam_choice, crop_mode=crop_choice))
+                    g_mode = graphic_modes[(host_beat_counter + hc) % len(graphic_modes)]
+                    g_title = sc_callout if g_mode != "neon_box" else sc_stamp.split("•")[-1].strip()
+                    g_sub = sc_stamp if g_mode == "neon_chart" else sc_callout
+                    scene_entries.append(
+                        _make_host_entry(
+                            host_cut_t,
+                            cam_num=cam_choice,
+                            crop_mode=crop_choice,
+                            host_graphic=_build_host_graphic(g_mode, g_title, g_sub),
+                        )
+                    )
                 host_beat_counter += n_host_cuts
 
         if not inserted_mid_host:
-            scene_entries.append(_make_host_entry(mid_anchor, cam_num=2, crop_mode="studio_closeup"))
+            scene_entries.append(
+                _make_host_entry(
+                    mid_anchor,
+                    cam_num=2,
+                    crop_mode="studio_closeup",
+                    host_graphic=_build_host_graphic("neon_box", "THE ONE TECHIE", "SUBSCRIBE FOR FULL UPDATES"),
+                )
+            )
             scene_entries.sort(key=lambda x: float(x["start"]))
 
-        # Outro: Mask Man 2 (3/4 Podcast B-Cam Wide) -> Mask Man 1 (Front A-Cam Close-Up Sign-Off)
+        # Outro: Mask Man 2 (Neon Chart Summary) -> Mask Man 1 (Glowing CTA Box Sign-Off)
         hw_dur = outro_total * 0.50
         scene_entries.extend([
-            _make_host_entry(outro_start, cam_num=2, crop_mode="studio_wide"),
-            _make_host_entry(outro_start + hw_dur, cam_num=1, crop_mode="studio_closeup"),
+            _make_host_entry(
+                outro_start,
+                cam_num=2,
+                crop_mode="studio_wide",
+                host_graphic=_build_host_graphic("neon_chart", itv_tag, "FULL KEY TAKEAWAYS"),
+            ),
+            _make_host_entry(
+                outro_start + hw_dur,
+                cam_num=1,
+                crop_mode="studio_closeup",
+                host_graphic=_build_host_graphic("neon_box", "COMMENT BELOW", "SUBSCRIBE  •  THE ONE TECHIE TAMIL"),
+            ),
         ])
 
         # Enforce strictly monotonic timestamps

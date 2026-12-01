@@ -30,6 +30,7 @@ from infographic_canvas import (
     ensure_infographic_data,
     load_canvas_font,
     make_dashboard_base,
+    render_behind_host_layer,
     render_comparison_split_frame,
     render_data_dashboard_frame,
     render_disclaimer_frame,
@@ -44,8 +45,10 @@ ACCENT = (56, 189, 248)
 RED = (220, 38, 38)
 
 DEFAULT_HOST_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
+DEFAULT_HOST_MATTE_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_matte_1080p.mp4")
 DEFAULT_HOST_POSTER = os.path.join(HERE, "assets", "studio_host", "masked_host_poster.jpg")
 DEFAULT_HOST_CAM2_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_1080p.mp4")
+DEFAULT_HOST_CAM2_MATTE_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_matte_1080p.mp4")
 DEFAULT_HOST_CAM2_POSTER = os.path.join(HERE, "assets", "studio_host", "masked_host_cam2_poster.jpg")
 DEFAULT_DISCLAIMER_MP4 = os.path.join(HERE, "assets", "studio_host", "disclaimer_intro_1080p.mp4")
 
@@ -134,6 +137,35 @@ def load_scene_video_frames(ffmpeg_exe, video_path, w, h, fps=FPS, max_frames=21
     return frames
 
 
+def load_scene_matte_frames(ffmpeg_exe, matte_path, w, h, fps=FPS, max_frames=216):
+    """Stream-decode a pre-baked grayscale alpha matte MP4 into 1920x1080 'L' PIL frames."""
+    if not matte_path or not os.path.exists(matte_path):
+        return []
+    cmd = [
+        ffmpeg_exe, "-hide_banner", "-loglevel", "error",
+        "-i", matte_path,
+        "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps}",
+        "-frames:v", str(max_frames),
+        "-f", "rawvideo", "-pix_fmt", "gray", "-",
+    ]
+    fsize = w * h
+    frames = []
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        while len(frames) < max_frames:
+            buf = proc.stdout.read(fsize)
+            if not buf or len(buf) < fsize:
+                break
+            frames.append(Image.frombytes("L", (w, h), buf))
+    finally:
+        if proc.stdout:
+            proc.stdout.close()
+        proc.wait()
+    if frames:
+        print(f"Loaded host alpha matte: {matte_path} ({len(frames)} frames)", flush=True)
+    return frames
+
+
 def load_scene_image(path, w, h):
     """Load and cover-scale scene image with extra headroom for Ken Burns motion."""
     im = Image.open(path).convert("RGB")
@@ -181,11 +213,24 @@ def camera_frame(img_hi, motion, prog, w, h, crop_mode="wide"):
     return img_hi.crop((x0, y0, x0 + cw, y0 + ch)).resize((w, h), Image.BILINEAR)
 
 
-def studio_host_frame(frames: list, global_t: float, crop_mode: str, prog: float, w: int, h: int, fps: int = FPS) -> Image.Image:
-    """Render ping-pong looped Masked Studio Host frame with Full-Bleed Wide (1.18x, no black bars) or Close-Up (1.32x) framing."""
+def studio_host_frame(
+    frames: list,
+    global_t: float,
+    crop_mode: str,
+    prog: float,
+    w: int,
+    h: int,
+    fps: int = FPS,
+    matte_frames: list = None,
+    host_graphic: dict = None,
+    elapsed: float = 0.0,
+    seg_dur: float = 4.0,
+) -> Image.Image:
+    """Render ping-pong looped Masked Studio Host with optional 3-layer depth-layered behind-host graphics."""
     n = len(frames)
     is_closeup = crop_mode in ("studio_closeup", "tight")
     if n == 1:
+        idx = 0
         base = frames[0]
     else:
         # Offset phase by 37 frames on close-up cuts so camera switches land on a fresh natural expression
@@ -202,15 +247,22 @@ def studio_host_frame(frames: list, global_t: float, crop_mode: str, prog: float
         ch = h / z
         x0 = (w - cw) * 0.50
         y0 = (h - ch) * 0.36
-        return base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
+    else:
+        # Full-bleed 1.18x base framing removes the 82px top/bottom black letterbox bars with subtle 0.022x breathing drift
+        z = 1.18 + 0.022 * (0.5 - 0.5 * math.cos(math.pi * prog))
+        cw = w / z
+        ch = h / z
+        x0 = (w - cw) * 0.50
+        y0 = (h - ch) * 0.50
 
-    # Full-bleed 1.18x base framing removes the 82px top/bottom black letterbox bars with subtle 0.022x breathing drift
-    z = 1.18 + 0.022 * (0.5 - 0.5 * math.cos(math.pi * prog))
-    cw = w / z
-    ch = h / z
-    x0 = (w - cw) * 0.50
-    y0 = (h - ch) * 0.50
-    return base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
+    bg_layer = base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
+
+    if host_graphic and matte_frames and idx < len(matte_frames):
+        mid_layer = render_behind_host_layer(bg_layer, host_graphic, elapsed, seg_dur, w, h)
+        matte_crop = matte_frames[idx].transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
+        return Image.composite(bg_layer, mid_layer, matte_crop)
+
+    return bg_layer
 
 
 def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, info_ctx, w, h, fps=FPS):
@@ -234,6 +286,10 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
                 w,
                 h,
                 fps,
+                matte_frames=scene_media.get("matte_frames"),
+                host_graphic=scene_cfg.get("host_graphic"),
+                elapsed=elapsed,
+                seg_dur=seg_dur,
             )
         return camera_frame(scene_media["img"], "zoom_in", prog, w, h, crop_mode="wide")
 
@@ -468,6 +524,7 @@ def main():
 
     scene_media = []
     video_cache = {}
+    matte_cache = {}
     image_cache = {}
     first_bg_pil = None
     disclaimer_audio_sources = []
@@ -478,6 +535,7 @@ def main():
             scene_media.append({"type": "synthetic"})
             continue
 
+        mpath = ""
         if kind in ("disclaimer", "disclaimer_video"):
             vpath = _resolve_media_path(s.get("video") or DEFAULT_DISCLAIMER_MP4)
             ipath = ""
@@ -486,8 +544,10 @@ def main():
         elif kind == "host_studio":
             use_cam2 = (s.get("host_cam") == 2) or ("cam2" in str(s.get("video", "")).lower())
             def_v = DEFAULT_HOST_CAM2_MP4 if (use_cam2 and os.path.exists(DEFAULT_HOST_CAM2_MP4)) else DEFAULT_HOST_MP4
+            def_m = DEFAULT_HOST_CAM2_MATTE_MP4 if (use_cam2 and os.path.exists(DEFAULT_HOST_CAM2_MATTE_MP4)) else DEFAULT_HOST_MATTE_MP4
             def_i = DEFAULT_HOST_CAM2_POSTER if (use_cam2 and os.path.exists(DEFAULT_HOST_CAM2_POSTER)) else DEFAULT_HOST_POSTER
             vpath = _resolve_media_path(s.get("video") or def_v)
+            mpath = _resolve_media_path(s.get("matte") or def_m)
             ipath = _resolve_media_path(s.get("image") or def_i)
         else:
             vpath = _resolve_media_path(s.get("video", ""))
@@ -495,7 +555,7 @@ def main():
 
         if vpath and os.path.exists(vpath):
             # Defer decoding 1080p video frames until the scene becomes active (prevents multi-GB OOM on 7GB cloud runners)
-            scene_media.append({"type": "video", "vpath": vpath, "ipath": ipath, "frames": None})
+            scene_media.append({"type": "video", "vpath": vpath, "mpath": mpath, "ipath": ipath, "frames": None, "matte_frames": None})
             if first_bg_pil is None and kind == "scene_video" and ipath and os.path.exists(ipath):
                 try:
                     first_bg_pil = Image.open(ipath).convert("RGB").resize((w, h), Image.BILINEAR)
@@ -520,6 +580,11 @@ def main():
             vframes = video_cache[vp]
             if vframes:
                 sm["frames"] = vframes
+                mp = sm.get("mpath", "")
+                if mp and os.path.exists(mp):
+                    if mp not in matte_cache:
+                        matte_cache[mp] = load_scene_matte_frames(ffmpeg_exe, mp, w, h, FPS)
+                    sm["matte_frames"] = matte_cache[mp]
             else:
                 ip = sm.get("ipath", "")
                 if ip and os.path.exists(ip):

@@ -12,10 +12,11 @@ Note: All dynamic Tamil script subtitles are rendered strictly via native FFmpeg
 Canvas labels use crisp Latin/numeric typography with automatic text truncation & fit guards.
 """
 import functools
+import math
 import os
 import re
 import textwrap
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -504,3 +505,274 @@ def ensure_infographic_data(meta_payload: dict) -> dict:
         "comparison": comparison,
         "takeaways": takeaways,
     }
+
+
+# ---------------------------------------------------------------------------
+# Depth-Layered Behind-the-Host Infotainment Renderers (Layer 2 of 3)
+# ---------------------------------------------------------------------------
+
+def _ease_out_cubic(p: float) -> float:
+    p = max(0.0, min(1.0, float(p)))
+    return 1.0 - (1.0 - p) ** 3
+
+
+def render_behind_host_neon_chart(
+    base_rgb: Image.Image,
+    elapsed: float,
+    seg_dur: float,
+    label: str = "TREND",
+    trend_down: bool = False,
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Reference Style 2: Translucent glowing neon dual-line chart layered behind host head & shoulders."""
+    alpha_in = _ease_out_cubic(elapsed / 0.45)
+    draw_prog = _ease_out_cubic(elapsed / 1.85)
+    if alpha_in <= 0.01:
+        return base_rgb
+
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+
+    # Subtle translucent grid behind shoulders (y: 250..810, x: 140..1780)
+    gx0, gy0, gx1, gy1 = int(w * 0.08), int(h * 0.24), int(w * 0.92), int(h * 0.76)
+    grid_a = int(42 * alpha_in)
+    for col_i in range(13):
+        x = gx0 + int((gx1 - gx0) * col_i / 12.0)
+        od.line([(x, gy0), (x, gy1)], fill=(120, 220, 255, grid_a), width=1)
+    for row_i in range(7):
+        y = gy0 + int((gy1 - gy0) * row_i / 6.0)
+        od.line([(gx0, y), (gx1, y)], fill=(120, 220, 255, grid_a), width=1)
+
+    # Generate smooth dual-line data points spanning across the frame
+    if trend_down:
+        pts1_norm = [0.22, 0.28, 0.25, 0.40, 0.36, 0.58, 0.53, 0.72, 0.68, 0.85]
+        pts2_norm = [0.35, 0.42, 0.38, 0.52, 0.49, 0.67, 0.63, 0.79, 0.76, 0.91]
+        c1 = (248, 113, 113)  # Coral Red
+        c2 = (251, 191, 36)   # Amber
+    else:
+        pts1_norm = [0.84, 0.72, 0.78, 0.61, 0.66, 0.48, 0.54, 0.35, 0.41, 0.16]
+        pts2_norm = [0.90, 0.82, 0.86, 0.74, 0.78, 0.64, 0.68, 0.52, 0.56, 0.30]
+        c1 = (56, 189, 248)   # Neon Cyan
+        c2 = (52, 211, 153)   # Neon Emerald
+
+    def _build_poly(norms):
+        pts = []
+        n = len(norms)
+        for idx, nv in enumerate(norms):
+            px = gx0 + int((gx1 - gx0) * (idx / float(n - 1)))
+            py = gy0 + int((gy1 - gy0) * nv)
+            pts.append((px, py))
+        return pts
+
+    def _slice_poly(pts, prog):
+        if len(pts) < 2 or prog <= 0.0:
+            return []
+        total_segs = len(pts) - 1
+        f_idx = prog * total_segs
+        whole = int(f_idx)
+        frac = f_idx - whole
+        out = pts[: whole + 1]
+        if whole < total_segs and frac > 0.0:
+            x0, y0 = pts[whole]
+            x1, y1 = pts[whole + 1]
+            out.append((int(x0 + (x1 - x0) * frac), int(y0 + (y1 - y0) * frac)))
+        return out
+
+    poly1 = _slice_poly(_build_poly(pts1_norm), draw_prog)
+    poly2 = _slice_poly(_build_poly(pts2_norm), draw_prog)
+
+    # Glow pass
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    for poly, col in ((poly1, c1), (poly2, c2)):
+        if len(poly) >= 2:
+            gd.line(poly, fill=(*col, int(190 * alpha_in)), width=16)
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=9))
+    overlay = Image.alpha_composite(overlay, glow)
+    od = ImageDraw.Draw(overlay)
+
+    # Crisp core neon lines + endpoint arrow/dot
+    for poly, col in ((poly1, c1), (poly2, c2)):
+        if len(poly) >= 2:
+            od.line(poly, fill=(*col, int(235 * alpha_in)), width=5)
+            od.line(poly, fill=(255, 255, 255, int(200 * alpha_in)), width=2)
+            ex, ey = poly[-1]
+            od.ellipse([ex - 8, ey - 8, ex + 8, ey + 8], fill=(255, 255, 255, int(245 * alpha_in)))
+
+    # Crisp floating side metric tag on left/right (outside host head silhouette)
+    clean_lbl = _strip_non_ascii_clean(label, 28).upper()
+    if clean_lbl and alpha_in > 0.2:
+        f_tag = load_canvas_font(26, bold=True)
+        tw = od.textbbox((0, 0), clean_lbl, font=f_tag)[2]
+        tx, ty = gx0 + 18, gy0 + 16
+        od.rounded_rectangle(
+            [tx - 14, ty - 10, tx + tw + 18, ty + 38],
+            radius=10,
+            fill=(8, 16, 30, int(185 * alpha_in)),
+            outline=(*c1, int(210 * alpha_in)),
+            width=2,
+        )
+        od.text((tx, ty), clean_lbl, font=f_tag, fill=(248, 250, 252, int(240 * alpha_in)))
+
+    return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
+
+
+def render_behind_host_big_stat(
+    base_rgb: Image.Image,
+    elapsed: float,
+    big_text: str,
+    sub_text: str = "",
+    accent_color: tuple = (239, 68, 68),
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Reference Style 3: Giant 3D-extruded stat/number typography framed cleanly beside & behind host."""
+    alpha_in = _ease_out_cubic(elapsed / 0.35)
+    if alpha_in <= 0.01:
+        return base_rgb
+
+    txt = _strip_non_ascii_clean(big_text, 26).upper() or "KEY UPDATE"
+    parts = txt.split()
+    if len(parts) >= 2:
+        left_txt = parts[0]
+        right_txt = " ".join(parts[1:])
+        if len(left_txt) <= 2 and len(parts) >= 3:
+            left_txt = " ".join(parts[:2])
+            right_txt = " ".join(parts[2:])
+    else:
+        left_txt = txt
+        right_txt = _strip_non_ascii_clean(sub_text, 20).upper() or "KEY FACT"
+
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+
+    # Place giant 3D stat on left wing (x: 80..740) and bold context on right wing (x: 1180..1840)
+    # so zero characters are blocked by the host's head while slightly tucking behind shoulders
+    f_left, left_txt = _fit_text(od, left_txt, 660, 210, min_size=88, bold=True)
+    f_right, right_txt = _fit_text(od, right_txt, 640, 145, min_size=64, bold=True)
+
+    bl = od.textbbox((0, 0), left_txt, font=f_left)
+    lw, lh = bl[2] - bl[0], bl[3] - bl[1]
+    lx = max(70, 740 - lw)
+    ly = int(h * 0.28)
+
+    br = od.textbbox((0, 0), right_txt, font=f_right)
+    rw, rh = br[2] - br[0], br[3] - br[1]
+    rx = 1180
+    ry = int(h * 0.32)
+
+    a_fill = int(245 * alpha_in)
+    a_shad = int(185 * alpha_in)
+
+    for depth in range(10, 0, -2):
+        od.text((lx + depth, ly + depth), left_txt, font=f_left, fill=(10, 12, 20, a_shad))
+    od.text((lx, ly), left_txt, font=f_left, fill=(*accent_color, a_fill))
+
+    for depth in range(8, 0, -2):
+        od.text((rx + depth, ry + depth), right_txt, font=f_right, fill=(10, 12, 20, a_shad))
+    od.text((rx, ry), right_txt, font=f_right, fill=(248, 250, 252, a_fill))
+
+    if sub_text and len(parts) >= 2:
+        sub_u = _strip_non_ascii_clean(sub_text, 24).upper()
+        f_sub, sub_u = _fit_text(od, sub_u, 620, 38, min_size=22, bold=True)
+        od.text((rx + 4, ry + br[3] + 18), sub_u, font=f_sub, fill=(251, 191, 36, int(235 * alpha_in)))
+
+    return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
+
+
+def render_behind_host_neon_box(
+    base_rgb: Image.Image,
+    elapsed: float,
+    headline: str,
+    sub_text: str = "",
+    border_color: tuple = (56, 189, 248),
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Reference Style 1: Glowing neon rounded callout/CTA box passing behind host with readable left/right wings."""
+    alpha_in = _ease_out_cubic(elapsed / 0.38)
+    if alpha_in <= 0.01:
+        return base_rgb
+
+    title_u = _strip_non_ascii_clean(headline, 24).upper() or "KEY UPDATE"
+    sub_u = _strip_non_ascii_clean(sub_text, 28).upper() or "THE ONE TECHIE"
+
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+
+    bx0, by0, bx1, by1 = int(w * 0.06), int(h * 0.30), int(w * 0.94), int(h * 0.54)
+    # Soft outer neon glow
+    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.rounded_rectangle([bx0, by0, bx1, by1], radius=34, outline=(*border_color, int(220 * alpha_in)), width=18)
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=14))
+    overlay = Image.alpha_composite(overlay, glow)
+    od = ImageDraw.Draw(overlay)
+
+    od.rounded_rectangle(
+        [bx0, by0, bx1, by1],
+        radius=34,
+        fill=(12, 18, 30, int(185 * alpha_in)),
+        outline=(255, 255, 255, int(245 * alpha_in)),
+        width=6,
+    )
+
+    # Left wing (x: 155..730) & Right wing (x: 1200..1765) so zero letters hide behind host's face
+    f_main, title_u = _fit_text(od, title_u, 560, 68, min_size=34, bold=True)
+    bm = od.textbbox((0, 0), title_u, font=f_main)
+    mh = bm[3] - bm[1]
+    my = by0 + ((by1 - by0) - mh) // 2 - 6
+    od.text((bx0 + 48, my), title_u, font=f_main, fill=(255, 255, 255, int(245 * alpha_in)))
+
+    f_sub, sub_u = _fit_text(od, sub_u, 540, 44, min_size=26, bold=True)
+    bs = od.textbbox((0, 0), sub_u, font=f_sub)
+    sw, sh = bs[2] - bs[0], bs[3] - bs[1]
+    sy = by0 + ((by1 - by0) - sh) // 2 - 4
+    od.text((bx1 - 48 - sw, sy), sub_u, font=f_sub, fill=(*border_color, int(245 * alpha_in)))
+
+    return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
+
+
+def render_behind_host_layer(
+    base_rgb: Image.Image,
+    host_graphic: dict,
+    elapsed: float,
+    seg_dur: float,
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Dispatch depth-layered infotainment graphic behind Masked Studio Host."""
+    if not host_graphic:
+        return base_rgb
+    mode = host_graphic.get("mode", "big_stat")
+    title = host_graphic.get("title", "")
+    sub = host_graphic.get("sub", "")
+    if mode == "neon_chart":
+        return render_behind_host_neon_chart(
+            base_rgb,
+            elapsed,
+            seg_dur,
+            label=title or sub or "TREND DATA",
+            trend_down=bool(host_graphic.get("trend_down", False)),
+            w=w,
+            h=h,
+        )
+    if mode == "neon_box":
+        return render_behind_host_neon_box(
+            base_rgb,
+            elapsed,
+            headline=title or "KEY TAKEAWAY",
+            sub_text=sub,
+            w=w,
+            h=h,
+        )
+    return render_behind_host_big_stat(
+        base_rgb,
+        elapsed,
+        big_text=title or "KEY UPDATE",
+        sub_text=sub,
+        accent_color=tuple(host_graphic.get("color", (239, 68, 68))),
+        w=w,
+        h=h,
+    )
