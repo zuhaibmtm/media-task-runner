@@ -859,11 +859,19 @@ def render_behind_host_key_bullets(
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    cards = [
-        (lx0, int(h * 0.20), lx1 - lx0, "01", _strip_non_ascii_clean(title or "KEY FACT", 24).upper(), (56, 189, 248), 0.0),
-        (rx0, int(h * 0.26), rx1 - rx0, "02", _strip_non_ascii_clean(sub_text or "VERIFIED DATA", 24).upper(), (251, 191, 36), 0.45),
-        (lx0, int(h * 0.44), lx1 - lx0, "03", "STAY INFORMED • WATCH NEXT", (52, 211, 153), 0.90),
-    ]
+    if host_cam in (2, 4):
+        # Stack all 3 insight cards cleanly in the wide open left studio space for 3/4 angles
+        cards = [
+            (lx0, int(h * 0.19), lx1 - lx0, "01", _strip_non_ascii_clean(title or "KEY FACT", 26).upper(), (56, 189, 248), 0.0),
+            (lx0, int(h * 0.31), lx1 - lx0, "02", _strip_non_ascii_clean(sub_text or "VERIFIED DATA", 26).upper(), (251, 191, 36), 0.45),
+            (lx0, int(h * 0.43), lx1 - lx0, "03", "STAY INFORMED • WATCH NEXT", (52, 211, 153), 0.90),
+        ]
+    else:
+        cards = [
+            (lx0, int(h * 0.20), lx1 - lx0, "01", _strip_non_ascii_clean(title or "KEY FACT", 24).upper(), (56, 189, 248), 0.0),
+            (rx0, int(h * 0.26), rx1 - rx0, "02", _strip_non_ascii_clean(sub_text or "VERIFIED DATA", 24).upper(), (251, 191, 36), 0.45),
+            (lx0, int(h * 0.44), lx1 - lx0, "03", "STAY INFORMED • WATCH NEXT", (52, 211, 153), 0.90),
+        ]
     f_num = load_canvas_font(26, bold=True)
     for cx, cy, cw, num, txt, col, delay in cards:
         p = _ease_out_cubic((elapsed - delay) / 0.40)
