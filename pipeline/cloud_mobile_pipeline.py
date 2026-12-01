@@ -3834,13 +3834,29 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         print(f"[✓] Generated 16:9 HarfBuzz ASS Subtitles (speech starts at {speech_delay:.2f}s, intro-sub={intro_sub_time:.1f}s, mid-sub={mid_sub_time:.1f}s) -> {story_ass_path}")
 
         disc_vid_rel = "pipeline/assets/studio_host/disclaimer_intro_1080p.mp4"
-        host_vid_rel = "pipeline/assets/studio_host/masked_host_studio_1080p.mp4"
-        host_matte_rel = "pipeline/assets/studio_host/masked_host_studio_matte_1080p.mp4"
-        host_img_rel = "pipeline/assets/studio_host/masked_host_poster.jpg"
-        host_vid2_rel = "pipeline/assets/studio_host/masked_host_studio_cam2_1080p.mp4"
-        host_matte2_rel = "pipeline/assets/studio_host/masked_host_studio_cam2_matte_1080p.mp4"
-        host_img2_rel = "pipeline/assets/studio_host/masked_host_cam2_poster.jpg"
-        has_cam2 = os.path.exists(os.path.join(ROOT, host_vid2_rel))
+        host_cam_rel_map = {
+            1: (
+                "pipeline/assets/studio_host/masked_host_studio_1080p.mp4",
+                "pipeline/assets/studio_host/masked_host_studio_matte_1080p.mp4",
+                "pipeline/assets/studio_host/masked_host_poster.jpg",
+            ),
+            2: (
+                "pipeline/assets/studio_host/masked_host_studio_cam2_1080p.mp4",
+                "pipeline/assets/studio_host/masked_host_studio_cam2_matte_1080p.mp4",
+                "pipeline/assets/studio_host/masked_host_cam2_poster.jpg",
+            ),
+            3: (
+                "pipeline/assets/studio_host/masked_host_studio_cam3_1080p.mp4",
+                "pipeline/assets/studio_host/masked_host_studio_cam3_matte_1080p.mp4",
+                "pipeline/assets/studio_host/masked_host_cam3_poster.jpg",
+            ),
+            4: (
+                "pipeline/assets/studio_host/masked_host_studio_cam4_1080p.mp4",
+                "pipeline/assets/studio_host/masked_host_studio_cam4_matte_1080p.mp4",
+                "pipeline/assets/studio_host/masked_host_cam4_poster.jpg",
+            ),
+        }
+        available_cams = [cid for cid, (vp, _, _) in host_cam_rel_map.items() if os.path.exists(os.path.join(ROOT, vp))] or [1]
         itv_tag = (
             (meta_payload.get("infographic_data") or {}).get("in_this_video_tag")
             or (raw_scenes[0].get("stamp", "DEEP DIVE EXPLAINER").split("•")[0].strip()[:24])
@@ -3865,14 +3881,15 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             in_this_video: str = "",
             host_graphic: dict = None,
         ) -> dict:
-            use_c2 = (cam_num == 2) and has_cam2
+            cid = cam_num if cam_num in available_cams else available_cams[(cam_num - 1) % len(available_cams)]
+            vp, mp, ip = host_cam_rel_map[cid]
             ent = {
                 "start": round(start_sec, 2),
                 "kind": "host_studio",
-                "host_cam": 2 if use_c2 else 1,
-                "video": host_vid2_rel if use_c2 else host_vid_rel,
-                "matte": host_matte2_rel if use_c2 else host_matte_rel,
-                "image": host_img2_rel if use_c2 else host_img_rel,
+                "host_cam": cid,
+                "video": vp,
+                "matte": mp,
+                "image": ip,
                 "crop_mode": crop_mode,
             }
             if in_this_video:
@@ -3985,7 +4002,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 cut_dur = rem_host_span / n_host_cuts
                 for hc in range(n_host_cuts):
                     host_cut_t = round(sc_st + flow_show_dur + hc * cut_dur, 2)
-                    cam_choice = 2 if ((host_beat_counter + hc) % 2 == 0) else 1
+                    cam_choice = available_cams[(host_beat_counter + hc + 1) % len(available_cams)]
                     crop_choice = "studio_wide" if ((idx_sc + hc) % 2 == 0) else "studio_closeup"
                     g_mode = graphic_modes[(host_beat_counter + hc) % len(graphic_modes)]
                     g_title = sc_callout if g_mode != "neon_box" else sc_stamp.split("•")[-1].strip()

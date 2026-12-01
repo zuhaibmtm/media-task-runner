@@ -50,7 +50,20 @@ DEFAULT_HOST_POSTER = os.path.join(HERE, "assets", "studio_host", "masked_host_p
 DEFAULT_HOST_CAM2_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_1080p.mp4")
 DEFAULT_HOST_CAM2_MATTE_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_matte_1080p.mp4")
 DEFAULT_HOST_CAM2_POSTER = os.path.join(HERE, "assets", "studio_host", "masked_host_cam2_poster.jpg")
+DEFAULT_HOST_CAM3_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam3_1080p.mp4")
+DEFAULT_HOST_CAM3_MATTE_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam3_matte_1080p.mp4")
+DEFAULT_HOST_CAM3_POSTER = os.path.join(HERE, "assets", "studio_host", "masked_host_cam3_poster.jpg")
+DEFAULT_HOST_CAM4_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam4_1080p.mp4")
+DEFAULT_HOST_CAM4_MATTE_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam4_matte_1080p.mp4")
+DEFAULT_HOST_CAM4_POSTER = os.path.join(HERE, "assets", "studio_host", "masked_host_cam4_poster.jpg")
 DEFAULT_DISCLAIMER_MP4 = os.path.join(HERE, "assets", "studio_host", "disclaimer_intro_1080p.mp4")
+
+HOST_CAM_ASSETS = {
+    1: (DEFAULT_HOST_MP4, DEFAULT_HOST_MATTE_MP4, DEFAULT_HOST_POSTER),
+    2: (DEFAULT_HOST_CAM2_MP4, DEFAULT_HOST_CAM2_MATTE_MP4, DEFAULT_HOST_CAM2_POSTER),
+    3: (DEFAULT_HOST_CAM3_MP4, DEFAULT_HOST_CAM3_MATTE_MP4, DEFAULT_HOST_CAM3_POSTER),
+    4: (DEFAULT_HOST_CAM4_MP4, DEFAULT_HOST_CAM4_MATTE_MP4, DEFAULT_HOST_CAM4_POSTER),
+}
 
 
 @functools.lru_cache(maxsize=64)
@@ -627,10 +640,10 @@ def main():
             if vpath and os.path.exists(vpath) and has_audio_stream(ffmpeg_exe, vpath):
                 disclaimer_audio_sources.append((float(s.get("start", 0.0)), vpath))
         elif kind == "host_studio":
-            use_cam2 = (s.get("host_cam") == 2) or ("cam2" in str(s.get("video", "")).lower())
-            def_v = DEFAULT_HOST_CAM2_MP4 if (use_cam2 and os.path.exists(DEFAULT_HOST_CAM2_MP4)) else DEFAULT_HOST_MP4
-            def_m = DEFAULT_HOST_CAM2_MATTE_MP4 if (use_cam2 and os.path.exists(DEFAULT_HOST_CAM2_MATTE_MP4)) else DEFAULT_HOST_MATTE_MP4
-            def_i = DEFAULT_HOST_CAM2_POSTER if (use_cam2 and os.path.exists(DEFAULT_HOST_CAM2_POSTER)) else DEFAULT_HOST_POSTER
+            cam_id = int(s.get("host_cam") or (2 if "cam2" in str(s.get("video", "")).lower() else 1))
+            def_v, def_m, def_i = HOST_CAM_ASSETS.get(cam_id, HOST_CAM_ASSETS[1])
+            if not os.path.exists(def_v):
+                def_v, def_m, def_i = HOST_CAM_ASSETS[1]
             vpath = _resolve_media_path(s.get("video") or def_v)
             mpath = _resolve_media_path(s.get("matte") or def_m)
             ipath = _resolve_media_path(s.get("image") or def_i)

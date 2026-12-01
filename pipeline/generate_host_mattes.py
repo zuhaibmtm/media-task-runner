@@ -77,11 +77,13 @@ def main():
     pairs = [
         ("masked_host_studio_1080p.mp4", "masked_host_studio_matte_1080p.mp4"),
         ("masked_host_studio_cam2_1080p.mp4", "masked_host_studio_cam2_matte_1080p.mp4"),
+        ("masked_host_studio_cam3_1080p.mp4", "masked_host_studio_cam3_matte_1080p.mp4"),
+        ("masked_host_studio_cam4_1080p.mp4", "masked_host_studio_cam4_matte_1080p.mp4"),
     ]
     for src_name, dst_name in pairs:
         src_p = os.path.join(STUDIO_DIR, src_name)
         dst_p = os.path.join(STUDIO_DIR, dst_name)
-        if os.path.exists(src_p):
+        if os.path.exists(src_p) and not os.path.exists(dst_p):
             bake_matte(src_p, dst_p, session)
 
 
