@@ -834,13 +834,15 @@ def main():
     if not args.no_sfx and pop_path and os.path.exists(pop_path):
         p_count = 0
         for pi, sc in enumerate(scenes):
-            if sc.get("callout") or sc.get("kind") == "infographic":
-                if p_count >= 12:
+            has_hg = bool(sc.get("host_graphic"))
+            if sc.get("callout") or sc.get("kind") == "infographic" or has_hg:
+                if p_count >= 22:
                     break
-                pop_t = starts[pi] + 0.35
+                pop_t = starts[pi] + (0.25 if has_hg else 0.35)
                 delay_ms = int(round(pop_t * 1000))
+                vol = args.sfx_vol * (0.65 if has_hg else 1.1)
                 cmd.extend(["-i", pop_path])
-                filter_parts.append(f"[{next_idx}:a]volume={min(1.0, args.sfx_vol * 1.1):.2f},adelay={delay_ms}|{delay_ms}[p{p_count}]")
+                filter_parts.append(f"[{next_idx}:a]volume={min(1.0, vol):.2f},adelay={delay_ms}|{delay_ms}[p{p_count}]")
                 mix_labels.append(f"[p{p_count}]")
                 next_idx += 1
                 p_count += 1
@@ -880,6 +882,11 @@ def main():
 
     total_frames = int(total_dur * FPS)
     s_idx = 0
+    chapter_marks = [
+        (float(sc["start"]), str(sc.get("stamp", "")).split("•")[-1].strip()[:26])
+        for sc in scenes
+        if sc.get("kind") == "scene_video" and sc.get("stamp")
+    ]
 
     try:
         for f_idx in range(total_frames):
@@ -937,9 +944,23 @@ def main():
                     frame, cur_cfg, t, total_dur, args.channel, elapsed, w, h, mid_sub_t=args.mid_sub_time
                 )
                 d_bar = ImageDraw.Draw(frame)
+                # Upcoming chapter mini-tease pill (2.6s before each major scene_video chapter)
+                for ch_t, ch_lbl in chapter_marks:
+                    dt_next = ch_t - t
+                    if ch_lbl and 0.4 <= dt_next <= 3.0 and cur_kind == "host_studio":
+                        f_nxt = load_canvas_font(17, bold=True)
+                        nxt_txt = f"NEXT  •  {ch_lbl.upper()}"
+                        ntw = d_bar.textbbox((0, 0), nxt_txt, font=f_nxt)[2]
+                        d_bar.rounded_rectangle([38, 22, 38 + ntw + 38, 56], radius=17, fill=(10, 16, 30), outline=ACCENT, width=2)
+                        d_bar.text((57, 29), nxt_txt, font=f_nxt, fill=ACCENT)
+                        break
+
                 bar_w = int(w * min(1.0, t / max(0.1, total_dur)))
-                d_bar.rectangle([0, h - 6, w, h], fill=(15, 23, 42))
-                d_bar.rectangle([0, h - 6, bar_w, h], fill=AMBER)
+                d_bar.rectangle([0, h - 7, w, h], fill=(15, 23, 42))
+                d_bar.rectangle([0, h - 7, bar_w, h], fill=AMBER)
+                for ch_t, _ in chapter_marks:
+                    tx = int(w * min(0.995, max(0.005, ch_t / max(0.1, total_dur))))
+                    d_bar.rectangle([tx - 2, h - 7, tx + 2, h], fill=(248, 250, 252) if tx <= bar_w else (51, 65, 85))
 
             proc.stdin.write(frame.tobytes())
     finally:

@@ -500,6 +500,9 @@ Return ONLY valid JSON with keys:
   "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <unique dynamic pose, hand gesture, and body angle matching the topic>, bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" on the left with thick black outline and glowing yellow and red colors, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
+  "host_beats": [
+    { "before": "OLD STAT", "after": "NEW STAT", "before_pct": 0.45, "after_pct": 0.82, "trend": "up", "myth": "SHORT RUMOR CLAIM", "fact": "SHORT OFFICIAL TRUTH", "bullets": ["POINT 1", "POINT 2", "POINT 3"], "warning": "1 CRITICAL MISTAKE" }
+  ],
   "scenes": [
     { "stamp": "ACT 3 • MAIN DATA", "motion": "drama_push", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 1 for the event/data>" },
     { "stamp": "ACT 4 • RULE CHANGE", "motion": "pan_right", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, authentic human emotion, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 2 for affected people/rule>" },
@@ -2248,16 +2251,22 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
             return frames[idx]
         return cam_frame(media["img"], motion, prog)
 
-    # Load permanent 3.0s Masked Studio Host vertical opener mixing Cam 1 (Front) & Cam 2 (3/4 Angle) for Shorts/Reels
+    # Load permanent 3.0s Masked Studio Host vertical opener mixing Cam 1 & Cam 2 with pre-baked mattes for 2s depth-layered hook
     host_reel_mp4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
+    host_reel_m1 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_matte_1080p.mp4")
     host_reel_cam2_mp4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_1080p.mp4")
-    host_hook_frames = []
-    host_hook_cam2_frames = []
+    host_reel_m2 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_matte_1080p.mp4")
+    host_hook_frames, host_hook_m1 = [], []
+    host_hook_cam2_frames, host_hook_m2 = [], []
     crop_h = int(round((H * 0.78) / 2.0)) * 2
     pad_y = int(round((H * 0.11) / 2.0)) * 2
     vf_host = f"crop=iw:ih-168:0:84,scale=-1:{crop_h},crop={W}:{crop_h}:(iw-{W})*0.50:0,pad={W}:{H}:0:{pad_y}:color=#080E18,fps={FPS}"
     fsize_h = W * H * 3
-    for h_mp4, target_list in ((host_reel_mp4, host_hook_frames), (host_reel_cam2_mp4, host_hook_cam2_frames)):
+    fsize_m = W * H
+    for h_mp4, m_mp4, target_list, target_m in (
+        (host_reel_mp4, host_reel_m1, host_hook_frames, host_hook_m1),
+        (host_reel_cam2_mp4, host_reel_m2, host_hook_cam2_frames, host_hook_m2),
+    ):
         if os.path.exists(h_mp4):
             res_h = subprocess.run(
                 [ffmpeg_bin_pre, "-hide_banner", "-loglevel", "error", "-i", h_mp4, "-vf", vf_host, "-frames:v", "60", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
@@ -2266,21 +2275,45 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
             if res_h.returncode == 0 and len(res_h.stdout) >= fsize_h:
                 nh = len(res_h.stdout) // fsize_h
                 target_list.extend([Image.frombytes("RGB", (W, H), res_h.stdout[i * fsize_h : (i + 1) * fsize_h]) for i in range(nh)])
+        if os.path.exists(m_mp4):
+            res_m = subprocess.run(
+                [ffmpeg_bin_pre, "-hide_banner", "-loglevel", "error", "-i", m_mp4, "-vf", vf_host, "-frames:v", "60", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                capture_output=True,
+            )
+            if res_m.returncode == 0 and len(res_m.stdout) >= fsize_m:
+                nm = len(res_m.stdout) // fsize_m
+                target_m.extend([Image.frombytes("L", (W, H), res_m.stdout[i * fsize_m : (i + 1) * fsize_m]) for i in range(nm)])
 
     n_frames = max(1, int(total_dur * FPS))
     hook_dur = 3.0 if (host_hook_frames and total_dur >= 9.0) else 0.0
     n_sc = max(1, len(v_media))
     body_dur = max(1.0, total_dur - hook_dur)
     sc_dur = body_dur / n_sc
+    reel_hook_stat = (left_txt.strip() or "ALERT").upper()[:14]
     for f_idx in range(n_frames):
         t = f_idx / FPS
         if t < hook_dur:
-            active_hook = host_hook_cam2_frames if (t >= hook_dur * 0.5 and host_hook_cam2_frames) else host_hook_frames
+            use_c2 = (t >= hook_dur * 0.5 and bool(host_hook_cam2_frames))
+            active_hook = host_hook_cam2_frames if use_c2 else host_hook_frames
+            active_m = host_hook_m2 if (use_c2 and host_hook_m2) else host_hook_m1
             nh = len(active_hook)
             cyc = 2 * (nh - 1) if nh > 1 else 1
             pos = f_idx % cyc
             hi = pos if pos < nh else (cyc - pos)
             fr = active_hook[hi]
+            if active_m and hi < len(active_m) and t >= 0.25:
+                # 2-second visual shock stat layered behind Masked Man's head in 9:16 vertical space
+                mid_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                md = ImageDraw.Draw(mid_ov)
+                f_big = load_canvas_font(120, bold=True)
+                bw_s = md.textbbox((0, 0), reel_hook_stat, font=f_big)
+                sx = (W - (bw_s[2] - bw_s[0])) // 2
+                sy = int(H * 0.085)
+                for dp in range(8, 0, -2):
+                    md.text((sx + dp, sy + dp), reel_hook_stat, font=f_big, fill=(10, 12, 20, 195))
+                md.text((sx, sy), reel_hook_stat, font=f_big, fill=(239, 68, 68, 245))
+                mid_rgb = Image.alpha_composite(fr.convert("RGBA"), mid_ov).convert("RGB")
+                fr = Image.composite(fr, mid_rgb, active_m[hi])
         else:
             bt = t - hook_dur
             s_idx = min(n_sc - 1, int(bt / sc_dur))
@@ -2968,6 +3001,7 @@ def run_draft_stage(issue_number: int):
         "thumbnail_prompt": thumb_prompt_raw,
         "reel_script_tamil": plan.get("reel_script_tamil", ""),
         "fact_callouts": fact_callouts,
+        "host_beats": plan.get("host_beats", []),
         "infographic_data": plan.get("infographic_data", {}),
         "scenes": scenes_list,
         "pinned_comment": (
@@ -3980,14 +4014,16 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             ),
         ]
 
-        # Interleave each script-synced Google Flow clip (~13.5s) with alternating Mask Man 1 & 2 depth-layered studio cuts
+        # Interleave each script-synced Google Flow clip (~13.5s) with alternating Mask Man 1-4 depth-layered studio cuts
         inserted_mid_host = False
         host_beat_counter = 0
-        graphic_modes = ("neon_chart", "bar_compare", "big_stat", "key_bullets", "neon_box")
+        host_beats = meta_payload.get("host_beats") or []
+        graphic_modes = ("neon_chart", "bar_compare", "big_stat", "key_bullets", "myth_vs_fact", "warning_alert", "neon_box")
         for idx_sc in range(n_scenes):
             sc_st = scene_starts[idx_sc]
             sc_callout = str(fact_callouts[idx_sc]) if idx_sc < len(fact_callouts) else itv_tag
             sc_stamp = raw_scenes[idx_sc].get("stamp", itv_tag) if idx_sc < len(raw_scenes) else itv_tag
+            beat = host_beats[idx_sc] if idx_sc < len(host_beats) and isinstance(host_beats[idx_sc], dict) else {}
 
             if not inserted_mid_host and sc_st >= mid_anchor - 4.0:
                 scene_entries.append(
@@ -4010,26 +4046,50 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             slot_span = max(6.0, next_boundary - sc_st)
             scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", True)})
 
-            # Let each Google Flow clip play across a rich ~13.5s smooth slow-motion forward pass before cutting back to Mask Man 1 & 2
+            # Let each Google Flow clip play across a rich ~13.5s smooth slow-motion forward pass before cutting back to Mask Man 1-4
             flow_show_dur = min(13.5, slot_span * 0.65)
             rem_host_span = slot_span - flow_show_dur
             if rem_host_span >= 4.0:
-                # Subdivide long host commentary stretches into ~10s multi-camera studio beats alternating Cam 1/Cam 2 & behind-host graphics
                 n_host_cuts = max(1, min(4, int(round(rem_host_span / 10.5))))
                 cut_dur = rem_host_span / n_host_cuts
                 for hc in range(n_host_cuts):
                     host_cut_t = round(sc_st + flow_show_dur + hc * cut_dur, 2)
                     cam_choice = available_cams[(host_beat_counter + hc + 1) % len(available_cams)]
                     crop_choice = "studio_wide" if ((idx_sc + hc) % 2 == 0) else "studio_closeup"
-                    g_mode = graphic_modes[(host_beat_counter + hc) % len(graphic_modes)]
-                    g_title = sc_callout if g_mode != "neon_box" else sc_stamp.split("•")[-1].strip()
-                    g_sub = sc_stamp if g_mode == "neon_chart" else sc_callout
+                    # Pin Act 5 (idx_sc==3) to myth_vs_fact and Act 8 (idx_sc==5) to warning_alert on first cut
+                    if hc == 0 and idx_sc == 3:
+                        g_mode = "myth_vs_fact"
+                    elif hc == 0 and idx_sc == 5:
+                        g_mode = "warning_alert"
+                    else:
+                        g_mode = graphic_modes[(host_beat_counter + hc) % len(graphic_modes)]
+
+                    if g_mode == "bar_compare":
+                        g_title = beat.get("after") or sc_callout
+                        g_sub = beat.get("before") or sc_stamp.split("•")[-1].strip()
+                    elif g_mode == "myth_vs_fact":
+                        g_title = beat.get("fact") or sc_callout
+                        g_sub = beat.get("myth") or "UNVERIFIED RUMOR"
+                    elif g_mode == "warning_alert":
+                        g_title = beat.get("warning") or sc_callout
+                        g_sub = "VERIFY OFFICIAL SOURCE"
+                    else:
+                        g_title = sc_callout if g_mode != "neon_box" else sc_stamp.split("•")[-1].strip()
+                        g_sub = sc_stamp if g_mode == "neon_chart" else sc_callout
+
+                    hg = _build_host_graphic(g_mode, g_title, g_sub, trend_down=(str(beat.get("trend", "")).lower() == "down"))
+                    if g_mode == "bar_compare" and beat:
+                        hg["before_pct"] = float(beat.get("before_pct", 0.45))
+                        hg["after_pct"] = float(beat.get("after_pct", 0.85))
+                    if g_mode == "key_bullets" and isinstance(beat.get("bullets"), list) and beat["bullets"]:
+                        hg["bullets"] = beat["bullets"][:3]
+
                     scene_entries.append(
                         _make_host_entry(
                             host_cut_t,
                             cam_num=cam_choice,
                             crop_mode=crop_choice,
-                            host_graphic=_build_host_graphic(g_mode, g_title, g_sub),
+                            host_graphic=hg,
                         )
                     )
                 host_beat_counter += n_host_cuts

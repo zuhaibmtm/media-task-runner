@@ -786,6 +786,8 @@ def render_behind_host_bar_compare(
     title: str,
     sub_text: str = "",
     trend_down: bool = False,
+    before_pct: float = 0.48,
+    after_pct: float = None,
     host_cam: int = 1,
     w: int = 1920,
     h: int = 1080,
@@ -818,7 +820,8 @@ def render_behind_host_bar_compare(
     bar_x0, bar_y0 = lx0 + 22, cy0 + 130
     bar_w = lw - 44
     od.rounded_rectangle([bar_x0, bar_y0, bar_x0 + bar_w, bar_y0 + 34], radius=10, fill=(30, 41, 59, int(220 * alpha_in)))
-    fill_l = max(16, int(bar_w * 0.48 * bar_prog))
+    b_ratio = max(0.08, min(1.0, float(before_pct or 0.48)))
+    fill_l = max(16, int(bar_w * b_ratio * bar_prog))
     od.rounded_rectangle([bar_x0, bar_y0, bar_x0 + fill_l, bar_y0 + 34], radius=10, fill=(56, 189, 248, int(240 * alpha_in)))
 
     # Right card: AFTER / CURRENT IMPACT
@@ -838,7 +841,7 @@ def render_behind_host_bar_compare(
     bar_rx0 = rx0 + 22
     bar_rw = rw - 44
     od.rounded_rectangle([bar_rx0, bar_y0, bar_rx0 + bar_rw, bar_y0 + 34], radius=10, fill=(30, 41, 59, int(220 * alpha_in)))
-    pct_r = 0.24 if trend_down else 0.88
+    pct_r = max(0.08, min(1.0, float(after_pct))) if after_pct is not None else (0.24 if trend_down else 0.88)
     fill_r = max(16, int(bar_rw * pct_r * bar_prog))
     od.rounded_rectangle([bar_rx0, bar_y0, bar_rx0 + fill_r, bar_y0 + 34], radius=10, fill=(*c_right, int(245 * alpha_in)))
 
@@ -850,6 +853,7 @@ def render_behind_host_key_bullets(
     elapsed: float,
     title: str,
     sub_text: str = "",
+    bullets: list = None,
     host_cam: int = 1,
     w: int = 1920,
     h: int = 1080,
@@ -859,18 +863,22 @@ def render_behind_host_key_bullets(
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
+    b_list = [str(x).strip() for x in (bullets or []) if str(x).strip()]
+    b1 = _strip_non_ascii_clean(b_list[0] if len(b_list) > 0 else (title or "KEY FACT"), 26).upper()
+    b2 = _strip_non_ascii_clean(b_list[1] if len(b_list) > 1 else (sub_text or "VERIFIED DATA"), 26).upper()
+    b3 = _strip_non_ascii_clean(b_list[2] if len(b_list) > 2 else "CHECK DETAILS BELOW", 26).upper()
+
     if host_cam in (2, 4):
-        # Stack all 3 insight cards cleanly in the wide open left studio space for 3/4 angles
         cards = [
-            (lx0, int(h * 0.19), lx1 - lx0, "01", _strip_non_ascii_clean(title or "KEY FACT", 26).upper(), (56, 189, 248), 0.0),
-            (lx0, int(h * 0.31), lx1 - lx0, "02", _strip_non_ascii_clean(sub_text or "VERIFIED DATA", 26).upper(), (251, 191, 36), 0.45),
-            (lx0, int(h * 0.43), lx1 - lx0, "03", "STAY INFORMED • WATCH NEXT", (52, 211, 153), 0.90),
+            (lx0, int(h * 0.19), lx1 - lx0, "01", b1, (56, 189, 248), 0.0),
+            (lx0, int(h * 0.31), lx1 - lx0, "02", b2, (251, 191, 36), 0.45),
+            (lx0, int(h * 0.43), lx1 - lx0, "03", b3, (52, 211, 153), 0.90),
         ]
     else:
         cards = [
-            (lx0, int(h * 0.20), lx1 - lx0, "01", _strip_non_ascii_clean(title or "KEY FACT", 24).upper(), (56, 189, 248), 0.0),
-            (rx0, int(h * 0.26), rx1 - rx0, "02", _strip_non_ascii_clean(sub_text or "VERIFIED DATA", 24).upper(), (251, 191, 36), 0.45),
-            (lx0, int(h * 0.44), lx1 - lx0, "03", "STAY INFORMED • WATCH NEXT", (52, 211, 153), 0.90),
+            (lx0, int(h * 0.20), lx1 - lx0, "01", b1, (56, 189, 248), 0.0),
+            (rx0, int(h * 0.26), rx1 - rx0, "02", b2, (251, 191, 36), 0.45),
+            (lx0, int(h * 0.44), lx1 - lx0, "03", b3, (52, 211, 153), 0.90),
         ]
     f_num = load_canvas_font(26, bold=True)
     for cx, cy, cw, num, txt, col, delay in cards:
@@ -890,6 +898,101 @@ def render_behind_host_key_bullets(
         od.text((x_draw + 25, cy + 29), num, font=f_num, fill=(10, 14, 24, int(250 * p)))
         f_txt, txt_fit = _fit_text(od, txt, cw - 96, 28, min_size=18, bold=True)
         od.text((x_draw + 80, cy + 28), txt_fit, font=f_txt, fill=(248, 250, 252, int(245 * p)))
+
+    return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
+
+
+def render_behind_host_myth_fact(
+    base_rgb: Image.Image,
+    elapsed: float,
+    myth_text: str,
+    fact_text: str,
+    host_cam: int = 1,
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Style 6: MYTH (Red) vs FACT (Emerald) rumor-busting cards behind host."""
+    p_m = _ease_out_cubic(elapsed / 0.38)
+    p_f = _ease_out_cubic((elapsed - 0.35) / 0.38)
+    if p_m <= 0.01:
+        return base_rgb
+
+    lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    f_hdr = load_canvas_font(22, bold=True)
+
+    m_u = _strip_non_ascii_clean(myth_text or "RUMOR CLAIM", 28).upper()
+    f_u = _strip_non_ascii_clean(fact_text or "VERIFIED TRUTH", 28).upper()
+
+    if host_cam in (2, 4):
+        m_box = [lx0, int(h * 0.20), lx1, int(h * 0.39)]
+        f_box = [lx0, int(h * 0.43), lx1, int(h * 0.62)]
+    else:
+        m_box = [lx0, int(h * 0.25), lx1, int(h * 0.54)]
+        f_box = [rx0, int(h * 0.25), rx1, int(h * 0.54)]
+
+    # Myth Card (Coral Red)
+    od.rounded_rectangle(m_box, radius=18, fill=(26, 12, 18, int(222 * p_m)), outline=(239, 68, 68, int(235 * p_m)), width=3)
+    od.rounded_rectangle([m_box[0], m_box[1], m_box[0] + 12, m_box[3]], radius=6, fill=(239, 68, 68, int(245 * p_m)))
+    od.text((m_box[0] + 28, m_box[1] + 20), "MYTH  •  RUMOR", font=f_hdr, fill=(248, 113, 113, int(245 * p_m)))
+    fm, m_u = _fit_text(od, m_u, (m_box[2] - m_box[0]) - 54, 34, 20, True)
+    od.text((m_box[0] + 28, m_box[1] + 64), m_u, font=fm, fill=(255, 255, 255, int(245 * p_m)))
+
+    # Fact Card (Emerald)
+    if p_f > 0.02:
+        od.rounded_rectangle(f_box, radius=18, fill=(10, 26, 22, int(222 * p_f)), outline=(52, 211, 153, int(235 * p_f)), width=3)
+        od.rounded_rectangle([f_box[0], f_box[1], f_box[0] + 12, f_box[3]], radius=6, fill=(52, 211, 153, int(245 * p_f)))
+        od.text((f_box[0] + 28, f_box[1] + 20), "FACT  •  OFFICIAL", font=f_hdr, fill=(52, 211, 153, int(245 * p_f)))
+        ff, f_u = _fit_text(od, f_u, (f_box[2] - f_box[0]) - 54, 34, 20, True)
+        od.text((f_box[0] + 28, f_box[1] + 64), f_u, font=ff, fill=(255, 255, 255, int(248 * p_f)))
+
+    return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
+
+
+def render_behind_host_warning_alert(
+    base_rgb: Image.Image,
+    elapsed: float,
+    warning_title: str,
+    sub_text: str = "",
+    host_cam: int = 1,
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Style 7: Pulsing Amber/Red AVOID THIS MISTAKE warning frame behind host."""
+    alpha_in = _ease_out_cubic(elapsed / 0.35)
+    if alpha_in <= 0.01:
+        return base_rgb
+    pulse = 0.75 + 0.25 * math.sin(elapsed * 5.0)
+    lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+
+    bx0, by0, bx1, by1 = int(w * 0.05), int(h * 0.29), int(w * 0.95), int(h * 0.55)
+    od.rounded_rectangle(
+        [bx0, by0, bx1, by1],
+        radius=28,
+        fill=(28, 14, 12, int(205 * alpha_in)),
+        outline=(251, 191, 36, int(240 * alpha_in * pulse)),
+        width=5,
+    )
+    f_hdr = load_canvas_font(22, bold=True)
+    w_u = _strip_non_ascii_clean(warning_title or "AVOID THIS MISTAKE", 26).upper()
+    s_u = _strip_non_ascii_clean(sub_text or "VERIFY OFFICIAL SOURCE", 26).upper()
+
+    od.text((bx0 + 44, by0 + 28), "!  CRITICAL WARNING", font=f_hdr, fill=(251, 191, 36, int(245 * alpha_in)))
+    if host_cam in (2, 4):
+        f_m, w_u = _fit_text(od, w_u, max(320, lx1 - (bx0 + 44)), 50, 26, True)
+        od.text((bx0 + 44, by0 + 68), w_u, font=f_m, fill=(255, 255, 255, int(248 * alpha_in)))
+        f_s, s_u = _fit_text(od, s_u, max(320, lx1 - (bx0 + 44)), 30, 18, True)
+        od.text((bx0 + 44, by0 + 134), s_u, font=f_s, fill=(248, 113, 113, int(245 * alpha_in)))
+    else:
+        f_m, w_u = _fit_text(od, w_u, max(320, lx1 - (bx0 + 44)), 52, 26, True)
+        od.text((bx0 + 44, by0 + 70), w_u, font=f_m, fill=(255, 255, 255, int(248 * alpha_in)))
+        r_w = max(320, (bx1 - 44) - rx0)
+        f_s, s_u = _fit_text(od, s_u, r_w, 36, 20, True)
+        bs = od.textbbox((0, 0), s_u, font=f_s)
+        od.text((bx1 - 44 - (bs[2] - bs[0]), by0 + 76), s_u, font=f_s, fill=(248, 113, 113, int(245 * alpha_in)))
 
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
 
@@ -938,6 +1041,8 @@ def render_behind_host_layer(
             title=title or "NEW IMPACT",
             sub_text=sub or "BASELINE",
             trend_down=is_down,
+            before_pct=float(host_graphic.get("before_pct", 0.48)),
+            after_pct=host_graphic.get("after_pct"),
             host_cam=host_cam,
             w=w,
             h=h,
@@ -948,6 +1053,27 @@ def render_behind_host_layer(
             elapsed,
             title=title or "KEY POINT",
             sub_text=sub or "VERIFIED DATA",
+            bullets=host_graphic.get("bullets"),
+            host_cam=host_cam,
+            w=w,
+            h=h,
+        )
+    if mode == "myth_vs_fact":
+        return render_behind_host_myth_fact(
+            base_rgb,
+            elapsed,
+            myth_text=sub or "UNVERIFIED RUMOR",
+            fact_text=title or "OFFICIAL FACT",
+            host_cam=host_cam,
+            w=w,
+            h=h,
+        )
+    if mode == "warning_alert":
+        return render_behind_host_warning_alert(
+            base_rgb,
+            elapsed,
+            warning_title=title or "AVOID THIS MISTAKE",
+            sub_text=sub or "VERIFY OFFICIAL SOURCE",
             host_cam=host_cam,
             w=w,
             h=h,
