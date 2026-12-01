@@ -225,6 +225,7 @@ def studio_host_frame(
     host_graphic: dict = None,
     elapsed: float = 0.0,
     seg_dur: float = 4.0,
+    host_cam: int = 1,
 ) -> Image.Image:
     """Render ping-pong looped Masked Studio Host with optional 3-layer depth-layered behind-host graphics."""
     n = len(frames)
@@ -258,7 +259,7 @@ def studio_host_frame(
     bg_layer = base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
 
     if host_graphic and matte_frames and idx < len(matte_frames):
-        mid_layer = render_behind_host_layer(bg_layer, host_graphic, elapsed, seg_dur, w, h)
+        mid_layer = render_behind_host_layer(bg_layer, host_graphic, elapsed, seg_dur, host_cam, w, h)
         matte_crop = matte_frames[idx].transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
         return Image.composite(bg_layer, mid_layer, matte_crop)
 
@@ -290,6 +291,7 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
                 host_graphic=scene_cfg.get("host_graphic"),
                 elapsed=elapsed,
                 seg_dur=seg_dur,
+                host_cam=int(scene_cfg.get("host_cam", 1)),
             )
         return camera_frame(scene_media["img"], "zoom_in", prog, w, h, crop_mode="wide")
 

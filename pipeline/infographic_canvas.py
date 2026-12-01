@@ -516,16 +516,26 @@ def _ease_out_cubic(p: float) -> float:
     return 1.0 - (1.0 - p) ** 3
 
 
+def _wing_bounds(host_cam: int, w: int) -> tuple:
+    """Return (left_x0, left_x1, right_x0, right_x1) safe zones outside the host's head silhouette."""
+    if host_cam == 2:
+        # Mask Man 2 sits slightly right-of-center (head ~ x: 920..1260) -> huge open left studio space!
+        return (72, 840, 1340, w - 64)
+    # Mask Man 1 is dead-center (head ~ x: 730..1190) -> symmetric left & right wings
+    return (72, 680, 1240, w - 72)
+
+
 def render_behind_host_neon_chart(
     base_rgb: Image.Image,
     elapsed: float,
     seg_dur: float,
     label: str = "TREND",
     trend_down: bool = False,
+    host_cam: int = 1,
     w: int = 1920,
     h: int = 1080,
 ) -> Image.Image:
-    """Reference Style 2: Translucent glowing neon dual-line chart layered behind host head & shoulders."""
+    """Style 1: Translucent glowing neon dual-line chart with data nodes & glass header behind host."""
     alpha_in = _ease_out_cubic(elapsed / 0.45)
     draw_prog = _ease_out_cubic(elapsed / 1.85)
     if alpha_in <= 0.01:
@@ -534,9 +544,9 @@ def render_behind_host_neon_chart(
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    # Subtle translucent grid behind shoulders (y: 250..810, x: 140..1780)
-    gx0, gy0, gx1, gy1 = int(w * 0.08), int(h * 0.24), int(w * 0.92), int(h * 0.76)
-    grid_a = int(42 * alpha_in)
+    # Subtle translucent grid behind shoulders
+    gx0, gy0, gx1, gy1 = int(w * 0.07), int(h * 0.23), int(w * 0.93), int(h * 0.77)
+    grid_a = int(46 * alpha_in)
     for col_i in range(13):
         x = gx0 + int((gx1 - gx0) * col_i / 12.0)
         od.line([(x, gy0), (x, gy1)], fill=(120, 220, 255, grid_a), width=1)
@@ -544,17 +554,18 @@ def render_behind_host_neon_chart(
         y = gy0 + int((gy1 - gy0) * row_i / 6.0)
         od.line([(gx0, y), (gx1, y)], fill=(120, 220, 255, grid_a), width=1)
 
-    # Generate smooth dual-line data points spanning across the frame
     if trend_down:
-        pts1_norm = [0.22, 0.28, 0.25, 0.40, 0.36, 0.58, 0.53, 0.72, 0.68, 0.85]
-        pts2_norm = [0.35, 0.42, 0.38, 0.52, 0.49, 0.67, 0.63, 0.79, 0.76, 0.91]
-        c1 = (248, 113, 113)  # Coral Red
-        c2 = (251, 191, 36)   # Amber
+        pts1_norm = [0.22, 0.28, 0.25, 0.40, 0.36, 0.58, 0.53, 0.72, 0.68, 0.86]
+        pts2_norm = [0.35, 0.42, 0.38, 0.52, 0.49, 0.67, 0.63, 0.79, 0.76, 0.92]
+        c1 = (248, 113, 113)
+        c2 = (251, 191, 36)
+        badge_txt = "DOWNWARD TREND"
     else:
         pts1_norm = [0.84, 0.72, 0.78, 0.61, 0.66, 0.48, 0.54, 0.35, 0.41, 0.16]
         pts2_norm = [0.90, 0.82, 0.86, 0.74, 0.78, 0.64, 0.68, 0.52, 0.56, 0.30]
-        c1 = (56, 189, 248)   # Neon Cyan
-        c2 = (52, 211, 153)   # Neon Emerald
+        c1 = (56, 189, 248)
+        c2 = (52, 211, 153)
+        badge_txt = "LIVE DATA TREND"
 
     def _build_poly(norms):
         pts = []
@@ -582,38 +593,48 @@ def render_behind_host_neon_chart(
     poly1 = _slice_poly(_build_poly(pts1_norm), draw_prog)
     poly2 = _slice_poly(_build_poly(pts2_norm), draw_prog)
 
+    # Translucent area fill under primary trend line
+    if len(poly1) >= 2:
+        area_poly = poly1 + [(poly1[-1][0], gy1), (poly1[0][0], gy1)]
+        od.polygon(area_poly, fill=(*c1, int(34 * alpha_in)))
+
     # Glow pass
     glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
     for poly, col in ((poly1, c1), (poly2, c2)):
         if len(poly) >= 2:
-            gd.line(poly, fill=(*col, int(190 * alpha_in)), width=16)
+            gd.line(poly, fill=(*col, int(195 * alpha_in)), width=16)
     glow = glow.filter(ImageFilter.GaussianBlur(radius=9))
     overlay = Image.alpha_composite(overlay, glow)
     od = ImageDraw.Draw(overlay)
 
-    # Crisp core neon lines + endpoint arrow/dot
+    # Crisp neon lines + vertex nodes
     for poly, col in ((poly1, c1), (poly2, c2)):
         if len(poly) >= 2:
             od.line(poly, fill=(*col, int(235 * alpha_in)), width=5)
-            od.line(poly, fill=(255, 255, 255, int(200 * alpha_in)), width=2)
+            od.line(poly, fill=(255, 255, 255, int(205 * alpha_in)), width=2)
+            for vx, vy in poly[:-1]:
+                od.ellipse([vx - 5, vy - 5, vx + 5, vy + 5], fill=(*col, int(235 * alpha_in)), outline=(255, 255, 255, int(220 * alpha_in)), width=1)
             ex, ey = poly[-1]
-            od.ellipse([ex - 8, ey - 8, ex + 8, ey + 8], fill=(255, 255, 255, int(245 * alpha_in)))
+            od.ellipse([ex - 9, ey - 9, ex + 9, ey + 9], fill=(255, 255, 255, int(250 * alpha_in)), outline=(*c1, int(255 * alpha_in)), width=2)
 
-    # Crisp floating side metric tag on left/right (outside host head silhouette)
+    # Clean glassmorphic header card in upper-left safe zone
     clean_lbl = _strip_non_ascii_clean(label, 28).upper()
     if clean_lbl and alpha_in > 0.2:
         f_tag = load_canvas_font(26, bold=True)
+        f_sub = load_canvas_font(16, bold=True)
         tw = od.textbbox((0, 0), clean_lbl, font=f_tag)[2]
-        tx, ty = gx0 + 18, gy0 + 16
+        cw = max(290, tw + 44)
+        cx, cy = gx0 + 14, gy0 - 16
         od.rounded_rectangle(
-            [tx - 14, ty - 10, tx + tw + 18, ty + 38],
-            radius=10,
-            fill=(8, 16, 30, int(185 * alpha_in)),
-            outline=(*c1, int(210 * alpha_in)),
+            [cx, cy, cx + cw, cy + 76],
+            radius=14,
+            fill=(8, 16, 30, int(205 * alpha_in)),
+            outline=(*c1, int(220 * alpha_in)),
             width=2,
         )
-        od.text((tx, ty), clean_lbl, font=f_tag, fill=(248, 250, 252, int(240 * alpha_in)))
+        od.text((cx + 18, cy + 12), badge_txt, font=f_sub, fill=(*c1, int(240 * alpha_in)))
+        od.text((cx + 18, cy + 34), clean_lbl, font=f_tag, fill=(248, 250, 252, int(245 * alpha_in)))
 
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
 
@@ -624,15 +645,16 @@ def render_behind_host_big_stat(
     big_text: str,
     sub_text: str = "",
     accent_color: tuple = (239, 68, 68),
+    host_cam: int = 1,
     w: int = 1920,
     h: int = 1080,
 ) -> Image.Image:
-    """Reference Style 3: Giant 3D-extruded stat/number typography framed cleanly beside & behind host."""
+    """Style 2: Giant 3D-extruded stat on left wing + crisp label & frosted pill on right wing (zero overlap)."""
     alpha_in = _ease_out_cubic(elapsed / 0.35)
     if alpha_in <= 0.01:
         return base_rgb
 
-    txt = _strip_non_ascii_clean(big_text, 26).upper() or "KEY UPDATE"
+    txt = _strip_non_ascii_clean(big_text, 28).upper() or "KEY UPDATE"
     parts = txt.split()
     if len(parts) >= 2:
         left_txt = parts[0]
@@ -644,39 +666,61 @@ def render_behind_host_big_stat(
         left_txt = txt
         right_txt = _strip_non_ascii_clean(sub_text, 20).upper() or "KEY FACT"
 
+    # Count-up animation on numeric left_txt (e.g. 23% -> 0%..23%)
+    if any(ch.isdigit() for ch in left_txt) and elapsed < 1.1:
+        m_num = re.match(r"^([£$€₹+]?)(\d{1,4})([%KMB+xX]?)$", left_txt.replace(",", ""))
+        if m_num:
+            left_txt = _animate_stat_str(left_txt, _ease_out_cubic(elapsed / 1.0))
+
+    lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
+    l_max_w = lx1 - lx0
+    r_max_w = rx1 - rx0
+
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    # Place giant 3D stat on left wing (x: 80..740) and bold context on right wing (x: 1180..1840)
-    # so zero characters are blocked by the host's head while slightly tucking behind shoulders
-    f_left, left_txt = _fit_text(od, left_txt, 660, 210, min_size=88, bold=True)
-    f_right, right_txt = _fit_text(od, right_txt, 640, 145, min_size=64, bold=True)
+    f_left, left_txt = _fit_text(od, left_txt, l_max_w - 20, 195, min_size=76, bold=True)
+    f_right, right_txt = _fit_text(od, right_txt, r_max_w - 20, 118, min_size=52, bold=True)
 
     bl = od.textbbox((0, 0), left_txt, font=f_left)
-    lw, lh = bl[2] - bl[0], bl[3] - bl[1]
-    lx = max(70, 740 - lw)
-    ly = int(h * 0.28)
+    lw = bl[2] - bl[0]
+    lx = lx0 + max(0, (l_max_w - lw) // 2)
+    ly = int(h * 0.25)
 
     br = od.textbbox((0, 0), right_txt, font=f_right)
-    rw, rh = br[2] - br[0], br[3] - br[1]
-    rx = 1180
-    ry = int(h * 0.32)
+    rw = br[2] - br[0]
+    rx = rx0
+    ry = int(h * 0.27)
 
-    a_fill = int(245 * alpha_in)
-    a_shad = int(185 * alpha_in)
+    a_fill = int(248 * alpha_in)
+    a_shad = int(190 * alpha_in)
 
+    # 3D extruded left stat
     for depth in range(10, 0, -2):
         od.text((lx + depth, ly + depth), left_txt, font=f_left, fill=(10, 12, 20, a_shad))
     od.text((lx, ly), left_txt, font=f_left, fill=(*accent_color, a_fill))
 
+    # 3D extruded right headline
     for depth in range(8, 0, -2):
         od.text((rx + depth, ry + depth), right_txt, font=f_right, fill=(10, 12, 20, a_shad))
     od.text((rx, ry), right_txt, font=f_right, fill=(248, 250, 252, a_fill))
 
-    if sub_text and len(parts) >= 2:
-        sub_u = _strip_non_ascii_clean(sub_text, 24).upper()
-        f_sub, sub_u = _fit_text(od, sub_u, 620, 38, min_size=22, bold=True)
-        od.text((rx + 4, ry + br[3] + 18), sub_u, font=f_sub, fill=(251, 191, 36, int(235 * alpha_in)))
+    # Clean frosted pill strictly BELOW right_txt using br[3] + 28px clearance (zero overlap!)
+    pill_label = _strip_non_ascii_clean(sub_text, 26).upper() if (sub_text and len(parts) >= 2) else "VERIFIED UPDATE"
+    if pill_label:
+        f_sub, pill_label = _fit_text(od, pill_label, r_max_w - 44, 30, min_size=20, bold=True)
+        bs = od.textbbox((0, 0), pill_label, font=f_sub)
+        sw = bs[2] - bs[0]
+        py0 = ry + br[3] + 28
+        pw = min(r_max_w, sw + 40)
+        od.rounded_rectangle(
+            [rx, py0, rx + pw, py0 + 52],
+            radius=12,
+            fill=(10, 16, 30, int(215 * alpha_in)),
+            outline=(251, 191, 36, int(225 * alpha_in)),
+            width=2,
+        )
+        od.text((rx + 20, py0 + 11), pill_label, font=f_sub, fill=(251, 191, 36, int(245 * alpha_in)))
 
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
 
@@ -687,22 +731,23 @@ def render_behind_host_neon_box(
     headline: str,
     sub_text: str = "",
     border_color: tuple = (56, 189, 248),
+    host_cam: int = 1,
     w: int = 1920,
     h: int = 1080,
 ) -> Image.Image:
-    """Reference Style 1: Glowing neon rounded callout/CTA box passing behind host with readable left/right wings."""
+    """Style 3: Glowing neon rounded banner passing behind host with clean left/right wings."""
     alpha_in = _ease_out_cubic(elapsed / 0.38)
     if alpha_in <= 0.01:
         return base_rgb
 
     title_u = _strip_non_ascii_clean(headline, 24).upper() or "KEY UPDATE"
-    sub_u = _strip_non_ascii_clean(sub_text, 28).upper() or "THE ONE TECHIE"
+    sub_u = _strip_non_ascii_clean(sub_text, 26).upper() or "THE ONE TECHIE"
 
+    lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    bx0, by0, bx1, by1 = int(w * 0.06), int(h * 0.30), int(w * 0.94), int(h * 0.54)
-    # Soft outer neon glow
+    bx0, by0, bx1, by1 = int(w * 0.05), int(h * 0.30), int(w * 0.95), int(h * 0.54)
     glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
     gd.rounded_rectangle([bx0, by0, bx1, by1], radius=34, outline=(*border_color, int(220 * alpha_in)), width=18)
@@ -713,23 +758,130 @@ def render_behind_host_neon_box(
     od.rounded_rectangle(
         [bx0, by0, bx1, by1],
         radius=34,
-        fill=(12, 18, 30, int(185 * alpha_in)),
+        fill=(12, 18, 30, int(190 * alpha_in)),
         outline=(255, 255, 255, int(245 * alpha_in)),
         width=6,
     )
 
-    # Left wing (x: 155..730) & Right wing (x: 1200..1765) so zero letters hide behind host's face
-    f_main, title_u = _fit_text(od, title_u, 560, 68, min_size=34, bold=True)
+    l_w = max(320, lx1 - (bx0 + 44))
+    f_main, title_u = _fit_text(od, title_u, l_w, 60, min_size=30, bold=True)
     bm = od.textbbox((0, 0), title_u, font=f_main)
     mh = bm[3] - bm[1]
     my = by0 + ((by1 - by0) - mh) // 2 - 6
-    od.text((bx0 + 48, my), title_u, font=f_main, fill=(255, 255, 255, int(245 * alpha_in)))
+    od.text((bx0 + 44, my), title_u, font=f_main, fill=(255, 255, 255, int(248 * alpha_in)))
 
-    f_sub, sub_u = _fit_text(od, sub_u, 540, 44, min_size=26, bold=True)
+    r_w = max(320, (bx1 - 44) - rx0)
+    f_sub, sub_u = _fit_text(od, sub_u, r_w, 38, min_size=22, bold=True)
     bs = od.textbbox((0, 0), sub_u, font=f_sub)
     sw, sh = bs[2] - bs[0], bs[3] - bs[1]
     sy = by0 + ((by1 - by0) - sh) // 2 - 4
-    od.text((bx1 - 48 - sw, sy), sub_u, font=f_sub, fill=(*border_color, int(245 * alpha_in)))
+    od.text((bx1 - 44 - sw, sy), sub_u, font=f_sub, fill=(*border_color, int(248 * alpha_in)))
+
+    return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
+
+
+def render_behind_host_bar_compare(
+    base_rgb: Image.Image,
+    elapsed: float,
+    title: str,
+    sub_text: str = "",
+    trend_down: bool = False,
+    host_cam: int = 1,
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Style 4: Animated Before vs. After horizontal comparison bars on left & right wings."""
+    alpha_in = _ease_out_cubic(elapsed / 0.40)
+    bar_prog = _ease_out_cubic(elapsed / 1.35)
+    if alpha_in <= 0.01:
+        return base_rgb
+
+    lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+
+    # Left card: BEFORE / BASELINE
+    cy0, cy1 = int(h * 0.25), int(h * 0.56)
+    lw = lx1 - lx0
+    od.rounded_rectangle(
+        [lx0, cy0, lx1, cy1],
+        radius=18,
+        fill=(10, 18, 34, int(215 * alpha_in)),
+        outline=(56, 189, 248, int(210 * alpha_in)),
+        width=2,
+    )
+    f_hdr = load_canvas_font(22, bold=True)
+    f_lbl, lbl_l = _fit_text(od, _strip_non_ascii_clean(sub_text or "PREVIOUS BASELINE", 26).upper(), lw - 44, 34, 20, True)
+    od.text((lx0 + 22, cy0 + 20), "BEFORE  •  BASELINE", font=f_hdr, fill=(56, 189, 248, int(240 * alpha_in)))
+    od.text((lx0 + 22, cy0 + 56), lbl_l, font=f_lbl, fill=(248, 250, 252, int(245 * alpha_in)))
+
+    bar_x0, bar_y0 = lx0 + 22, cy0 + 130
+    bar_w = lw - 44
+    od.rounded_rectangle([bar_x0, bar_y0, bar_x0 + bar_w, bar_y0 + 34], radius=10, fill=(30, 41, 59, int(220 * alpha_in)))
+    fill_l = max(16, int(bar_w * 0.48 * bar_prog))
+    od.rounded_rectangle([bar_x0, bar_y0, bar_x0 + fill_l, bar_y0 + 34], radius=10, fill=(56, 189, 248, int(240 * alpha_in)))
+
+    # Right card: AFTER / CURRENT IMPACT
+    rw = rx1 - rx0
+    c_right = (239, 68, 68) if trend_down else (52, 211, 153)
+    od.rounded_rectangle(
+        [rx0, cy0, rx1, cy1],
+        radius=18,
+        fill=(10, 18, 34, int(215 * alpha_in)),
+        outline=(*c_right, int(220 * alpha_in)),
+        width=2,
+    )
+    f_lbl_r, lbl_r = _fit_text(od, _strip_non_ascii_clean(title or "NEW IMPACT", 26).upper(), rw - 44, 34, 20, True)
+    od.text((rx0 + 22, cy0 + 20), "AFTER  •  NEW REALITY", font=f_hdr, fill=(*c_right, int(245 * alpha_in)))
+    od.text((rx0 + 22, cy0 + 56), lbl_r, font=f_lbl_r, fill=(248, 250, 252, int(248 * alpha_in)))
+
+    bar_rx0 = rx0 + 22
+    bar_rw = rw - 44
+    od.rounded_rectangle([bar_rx0, bar_y0, bar_rx0 + bar_rw, bar_y0 + 34], radius=10, fill=(30, 41, 59, int(220 * alpha_in)))
+    pct_r = 0.24 if trend_down else 0.88
+    fill_r = max(16, int(bar_rw * pct_r * bar_prog))
+    od.rounded_rectangle([bar_rx0, bar_y0, bar_rx0 + fill_r, bar_y0 + 34], radius=10, fill=(*c_right, int(245 * alpha_in)))
+
+    return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
+
+
+def render_behind_host_key_bullets(
+    base_rgb: Image.Image,
+    elapsed: float,
+    title: str,
+    sub_text: str = "",
+    host_cam: int = 1,
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Style 5: Staggered 3-point frosted glass insight cards sliding in beside & behind host."""
+    lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+
+    cards = [
+        (lx0, int(h * 0.20), lx1 - lx0, "01", _strip_non_ascii_clean(title or "KEY FACT", 24).upper(), (56, 189, 248), 0.0),
+        (rx0, int(h * 0.26), rx1 - rx0, "02", _strip_non_ascii_clean(sub_text or "VERIFIED DATA", 24).upper(), (251, 191, 36), 0.45),
+        (lx0, int(h * 0.44), lx1 - lx0, "03", "STAY INFORMED • WATCH NEXT", (52, 211, 153), 0.90),
+    ]
+    f_num = load_canvas_font(26, bold=True)
+    for cx, cy, cw, num, txt, col, delay in cards:
+        p = _ease_out_cubic((elapsed - delay) / 0.40)
+        if p <= 0.02:
+            continue
+        slide_x = int((1.0 - p) * (-40 if cx == lx0 else 40))
+        x_draw = cx + slide_x
+        od.rounded_rectangle(
+            [x_draw, cy, x_draw + cw, cy + 88],
+            radius=16,
+            fill=(10, 18, 34, int(215 * p)),
+            outline=(*col, int(225 * p)),
+            width=2,
+        )
+        od.ellipse([x_draw + 16, cy + 20, x_draw + 64, cy + 68], fill=(*col, int(235 * p)))
+        od.text((x_draw + 25, cy + 29), num, font=f_num, fill=(10, 14, 24, int(250 * p)))
+        f_txt, txt_fit = _fit_text(od, txt, cw - 96, 28, min_size=18, bold=True)
+        od.text((x_draw + 80, cy + 28), txt_fit, font=f_txt, fill=(248, 250, 252, int(245 * p)))
 
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
 
@@ -739,6 +891,7 @@ def render_behind_host_layer(
     host_graphic: dict,
     elapsed: float,
     seg_dur: float,
+    host_cam: int = 1,
     w: int = 1920,
     h: int = 1080,
 ) -> Image.Image:
@@ -748,13 +901,15 @@ def render_behind_host_layer(
     mode = host_graphic.get("mode", "big_stat")
     title = host_graphic.get("title", "")
     sub = host_graphic.get("sub", "")
+    is_down = bool(host_graphic.get("trend_down", False))
     if mode == "neon_chart":
         return render_behind_host_neon_chart(
             base_rgb,
             elapsed,
             seg_dur,
             label=title or sub or "TREND DATA",
-            trend_down=bool(host_graphic.get("trend_down", False)),
+            trend_down=is_down,
+            host_cam=host_cam,
             w=w,
             h=h,
         )
@@ -764,6 +919,28 @@ def render_behind_host_layer(
             elapsed,
             headline=title or "KEY TAKEAWAY",
             sub_text=sub,
+            host_cam=host_cam,
+            w=w,
+            h=h,
+        )
+    if mode == "bar_compare":
+        return render_behind_host_bar_compare(
+            base_rgb,
+            elapsed,
+            title=title or "NEW IMPACT",
+            sub_text=sub or "BASELINE",
+            trend_down=is_down,
+            host_cam=host_cam,
+            w=w,
+            h=h,
+        )
+    if mode == "key_bullets":
+        return render_behind_host_key_bullets(
+            base_rgb,
+            elapsed,
+            title=title or "KEY POINT",
+            sub_text=sub or "VERIFIED DATA",
+            host_cam=host_cam,
             w=w,
             h=h,
         )
@@ -773,6 +950,7 @@ def render_behind_host_layer(
         big_text=title or "KEY UPDATE",
         sub_text=sub,
         accent_color=tuple(host_graphic.get("color", (239, 68, 68))),
+        host_cam=host_cam,
         w=w,
         h=h,
     )

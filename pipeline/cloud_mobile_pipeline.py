@@ -3949,7 +3949,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         # Interleave each script-synced Google Flow clip (~13.5s) with alternating Mask Man 1 & 2 depth-layered studio cuts
         inserted_mid_host = False
         host_beat_counter = 0
-        graphic_modes = ("neon_chart", "big_stat", "neon_box")
+        graphic_modes = ("neon_chart", "bar_compare", "big_stat", "key_bullets", "neon_box")
         for idx_sc in range(n_scenes):
             sc_st = scene_starts[idx_sc]
             sc_callout = str(fact_callouts[idx_sc]) if idx_sc < len(fact_callouts) else itv_tag
