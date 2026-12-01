@@ -484,8 +484,8 @@ STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER)
    - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
    - "image_prompt": MUST start with this EXACT prefix followed by a colon and the specific photorealistic live-action scene description:
      "16:9 widescreen cinematic live-action footage, photorealistic, <specific lighting e.g. natural daylight / warm desk lamp lighting / dramatic overcast lighting>, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific live-action shot description>"
-4. "thumbnail_prompt": MUST be written for Google Flow using the creator's saved Masked Man character in this EXACT format:
-   "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right looking expressively toward the camera, bold giant 3D headline text \"<TAMIL + ENGLISH HEADLINE>\" on the left with thick black outline and glowing yellow and red colors, realistic background featuring <topic-specific photorealistic landmarks/visuals>, high-contrast commercial thumbnail composition."
+4. "thumbnail_prompt": MUST be written for Google Flow using the creator's saved Masked Man character with a DYNAMIC, TOPIC-MATCHED POSE (vary the pose every video — NEVER use a plain static stare; choose from pointing left toward the headline, holding a topic prop like a passport/smartphone/laptop, shocked hands raised near head, skeptical arms-crossed 3/4 angle, warning stop-hand palm forward, or investigative hand-on-chin lean) in this EXACT format:
+   "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <SPECIFIC DYNAMIC POSE, BODY ANGLE, HAND GESTURE & EYE EXPRESSION>, bold giant 3D headline text \"<TAMIL + ENGLISH HEADLINE>\" on the left with thick black outline and glowing yellow and red colors, realistic background featuring <topic-specific photorealistic landmarks/visuals>, high-contrast commercial thumbnail composition."
 5. "fact_callouts": Array of 6 short uppercase English data/number highlights (max 34 chars each) matching Scenes 1 to 6 in exact order.
 
 Return ONLY valid JSON with keys:
@@ -497,7 +497,7 @@ Return ONLY valid JSON with keys:
   "thumbnail_right_text": "MANDATORY HIGH-CTR WORD IN NATIVE TAMIL SCRIPT (தமிழ் எழுத்துகளில்) ending with '?' or '!': The LAST word of the thumbnail headline MUST be written in Tamil characters directly relevant to the event (e.g. 'முடக்கமா?', 'தாக்குதலா?', 'உண்மையா?', 'சிக்கல்?', 'எச்சரிக்கை!', 'முடிவு?', 'பயமா?', 'ஆபத்தா?'). NEVER use plain English words like 'ATTACK?' or 'UPDATE?'. For example: 'DWP CYBER ' + 'முடக்கமா?' -> 'DWP CYBER முடக்கமா?'",
   "thumbnail_tamil_hook": "2-3 word catchy Tamil hook in Tamil script (e.g. முழு உண்மை என்ன?, புதிய விதி அமல், யாருக்கு பாதிப்பு?)",
   "video_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Master visual summary of the topic>",
-  "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right looking expressively toward the camera, bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" on the left with thick black outline and glowing yellow and red colors, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
+  "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <unique dynamic pose, hand gesture, and body angle matching the topic>, bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" on the left with thick black outline and glowing yellow and red colors, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
   "scenes": [
@@ -2848,9 +2848,20 @@ def run_draft_stage(issue_number: int):
     plan["thumbnail_right_text"] = right_h
     hook_en = f"{left_h.strip()} {right_h}".strip()
 
+    thumbnail_poses = [
+        "angled 3/4 toward the left, pointing urgently with his right index finger directly at the giant headline text with wide-eyed urgency",
+        "leaning forward dramatically with both hands raised near the sides of his head in shocked disbelief, eyes wide open",
+        "standing in a confident 3/4 side profile with arms crossed over his chest and one eyebrow raised skeptically toward the camera",
+        "holding his palm forward in a dramatic 'STOP / WARNING' gesture toward the viewer with intense focused eyes",
+        "leaning in with one hand resting thoughtfully on his chin in an investigative detective pose, squinting slightly at the data",
+        "holding a smartphone/document folder angled toward the camera in one hand while gesturing emphatically with the other hand",
+        "turning slightly over his shoulder from a dynamic side angle, looking sharply back toward the camera with a dramatic rim light",
+    ]
+    selected_pose = thumbnail_poses[int(issue_number) % len(thumbnail_poses)]
+
     default_thumb_prompt = (
         f"16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: "
-        f"Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right looking expressively toward the camera, "
+        f"Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right {selected_pose}, "
         f"bold giant 3D headline text \"{hook_en}\" on the left with thick black outline and glowing yellow and red colors, "
         f"realistic dramatic background featuring visual elements for '{plan.get('title', topic_input[:70])}', high-contrast commercial thumbnail composition."
     )
@@ -2858,12 +2869,18 @@ def run_draft_stage(issue_number: int):
     if not thumb_prompt_raw:
         thumb_prompt_raw = default_thumb_prompt
     else:
-        # Strip any legacy cartoon/animated wording and ensure Masked Man character instruction for Google Flow is present
+        # Strip any legacy cartoon/animated wording and replace generic static stare with this issue's distinct pose
         thumb_prompt_raw = re.sub(r"\b(3D\s+animated|animated|cartoon|illustrated)\b", "photorealistic", thumb_prompt_raw, flags=re.IGNORECASE)
+        thumb_prompt_raw = re.sub(
+            r"looking expressively toward the camera",
+            selected_pose,
+            thumb_prompt_raw,
+            flags=re.IGNORECASE,
+        )
         if "masked man" not in thumb_prompt_raw.lower() and "face mask" not in thumb_prompt_raw.lower():
             thumb_prompt_raw = (
                 f"16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: "
-                f"Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right, "
+                f"Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right {selected_pose}, "
                 f"{thumb_prompt_raw}"
             )
         elif "16:9" not in thumb_prompt_raw:
