@@ -415,12 +415,13 @@ def draw_overlays_rgb(
         d.text((cx0 + 24, cy0 + 12), "KEY FACT  •  HIGHLIGHT", font=f_tag, fill=ACCENT)
         d.text((cx0 + 24, cy0 + 38), c_str, font=f_val, fill=(255, 255, 255))
 
-    # 5. Top Subscribe CTA Pill (at spoken mid-video cue AND final 10s sign-off)
+    # 5. Sleek Animated YouTube Subscribe Card (at spoken mid-video cue AND final 10s sign-off)
     mid_start = mid_sub_t if mid_sub_t > 0 else (total_dur * 0.48)
     show_mid = total_dur > 30 and (mid_start <= t <= mid_start + 8.5)
     show_outro = total_dur > 18 and t >= (total_dur - 10.0)
     if show_mid or show_outro:
         if show_mid:
+            t_local = t - mid_start
             if t < mid_start + 0.45:
                 ease = (t - mid_start) / 0.45
             elif t > mid_start + 8.05:
@@ -428,21 +429,103 @@ def draw_overlays_rgb(
             else:
                 ease = 1.0
         else:
-            ease = min(1.0, (t - (total_dur - 10.0)) / 0.45)
+            t_local = t - (total_dur - 10.0)
+            ease = min(1.0, t_local / 0.45)
         ease = max(0.0, min(1.0, ease))
-        offset = int((1.0 - ease) * 80)
-        f_sub = load_canvas_font(23, bold=True)
-        f_btn = load_canvas_font(19, bold=True)
-        txt = f"Subscribe to {channel_name}"
-        tw = d.textbbox((0, 0), txt, font=f_sub)[2]
-        pw = tw + 205
-        px0, py0 = (w - pw) // 2, 24 - offset
-        d.rounded_rectangle([px0, py0, px0 + pw, py0 + 52], radius=26, fill=(10, 15, 28), outline=AMBER, width=2)
-        d.text((px0 + 26, py0 + 12), txt, font=f_sub, fill=TEXT)
-        d.rounded_rectangle([px0 + pw - 156, py0 + 8, px0 + pw - 12, py0 + 44], radius=18, fill=RED)
-        d.text((px0 + pw - 134, py0 + 14), "SUBSCRIBE", font=f_btn, fill=TEXT)
+        offset = int((1.0 - ease) * 95)
+
+        pw, ph = 610, 68
+        px0, py0 = (w - pw) // 2, 22 - offset
+
+        # Soft drop shadow + dark glassmorphic card with subtle cyan-amber accent border
+        card_ov = Image.new("RGBA", (pw + 20, ph + 20), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(card_ov)
+        cd.rounded_rectangle([10, 14, 10 + pw, 14 + ph], radius=34, fill=(0, 0, 0, 115))
+        cd.rounded_rectangle([10, 10, 10 + pw, 10 + ph], radius=34, fill=(10, 16, 30, 232), outline=(56, 189, 248, 220), width=2)
+
+        # Left circular Masked Man avatar
+        av = _get_subscribe_avatar(48)
+        if av is not None:
+            card_ov.paste(av, (20, 20), av)
+        else:
+            cd.ellipse([20, 20, 68, 68], fill=(220, 38, 38, 255))
+
+        # Channel name + verified blue checkmark badge + tagline
+        f_ch = load_canvas_font(21, bold=True)
+        f_tag = load_canvas_font(14, bold=True)
+        f_btn = load_canvas_font(17, bold=True)
+        ch_u = channel_name.upper()
+        cd.text((80, 20), ch_u, font=f_ch, fill=(248, 250, 252, 250))
+        ch_w = cd.textbbox((0, 0), ch_u, font=f_ch)[2]
+        vx, vy = 80 + ch_w + 8, 23
+        cd.ellipse([vx, vy, vx + 18, vy + 18], fill=(56, 189, 248, 255))
+        cd.line([(vx + 4, vy + 9), (vx + 8, vy + 13), (vx + 14, vy + 5)], fill=(255, 255, 255, 255), width=2)
+        cd.text((80, 47), "TECH  •  AI  •  GLOBAL EXPLAINERS", font=f_tag, fill=(148, 163, 184, 245))
+
+        # Interactive SUBSCRIBE -> SUBSCRIBED button + ringing golden bell icon
+        clicked = t_local >= 1.65
+        btn_x0, btn_y0, btn_x1, btn_y1 = 10 + pw - 196, 10 + 13, 10 + pw - 16, 10 + ph - 13
+        if not clicked:
+            cd.rounded_rectangle([btn_x0, btn_y0, btn_x1, btn_y1], radius=21, fill=(239, 68, 68, 255))
+            # Subtle white highlight pulse right before click
+            if 1.30 <= t_local < 1.65:
+                cd.rounded_rectangle([btn_x0, btn_y0, btn_x1, btn_y1], radius=21, outline=(255, 255, 255, 210), width=2)
+            bw_txt = cd.textbbox((0, 0), "SUBSCRIBE", font=f_btn)[2]
+            cd.text((btn_x0 + ((btn_x1 - btn_x0) - bw_txt) // 2, btn_y0 + 11), "SUBSCRIBE", font=f_btn, fill=(255, 255, 255, 255))
+        else:
+            # Click ripple burst (1.65s..2.05s)
+            if t_local < 2.05:
+                rp = (t_local - 1.65) / 0.40
+                rad = int(8 + 26 * rp)
+                ra = int(200 * (1.0 - rp))
+                cx_r, cy_r = (btn_x0 + btn_x1) // 2, (btn_y0 + btn_y1) // 2
+                cd.ellipse([cx_r - rad, cy_r - rad, cx_r + rad, cy_r + rad], outline=(251, 191, 36, ra), width=3)
+
+            cd.rounded_rectangle([btn_x0, btn_y0, btn_x1, btn_y1], radius=21, fill=(30, 41, 59, 255), outline=(251, 191, 36, 220), width=2)
+            # Vector golden notification bell icon on right side of button
+            ring_ang = 0.0
+            if t_local < 2.85:
+                ring_ang = math.sin((t_local - 1.65) * 24.0) * 3.0
+            bx_c = btn_x0 + 26 + int(ring_ang)
+            by_c = btn_y0 + 21
+            cd.polygon(
+                [(bx_c - 7, by_c + 5), (bx_c + 7, by_c + 5), (bx_c + 5, by_c - 5), (bx_c - 5, by_c - 5)],
+                fill=(251, 191, 36, 255),
+            )
+            cd.pieslice([bx_c - 5, by_c - 9, bx_c + 5, by_c + 1], 180, 360, fill=(251, 191, 36, 255))
+            cd.ellipse([bx_c - 2, by_c + 5, bx_c + 2, by_c + 9], fill=(251, 191, 36, 255))
+            cd.text((btn_x0 + 42, btn_y0 + 11), "SUBSCRIBED", font=f_btn, fill=(248, 250, 252, 255))
+
+        rgba_base = frame_rgb.convert("RGBA")
+        rgba_base.alpha_composite(card_ov, dest=(px0 - 10, py0 - 10))
+        frame_rgb = rgba_base.convert("RGB")
 
     return frame_rgb
+
+
+@functools.lru_cache(maxsize=4)
+def _get_subscribe_avatar(size: int = 48):
+    """Build a crisp circular Masked Man avatar badge for the Subscribe CTA card."""
+    if not os.path.exists(DEFAULT_HOST_POSTER):
+        return None
+    try:
+        im = Image.open(DEFAULT_HOST_POSTER).convert("RGB")
+        iw, ih = im.size
+        # Tight center-upper crop around the Masked Man's face & mask
+        side = int(min(iw, ih) * 0.56)
+        x0 = (iw - side) // 2
+        y0 = int(ih * 0.08)
+        face = im.crop((x0, y0, x0 + side, y0 + side)).resize((size, size), Image.LANCZOS).convert("RGBA")
+        mask = Image.new("L", (size, size), 0)
+        md = ImageDraw.Draw(mask)
+        md.ellipse([1, 1, size - 2, size - 2], fill=255)
+        out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        out.paste(face, (0, 0), mask)
+        od = ImageDraw.Draw(out)
+        od.ellipse([1, 1, size - 2, size - 2], outline=(56, 189, 248, 245), width=2)
+        return out
+    except Exception:
+        return None
 
 
 def has_audio_stream(ffmpeg_exe, path):
