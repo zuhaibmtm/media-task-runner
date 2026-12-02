@@ -700,27 +700,28 @@ def render_behind_host_big_stat(
         od.text((lx + depth, ly + depth), left_txt, font=f_left, fill=(10, 12, 20, a_shad))
     od.text((lx, ly), left_txt, font=f_left, fill=(*accent_color, a_fill))
 
-    # 3D extruded right headline
-    for depth in range(8, 0, -2):
-        od.text((rx + depth, ry + depth), right_txt, font=f_right, fill=(10, 12, 20, a_shad))
-    od.text((rx, ry), right_txt, font=f_right, fill=(248, 250, 252, a_fill))
+    # 3D extruded right headline (skipped when a behind-host cutout occupies the right wing)
+    if sub_text != "__HIDE_RIGHT__":
+        for depth in range(8, 0, -2):
+            od.text((rx + depth, ry + depth), right_txt, font=f_right, fill=(10, 12, 20, a_shad))
+        od.text((rx, ry), right_txt, font=f_right, fill=(248, 250, 252, a_fill))
 
-    # Clean frosted pill strictly BELOW right_txt using br[3] + 28px clearance (zero overlap!)
-    pill_label = _strip_non_ascii_clean(sub_text, 26).upper() if (sub_text and len(parts) >= 2) else "VERIFIED UPDATE"
-    if pill_label:
-        f_sub, pill_label = _fit_text(od, pill_label, r_max_w - 44, 30, min_size=20, bold=True)
-        bs = od.textbbox((0, 0), pill_label, font=f_sub)
-        sw = bs[2] - bs[0]
-        py0 = ry + br[3] + 28
-        pw = min(r_max_w, sw + 40)
-        od.rounded_rectangle(
-            [rx, py0, rx + pw, py0 + 52],
-            radius=12,
-            fill=(10, 16, 30, int(215 * alpha_in)),
-            outline=(251, 191, 36, int(225 * alpha_in)),
-            width=2,
-        )
-        od.text((rx + 20, py0 + 11), pill_label, font=f_sub, fill=(251, 191, 36, int(245 * alpha_in)))
+        # Clean frosted pill strictly BELOW right_txt using br[3] + 28px clearance (zero overlap!)
+        pill_label = _strip_non_ascii_clean(sub_text, 26).upper() if (sub_text and len(parts) >= 2) else "VERIFIED UPDATE"
+        if pill_label:
+            f_sub, pill_label = _fit_text(od, pill_label, r_max_w - 44, 30, min_size=20, bold=True)
+            bs = od.textbbox((0, 0), pill_label, font=f_sub)
+            sw = bs[2] - bs[0]
+            py0 = ry + br[3] + 28
+            pw = min(r_max_w, sw + 40)
+            od.rounded_rectangle(
+                [rx, py0, rx + pw, py0 + 52],
+                radius=12,
+                fill=(10, 16, 30, int(215 * alpha_in)),
+                outline=(251, 191, 36, int(225 * alpha_in)),
+                width=2,
+            )
+            od.text((rx + 20, py0 + 11), pill_label, font=f_sub, fill=(251, 191, 36, int(245 * alpha_in)))
 
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
 
@@ -997,6 +998,108 @@ def render_behind_host_warning_alert(
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
 
 
+_CUTOUT_CACHE = {}
+
+
+def _load_cutout_rgba(path: str):
+    """Load and cache an RGBA cutout image (returns None if missing/invalid)."""
+    if not path or not os.path.exists(path):
+        return None
+    if path not in _CUTOUT_CACHE:
+        try:
+            im = Image.open(path).convert("RGBA")
+            bbox = im.getbbox()
+            if bbox:
+                im = im.crop(bbox)
+            _CUTOUT_CACHE[path] = im
+        except Exception:
+            _CUTOUT_CACHE[path] = None
+    return _CUTOUT_CACHE[path]
+
+
+def _composite_cutout_in_wing(
+    overlay: Image.Image,
+    cutout_path: str,
+    local_elapsed: float,
+    duration: float,
+    side: str = "left",
+    host_cam: int = 1,
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Composite a transparent PNG cutout into left or right behind-host wing with 0.25s pop-in/out."""
+    if local_elapsed < 0.0 or local_elapsed > duration:
+        return overlay
+    im = _load_cutout_rgba(cutout_path)
+    if im is None:
+        return overlay
+
+    pop_in = _ease_out_cubic(local_elapsed / 0.25)
+    fade_out = _ease_out_cubic((duration - local_elapsed) / 0.25) if local_elapsed > (duration - 0.25) else 1.0
+    alpha_f = min(pop_in, fade_out)
+    if alpha_f <= 0.02:
+        return overlay
+
+    scale_f = 0.85 + 0.15 * pop_in
+    lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
+    wx0, wx1 = (rx0, rx1) if side == "right" else (lx0, lx1)
+
+    max_w = max(220, int((wx1 - wx0) * 0.94))
+    max_h = int(h * 0.62)
+    iw, ih = im.size
+    fit_s = min(max_w / max(1, iw), max_h / max(1, ih)) * scale_f
+    nw, nh = max(8, int(iw * fit_s)), max(8, int(ih * fit_s))
+    resized = im.resize((nw, nh), Image.LANCZOS)
+
+    r, g, b, a = resized.split()
+    if alpha_f < 0.99:
+        a = a.point(lambda p: int(p * alpha_f))
+    resized = Image.merge("RGBA", (r, g, b, a))
+
+    px = wx0 + ((wx1 - wx0) - nw) // 2
+    py = max(int(h * 0.14), int(h * 0.88) - nh)
+
+    shadow_alpha = a.point(lambda p: int(p * 0.42))
+    shadow = Image.merge("RGBA", (
+        Image.new("L", (nw, nh), 8),
+        Image.new("L", (nw, nh), 12),
+        Image.new("L", (nw, nh), 22),
+        shadow_alpha,
+    )).filter(ImageFilter.GaussianBlur(radius=10))
+    overlay.alpha_composite(shadow, (max(0, px + 8), max(0, py + 10)))
+    overlay.alpha_composite(resized, (max(0, px), max(0, py)))
+    return overlay
+
+
+def render_behind_host_cutout(
+    base_rgb: Image.Image,
+    elapsed: float,
+    cutout_path: str,
+    duration: float = 3.2,
+    side: str = "left",
+    label: str = "",
+    host_cam: int = 1,
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Style 7: Keyword-triggered transparent cutout standing behind the host's shoulder."""
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    overlay = _composite_cutout_in_wing(overlay, cutout_path, elapsed, duration, side=side, host_cam=host_cam, w=w, h=h)
+    if label:
+        od = ImageDraw.Draw(overlay)
+        lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
+        wx0, wx1 = (rx0, rx1) if side == "right" else (lx0, lx1)
+        f_lbl = load_canvas_font(22, bold=True)
+        lbl_u = _strip_non_ascii_clean(label, 24).upper()
+        if lbl_u:
+            tw = od.textbbox((0, 0), lbl_u, font=f_lbl)[2]
+            bx = wx0 + max(0, ((wx1 - wx0) - (tw + 32)) // 2)
+            by = int(h * 0.82)
+            od.rounded_rectangle([bx, by, bx + tw + 32, by + 40], radius=10, fill=(10, 16, 30, 215), outline=(56, 189, 248, 220), width=2)
+            od.text((bx + 16, by + 9), lbl_u, font=f_lbl, fill=(248, 250, 252, 245))
+    return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
+
+
 def render_behind_host_layer(
     base_rgb: Image.Image,
     host_graphic: dict,
@@ -1006,15 +1109,27 @@ def render_behind_host_layer(
     w: int = 1920,
     h: int = 1080,
 ) -> Image.Image:
-    """Dispatch depth-layered infotainment graphic behind Masked Studio Host."""
+    """Dispatch depth-layered infotainment graphic behind Masked Studio Host (plus optional keyword cutouts)."""
     if not host_graphic:
         return base_rgb
     mode = host_graphic.get("mode", "big_stat")
     title = host_graphic.get("title", "")
     sub = host_graphic.get("sub", "")
     is_down = bool(host_graphic.get("trend_down", False))
-    if mode == "neon_chart":
-        return render_behind_host_neon_chart(
+    if mode == "cutout_pop":
+        out_rgb = render_behind_host_cutout(
+            base_rgb,
+            elapsed,
+            cutout_path=host_graphic.get("cutout_path", ""),
+            duration=float(host_graphic.get("cutout_dur", 3.5)),
+            side=host_graphic.get("cutout_side", "left"),
+            label=title,
+            host_cam=host_cam,
+            w=w,
+            h=h,
+        )
+    elif mode == "neon_chart":
+        out_rgb = render_behind_host_neon_chart(
             base_rgb,
             elapsed,
             seg_dur,
@@ -1024,8 +1139,8 @@ def render_behind_host_layer(
             w=w,
             h=h,
         )
-    if mode == "neon_box":
-        return render_behind_host_neon_box(
+    elif mode == "neon_box":
+        out_rgb = render_behind_host_neon_box(
             base_rgb,
             elapsed,
             headline=title or "KEY TAKEAWAY",
@@ -1034,8 +1149,8 @@ def render_behind_host_layer(
             w=w,
             h=h,
         )
-    if mode == "bar_compare":
-        return render_behind_host_bar_compare(
+    elif mode == "bar_compare":
+        out_rgb = render_behind_host_bar_compare(
             base_rgb,
             elapsed,
             title=title or "NEW IMPACT",
@@ -1047,8 +1162,8 @@ def render_behind_host_layer(
             w=w,
             h=h,
         )
-    if mode == "key_bullets":
-        return render_behind_host_key_bullets(
+    elif mode == "key_bullets":
+        out_rgb = render_behind_host_key_bullets(
             base_rgb,
             elapsed,
             title=title or "KEY POINT",
@@ -1058,8 +1173,8 @@ def render_behind_host_layer(
             w=w,
             h=h,
         )
-    if mode == "myth_vs_fact":
-        return render_behind_host_myth_fact(
+    elif mode == "myth_vs_fact":
+        out_rgb = render_behind_host_myth_fact(
             base_rgb,
             elapsed,
             myth_text=sub or "UNVERIFIED RUMOR",
@@ -1068,8 +1183,8 @@ def render_behind_host_layer(
             w=w,
             h=h,
         )
-    if mode == "warning_alert":
-        return render_behind_host_warning_alert(
+    elif mode == "warning_alert":
+        out_rgb = render_behind_host_warning_alert(
             base_rgb,
             elapsed,
             warning_title=title or "AVOID THIS MISTAKE",
@@ -1078,13 +1193,42 @@ def render_behind_host_layer(
             w=w,
             h=h,
         )
-    return render_behind_host_big_stat(
-        base_rgb,
-        elapsed,
-        big_text=title or "KEY UPDATE",
-        sub_text=sub,
-        accent_color=tuple(host_graphic.get("color", (239, 68, 68))),
-        host_cam=host_cam,
-        w=w,
-        h=h,
-    )
+    else:
+        cutouts_list = host_graphic.get("cutouts") or []
+        has_right_cutout = any(
+            co.get("side", "left") == "right" and float(co.get("offset", 0.0)) <= elapsed <= float(co.get("offset", 0.0)) + float(co.get("dur", 3.2))
+            for co in cutouts_list
+        )
+        out_rgb = render_behind_host_big_stat(
+            base_rgb,
+            elapsed,
+            big_text=title or "KEY UPDATE",
+            sub_text="__HIDE_RIGHT__" if has_right_cutout else sub,
+            accent_color=tuple(host_graphic.get("color", (239, 68, 68))),
+            host_cam=host_cam,
+            w=w,
+            h=h,
+        )
+
+    cutouts = host_graphic.get("cutouts") or []
+    if cutouts:
+        ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        has_any = False
+        for co in cutouts:
+            c_st = float(co.get("offset", 0.0))
+            c_dur = float(co.get("dur", 3.2))
+            if c_st <= elapsed <= c_st + c_dur:
+                ov = _composite_cutout_in_wing(
+                    ov,
+                    co.get("path", ""),
+                    elapsed - c_st,
+                    c_dur,
+                    side=co.get("side", "left"),
+                    host_cam=host_cam,
+                    w=w,
+                    h=h,
+                )
+                has_any = True
+        if has_any:
+            out_rgb = Image.alpha_composite(out_rgb.convert("RGBA"), ov).convert("RGB")
+    return out_rgb
