@@ -1044,8 +1044,8 @@ def _composite_cutout_in_wing(
     lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
     wx0, wx1 = (rx0, rx1) if side == "right" else (lx0, lx1)
 
-    max_w = max(220, int((wx1 - wx0) * 0.94))
-    max_h = int(h * 0.62)
+    max_w = max(220, int((wx1 - wx0) * 0.90))
+    max_h = int(h * 0.46)
     iw, ih = im.size
     fit_s = min(max_w / max(1, iw), max_h / max(1, ih)) * scale_f
     nw, nh = max(8, int(iw * fit_s)), max(8, int(ih * fit_s))
@@ -1056,8 +1056,9 @@ def _composite_cutout_in_wing(
         a = a.point(lambda p: int(p * alpha_f))
     resized = Image.merge("RGBA", (r, g, b, a))
 
-    px = wx0 + ((wx1 - wx0) - nw) // 2
-    py = max(int(h * 0.14), int(h * 0.88) - nh)
+    # Anchor cleanly in the top-left or top-right corner (well above chair & shoulders)
+    px = (wx1 - nw - 16) if side == "right" else (wx0 + 16)
+    py = int(h * 0.10)
 
     shadow_alpha = a.point(lambda p: int(p * 0.42))
     shadow = Image.merge("RGBA", (
@@ -1094,7 +1095,7 @@ def render_behind_host_cutout(
         if lbl_u:
             tw = od.textbbox((0, 0), lbl_u, font=f_lbl)[2]
             bx = wx0 + max(0, ((wx1 - wx0) - (tw + 32)) // 2)
-            by = int(h * 0.82)
+            by = int(h * 0.58)
             od.rounded_rectangle([bx, by, bx + tw + 32, by + 40], radius=10, fill=(10, 16, 30, 215), outline=(56, 189, 248, 220), width=2)
             od.text((bx + 16, by + 9), lbl_u, font=f_lbl, fill=(248, 250, 252, 245))
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
