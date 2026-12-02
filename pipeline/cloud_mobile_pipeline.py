@@ -2290,6 +2290,8 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
     body_dur = max(1.0, total_dur - hook_dur)
     sc_dur = body_dur / n_sc
     reel_hook_stat = (left_txt.strip() or "ALERT").upper()[:14]
+    from infographic_canvas import load_canvas_font
+    f_big_hook = load_canvas_font(120, bold=True)
     for f_idx in range(n_frames):
         t = f_idx / FPS
         if t < hook_dur:
@@ -2305,7 +2307,7 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
                 # 2-second visual shock stat layered behind Masked Man's head in 9:16 vertical space
                 mid_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
                 md = ImageDraw.Draw(mid_ov)
-                f_big = load_canvas_font(120, bold=True)
+                f_big = f_big_hook
                 bw_s = md.textbbox((0, 0), reel_hook_stat, font=f_big)
                 sx = (W - (bw_s[2] - bw_s[0])) // 2
                 sy = int(H * 0.085)
