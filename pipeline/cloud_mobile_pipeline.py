@@ -3917,8 +3917,10 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         )
 
         def _build_host_graphic(mode: str, title: str, sub: str = "", trend_down: bool = False) -> dict:
-            t_up = str(title or "").upper()
-            is_down = trend_down or any(k in t_up for k in ("DROP", "BAN", "CRASH", "FALL", "CUT", "DOWN", "RISK"))
+            combined_up = f"{title or ''} {sub or ''}".upper()
+            is_down = trend_down or any(
+                k in combined_up for k in ("DROP", "BAN", "CRASH", "FALL", "CUT", "DOWN", "RISK", "LOSS", "CRISIS", "DECLINE")
+            )
             return {
                 "mode": mode,
                 "title": str(title or "KEY UPDATE"),
@@ -3995,6 +3997,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
         intro_stat = str(fact_callouts[0]) if fact_callouts else itv_tag
         intro_stamp = raw_scenes[0].get("stamp", itv_tag) if raw_scenes else itv_tag
+        intro_bullets = [intro_stamp, intro_stat, str(fact_callouts[1]) if len(fact_callouts) > 1 else itv_tag]
         scene_entries = [
             {
                 "start": 0.0,
@@ -4012,7 +4015,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 intro_mid,
                 cam_num=2,
                 crop_mode="studio_wide",
-                host_graphic=_build_host_graphic("neon_chart", intro_stamp, intro_stat),
+                host_graphic={**_build_host_graphic("key_bullets", intro_stamp, intro_stat), "bullets": intro_bullets},
             ),
         ]
 
@@ -4020,7 +4023,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         inserted_mid_host = False
         host_beat_counter = 0
         host_beats = meta_payload.get("host_beats") or []
-        graphic_modes = ("neon_chart", "bar_compare", "big_stat", "key_bullets", "myth_vs_fact", "warning_alert", "neon_box")
+        numeric_modes = ("neon_chart", "bar_compare", "big_stat", "key_bullets", "neon_box")
+        editorial_modes = ("big_stat", "key_bullets", "neon_box")
         for idx_sc in range(n_scenes):
             sc_st = scene_starts[idx_sc]
             sc_callout = str(fact_callouts[idx_sc]) if idx_sc < len(fact_callouts) else itv_tag
@@ -4054,26 +4058,32 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             if rem_host_span >= 4.0:
                 n_host_cuts = max(1, min(4, int(round(rem_host_span / 10.5))))
                 cut_dur = rem_host_span / n_host_cuts
+                has_numeric_data = bool(
+                    beat.get("before")
+                    or beat.get("after")
+                    or re.search(r"[\d%£$€₹]", f"{sc_callout} {sc_stamp}")
+                )
+                mode_pool = numeric_modes if has_numeric_data else editorial_modes
                 for hc in range(n_host_cuts):
                     host_cut_t = round(sc_st + flow_show_dur + hc * cut_dur, 2)
                     cam_choice = available_cams[(host_beat_counter + hc + 1) % len(available_cams)]
                     crop_choice = "studio_wide" if ((idx_sc + hc) % 2 == 0) else "studio_closeup"
-                    # Pin Act 5 (idx_sc==3) to myth_vs_fact and Act 8 (idx_sc==5) to warning_alert on first cut
-                    if hc == 0 and idx_sc == 3:
+                    # Only show myth_vs_fact / warning_alert when actual topic-specific myth/warning fields exist
+                    if hc == 0 and idx_sc == 3 and beat.get("myth") and beat.get("fact"):
                         g_mode = "myth_vs_fact"
-                    elif hc == 0 and idx_sc == 5:
+                    elif hc == 0 and idx_sc == 5 and beat.get("warning"):
                         g_mode = "warning_alert"
                     else:
-                        g_mode = graphic_modes[(host_beat_counter + hc) % len(graphic_modes)]
+                        g_mode = mode_pool[(host_beat_counter + hc) % len(mode_pool)]
 
                     if g_mode == "bar_compare":
                         g_title = beat.get("after") or sc_callout
                         g_sub = beat.get("before") or sc_stamp.split("•")[-1].strip()
                     elif g_mode == "myth_vs_fact":
-                        g_title = beat.get("fact") or sc_callout
-                        g_sub = beat.get("myth") or "UNVERIFIED RUMOR"
+                        g_title = beat["fact"]
+                        g_sub = beat["myth"]
                     elif g_mode == "warning_alert":
-                        g_title = beat.get("warning") or sc_callout
+                        g_title = beat["warning"]
                         g_sub = "VERIFY OFFICIAL SOURCE"
                     else:
                         g_title = sc_callout if g_mode != "neon_box" else sc_stamp.split("•")[-1].strip()
@@ -4107,14 +4117,15 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             )
             scene_entries.sort(key=lambda x: float(x["start"]))
 
-        # Outro: Mask Man 2 (Neon Chart Summary) -> Mask Man 1 (Glowing CTA Box Sign-Off)
+        # Outro: Mask Man 2 (Key Takeaways Bullet Summary) -> Mask Man 1 (Glowing CTA Box Sign-Off)
         hw_dur = outro_total * 0.50
+        outro_bullets = [str(x) for x in fact_callouts[:3]] if fact_callouts else [itv_tag, "VERIFIED FACTS", "SHARE & SUBSCRIBE"]
         scene_entries.extend([
             _make_host_entry(
                 outro_start,
                 cam_num=2,
                 crop_mode="studio_wide",
-                host_graphic=_build_host_graphic("neon_chart", itv_tag, "FULL KEY TAKEAWAYS"),
+                host_graphic={**_build_host_graphic("key_bullets", itv_tag, "FULL KEY TAKEAWAYS"), "bullets": outro_bullets},
             ),
             _make_host_entry(
                 outro_start + hw_dur,
