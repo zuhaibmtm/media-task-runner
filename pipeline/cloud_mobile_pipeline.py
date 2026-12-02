@@ -4023,7 +4023,15 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
     # PART A: RENDER FULL 1080p STORY VIDEO (if target is 'all' or 'full')
     # =========================================================================
     if target in ("all", "full"):
+        mandatory_intro = (
+            "எல்லாருக்கும் வணக்கம், The One Techie சேனலுக்கு உங்களை வரவேற்கிறேன்! "
+            "நம்ம சேனலைப் பார்க்கிற 80% பேர் இன்னும் சப்ஸ்கிரைப் பண்ணாமலேயே இருக்கீங்க. "
+            "நீங்க பண்ற ஒவ்வொரு சப்ஸ்கிரைபும் எங்களுக்குப் பெரிய உத்வேகத்தைக் கொடுக்கும். "
+            "சோ, ஒரு சப்ஸ்கிரைப் போட்டு நம்ம குடும்பத்துல இணைஞ்சிடுங்க!"
+        )
         script_tamil = clean_script_for_tts(script_tamil)
+        if "80% பேர் இன்னும் சப்ஸ்கிரைப்" not in script_tamil[:350]:
+            script_tamil = f"{mandatory_intro}\n\n{script_tamil}"
         with open(script_path, "w", encoding="utf-8") as f:
             f.write(script_tamil)
 
