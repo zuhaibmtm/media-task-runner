@@ -2978,6 +2978,14 @@ def run_draft_stage(issue_number: int):
     script_tamil = expand_tamil_script_if_short(script_tamil, topic_input, ref_transcript)
     script_tamil = polish_tamil_literature_for_voiceover(script_tamil)
     script_tamil = clean_script_for_tts(script_tamil)
+    mandatory_intro = (
+        "எல்லாருக்கும் வணக்கம், The One Techie சேனலுக்கு உங்களை வரவேற்கிறேன்! "
+        "நம்ம சேனலைப் பார்க்கிற 80% பேர் இன்னும் சப்ஸ்கிரைப் பண்ணாமலேயே இருக்கீங்க. "
+        "நீங்க பண்ற ஒவ்வொரு சப்ஸ்கிரைபும் எங்களுக்குப் பெரிய உத்வேகத்தைக் கொடுக்கும். "
+        "சோ, ஒரு சப்ஸ்கிரைப் போட்டு நம்ம குடும்பத்துல இணைஞ்சிடுங்க!"
+    )
+    if "80% பேர் இன்னும் சப்ஸ்கிரைப்" not in script_tamil[:350]:
+        script_tamil = f"{mandatory_intro}\n\n{script_tamil}"
     word_count = len(script_tamil.split())
     est_sec = int(word_count * 0.72)
     est_min, est_rem = divmod(est_sec, 60)
