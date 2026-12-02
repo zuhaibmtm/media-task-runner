@@ -2246,11 +2246,16 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
             n = len(frames)
             if n == 1:
                 return frames[0]
-            # Smooth ping-pong playback (forward then backward) on Google Flow clips so motion never pauses or jumps
-            cyc = 2 * (n - 1)
-            pos = int(el_sec * FPS * 0.85) % cyc
-            idx = pos if pos < n else (cyc - pos)
-            return frames[idx]
+            # Smooth continuous ping-pong (forward <-> backward) with sinusoidal turnaround & sub-frame blend
+            cyc = 2.0 * (n - 1)
+            phase = ((el_sec * FPS * 0.85) % cyc) / cyc
+            exact_pos = (n - 1) * 0.5 * (1.0 - math.cos(2.0 * math.pi * phase))
+            idx0 = min(n - 1, max(0, int(exact_pos)))
+            idx1 = min(n - 1, idx0 + 1)
+            frac = exact_pos - idx0
+            if frac > 0.02 and idx1 != idx0:
+                return Image.blend(frames[idx0], frames[idx1], frac)
+            return frames[idx0]
         return cam_frame(media["img"], motion, prog)
 
     # Load permanent 3.0s Masked Studio Host vertical opener mixing Cam 1 & Cam 2 with pre-baked mattes for 2s depth-layered hook
@@ -2294,6 +2299,7 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
     reel_hook_stat = (left_txt.strip() or "ALERT").upper()[:14]
     from infographic_canvas import load_canvas_font
     f_big_hook = load_canvas_font(120, bold=True)
+    last_hook_frame = None
     for f_idx in range(n_frames):
         t = f_idx / FPS
         if t < hook_dur:
@@ -2305,7 +2311,8 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
             pos = f_idx % cyc
             hi = pos if pos < nh else (cyc - pos)
             fr = active_hook[hi]
-            if active_m and hi < len(active_m) and t >= 0.25:
+            if active_m and t >= 0.25:
+                m_idx = min(hi, len(active_m) - 1)
                 # 2-second visual shock stat layered behind Masked Man's head in 9:16 vertical space
                 mid_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
                 md = ImageDraw.Draw(mid_ov)
@@ -2317,22 +2324,24 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
                     md.text((sx + dp, sy + dp), reel_hook_stat, font=f_big, fill=(10, 12, 20, 195))
                 md.text((sx, sy), reel_hook_stat, font=f_big, fill=(239, 68, 68, 245))
                 mid_rgb = Image.alpha_composite(fr.convert("RGBA"), mid_ov).convert("RGB")
-                fr = Image.composite(fr, mid_rgb, active_m[hi])
+                fr = Image.composite(fr, mid_rgb, active_m[m_idx])
+            last_hook_frame = fr
         else:
             bt = t - hook_dur
             s_idx = min(n_sc - 1, int(bt / sc_dur))
             el = bt - s_idx * sc_dur
             prog = min(1.0, max(0.0, el / sc_dur))
             fr = v_frame(v_media[s_idx], motions[s_idx % len(motions)], prog, el)
-            if s_idx == 0 and hook_dur > 0 and el < 0.30:
-                fr = Image.blend(host_hook_frames[min(len(host_hook_frames) - 1, int(hook_dur * FPS) % len(host_hook_frames))], fr, el / 0.30)
+            if s_idx == 0 and hook_dur > 0 and el < 0.30 and last_hook_frame is not None:
+                fr = Image.blend(last_hook_frame, fr, el / 0.30)
             elif s_idx > 0 and el < 0.35:
                 prev = v_frame(v_media[s_idx - 1], motions[(s_idx - 1) % len(motions)], 1.0, sc_dur)
                 fr = Image.blend(prev, fr, el / 0.35)
         rgba = Image.alpha_composite(fr.convert("RGBA"), ov).convert("RGB")
         d = ImageDraw.Draw(rgba)
         bw = int(W * min(1.0, t / max(0.1, total_dur)))
-        d.rectangle([0, H - 10, bw, H], fill=(251, 191, 36))
+        d.rectangle([0, 0, W, 6], fill=(15, 23, 42))
+        d.rectangle([0, 0, bw, 6], fill=(251, 191, 36))
         try:
             proc.stdin.write(rgba.tobytes())
         except (BrokenPipeError, OSError):

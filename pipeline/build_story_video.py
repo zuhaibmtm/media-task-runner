@@ -271,9 +271,10 @@ def studio_host_frame(
 
     bg_layer = base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
 
-    if host_graphic and matte_frames and idx < len(matte_frames):
+    if host_graphic and matte_frames:
+        m_idx = min(idx, len(matte_frames) - 1)
         mid_layer = render_behind_host_layer(bg_layer, host_graphic, elapsed, seg_dur, host_cam, w, h)
-        matte_crop = matte_frames[idx].transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
+        matte_crop = matte_frames[m_idx].transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
         return Image.composite(bg_layer, mid_layer, matte_crop)
 
     return bg_layer
@@ -328,11 +329,10 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
         if n == 1:
             base_frame = frames[0].copy()
         else:
-            # Smooth continuous ping-pong (forward then backward) at 0.80x cinema cadence with sub-frame blending
-            exact_raw = elapsed * fps * 0.80
+            # Smooth continuous ping-pong (forward <-> backward) with sinusoidal turnaround & sub-frame blending
             cycle = 2.0 * (n - 1)
-            pos = exact_raw % cycle
-            exact_pos = pos if pos <= (n - 1) else (cycle - pos)
+            phase = ((elapsed * fps * 0.80) % cycle) / cycle
+            exact_pos = (n - 1) * 0.5 * (1.0 - math.cos(2.0 * math.pi * phase))
             idx0 = min(n - 1, max(0, int(exact_pos)))
             idx1 = min(n - 1, idx0 + 1)
             frac = exact_pos - idx0
@@ -341,7 +341,13 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
             else:
                 base_frame = frames[idx0].copy()
         if crop_mode == "tight":
-            return camera_frame(base_frame, motion, prog, w, h, crop_mode="tight")
+            # Crisp 1.04x -> 1.10x punch-in without heavy 1080p upscaling softness
+            e = 0.5 - 0.5 * math.cos(math.pi * prog)
+            z = 1.04 + 0.06 * e
+            cw, ch = w / z, h / z
+            x0 = (w - cw) * (0.50 + 0.08 * e)
+            y0 = (h - ch) * 0.44
+            return base_frame.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
         # Subtle 1.00x -> 1.045x documentary lens push keeps slow-motion B-roll fluid
         z = 1.0 + 0.045 * (0.5 - 0.5 * math.cos(math.pi * prog))
         if z > 1.002:
@@ -359,6 +365,25 @@ def apply_bottom_scrim_rgb(frame_rgb: Image.Image, w: int, h: int, scrim_mask: I
     darkened = Image.composite(dark_bar, bottom_crop, scrim_mask)
     frame_rgb.paste(darkened, (0, h - grad_h))
     return frame_rgb
+
+
+_OVERLAY_FONT_CACHE = {}
+
+
+def _get_overlay_font(size: int, bold: bool = True):
+    key = (size, bold)
+    if key not in _OVERLAY_FONT_CACHE:
+        _OVERLAY_FONT_CACHE[key] = load_canvas_font(size, bold=bold)
+    return _OVERLAY_FONT_CACHE[key]
+
+
+def _slide_progress(elapsed: float, start: float, end: float, anim: float = 0.35) -> float:
+    """Smooth 0->1->0 slide/ease factor across [start, end]."""
+    if elapsed < start + anim:
+        return max(0.0, min(1.0, (elapsed - start) / anim))
+    if elapsed > end - anim:
+        return max(0.0, min(1.0, (end - elapsed) / anim))
+    return 1.0
 
 
 def draw_overlays_rgb(
@@ -382,7 +407,7 @@ def draw_overlays_rgb(
     # 1. Top-right minimal channel badge (hidden on studio wide shots that already show 'The One Techie' neon sign!)
     show_corner_badge = bool(channel_name) and kind not in ("host_studio", "infographic")
     if show_corner_badge:
-        f_ch = load_canvas_font(19, bold=True)
+        f_ch = _get_overlay_font(19, bold=True)
         lbl = channel_name.upper()
         tw_c = d.textbbox((0, 0), lbl, font=f_ch)[2]
         bw = tw_c + 52
@@ -394,35 +419,38 @@ def draw_overlays_rgb(
     # 2. Rimaz-style 'IN THIS VIDEO | <TAG>' lower-third pill on opening Masked Host Studio segment
     itv_tag = (scene_cfg.get("in_this_video") or "").strip()
     if itv_tag and 0.45 <= elapsed <= 8.5:
-        f_b = load_canvas_font(20, bold=True)
+        f_b = _get_overlay_font(20, bold=True)
         tag_u = itv_tag.upper()[:28]
         tw_t = d.textbbox((0, 0), tag_u, font=f_b)[2]
         total_pw = max(380, 168 + tw_t + 36)
-        slide_ox = int((1.0 - min(1.0, (elapsed - 0.45) / 0.35)) * -50) if elapsed < 0.80 else 0
+        sp = _slide_progress(elapsed, 0.45, 8.5, 0.35)
+        slide_ox = int((1.0 - sp) * -(total_pw + 60))
         x0 = 46 + slide_ox
         d.rounded_rectangle([x0, 842, x0 + total_pw, 898], radius=10, fill=(248, 250, 252))
         d.rounded_rectangle([x0, 842, x0 + 154, 898], radius=10, fill=(14, 116, 144))
         d.text((x0 + 16, 858), "IN THIS VIDEO", font=f_b, fill=(255, 255, 255))
         d.text((x0 + 170, 858), tag_u, font=f_b, fill=(15, 23, 42))
 
-    # 3. Chapter stamp on uploaded Google Flow scene clips (first 4.8s)
+    # 3. Chapter stamp on uploaded Google Flow scene clips (starts after 0.32s crossfade, slides in/out cleanly)
     chapter_title = (scene_cfg.get("stamp") or "").strip()
-    if kind == "scene_video" and chapter_title and elapsed < 4.8:
-        f_loc = load_canvas_font(22, bold=True)
+    if kind == "scene_video" and chapter_title and 0.32 <= elapsed <= 4.8:
+        f_loc = _get_overlay_font(22, bold=True)
         tw = d.textbbox((0, 0), chapter_title.upper(), font=f_loc)[2]
-        d.rounded_rectangle([40, 24, 40 + tw + 44, 66], radius=10, fill=(8, 12, 22), outline=AMBER, width=2)
-        d.text((62, 31), chapter_title.upper(), font=f_loc, fill=AMBER)
+        sp_ch = _slide_progress(elapsed, 0.32, 4.8, 0.30)
+        sx0 = 40 + int((1.0 - sp_ch) * -(tw + 100))
+        d.rounded_rectangle([sx0, 24, sx0 + tw + 44, 66], radius=10, fill=(8, 12, 22), outline=AMBER, width=2)
+        d.text((sx0 + 22, 31), chapter_title.upper(), font=f_loc, fill=AMBER)
 
     # 4. Key Fact Callout Card on secondary scene_video beats
     callout_text = (scene_cfg.get("callout") or "").strip()
     if kind == "scene_video" and callout_text and 0.45 <= elapsed <= 9.2:
-        ca = min(1.0, (elapsed - 0.35) / 0.40)
-        slide_x = int((1.0 - ca) * -55)
-        f_tag = load_canvas_font(17, bold=True)
-        f_val = load_canvas_font(28, bold=True)
+        f_tag = _get_overlay_font(17, bold=True)
+        f_val = _get_overlay_font(28, bold=True)
         c_str = callout_text.upper()
         tw_val = d.textbbox((0, 0), c_str, font=f_val)[2]
         card_w = max(290, tw_val + 56)
+        ca = _slide_progress(elapsed, 0.45, 9.2, 0.35)
+        slide_x = int((1.0 - ca) * -(card_w + 60))
         cx0, cy0 = 44 + slide_x, h - 242
         d.rounded_rectangle([cx0, cy0, cx0 + card_w, cy0 + 86], radius=14, fill=(8, 14, 28), outline=ACCENT, width=2)
         d.rounded_rectangle([cx0, cy0, cx0 + 10, cy0 + 86], radius=5, fill=AMBER)
@@ -949,7 +977,7 @@ def main():
                 for ch_t, ch_lbl in chapter_marks:
                     dt_next = ch_t - t
                     if ch_lbl and 0.4 <= dt_next <= 3.0 and cur_kind == "host_studio":
-                        f_nxt = load_canvas_font(17, bold=True)
+                        f_nxt = _get_overlay_font(17, bold=True)
                         nxt_txt = f"NEXT  •  {ch_lbl.upper()}"
                         ntw = d_bar.textbbox((0, 0), nxt_txt, font=f_nxt)[2]
                         d_bar.rounded_rectangle([38, 22, 38 + ntw + 38, 56], radius=17, fill=(10, 16, 30), outline=ACCENT, width=2)
