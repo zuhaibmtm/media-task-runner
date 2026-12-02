@@ -745,37 +745,45 @@ def render_behind_host_neon_box(
     sub_u = _strip_non_ascii_clean(sub_text, 26).upper() or "THE ONE TECHIE"
 
     lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
-    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    od = ImageDraw.Draw(overlay)
+    bx0, bx1 = int(w * 0.05), int(w * 0.95)
+    tmp_ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    tmp_d = ImageDraw.Draw(tmp_ov)
 
-    bx0, by0, bx1, by1 = int(w * 0.05), int(h * 0.30), int(w * 0.95), int(h * 0.54)
+    l_w = max(320, lx1 - (bx0 + 44))
+    f_main, title_u = _fit_text(tmp_d, title_u, l_w, 72, min_size=28, bold=True)
+    bm = tmp_d.textbbox((0, 0), title_u, font=f_main)
+    mh = bm[3] - bm[1]
+
+    r_w = max(320, (bx1 - 44) - rx0)
+    f_sub, sub_u = _fit_text(tmp_d, sub_u, r_w, 46, min_size=24, bold=True)
+    bs = tmp_d.textbbox((0, 0), sub_u, font=f_sub)
+    sw, sh = bs[2] - bs[0], bs[3] - bs[1]
+
+    # Fit neon box height tightly to the rendered text height instead of a fixed tall rectangle
+    box_h = max(132, max(mh, sh) + 64)
+    cy = int(h * 0.42)
+    by0, by1 = cy - box_h // 2, cy + box_h // 2
+
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.rounded_rectangle([bx0, by0, bx1, by1], radius=34, outline=(*border_color, int(220 * alpha_in)), width=18)
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=14))
+    gd.rounded_rectangle([bx0, by0, bx1, by1], radius=28, outline=(*border_color, int(220 * alpha_in)), width=16)
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=12))
     overlay = Image.alpha_composite(overlay, glow)
     od = ImageDraw.Draw(overlay)
 
     od.rounded_rectangle(
         [bx0, by0, bx1, by1],
-        radius=34,
-        fill=(12, 18, 30, int(190 * alpha_in)),
+        radius=28,
+        fill=(12, 18, 30, int(195 * alpha_in)),
         outline=(255, 255, 255, int(245 * alpha_in)),
-        width=6,
+        width=5,
     )
 
-    l_w = max(320, lx1 - (bx0 + 44))
-    f_main, title_u = _fit_text(od, title_u, l_w, 60, min_size=30, bold=True)
-    bm = od.textbbox((0, 0), title_u, font=f_main)
-    mh = bm[3] - bm[1]
-    my = by0 + ((by1 - by0) - mh) // 2 - 6
+    my = by0 + (box_h - mh) // 2 - bm[1]
     od.text((bx0 + 44, my), title_u, font=f_main, fill=(255, 255, 255, int(248 * alpha_in)))
 
-    r_w = max(320, (bx1 - 44) - rx0)
-    f_sub, sub_u = _fit_text(od, sub_u, r_w, 38, min_size=22, bold=True)
-    bs = od.textbbox((0, 0), sub_u, font=f_sub)
-    sw, sh = bs[2] - bs[0], bs[3] - bs[1]
-    sy = by0 + ((by1 - by0) - sh) // 2 - 4
+    sy = by0 + (box_h - sh) // 2 - bs[1]
     od.text((bx1 - 44 - sw, sy), sub_u, font=f_sub, fill=(*border_color, int(248 * alpha_in)))
 
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
