@@ -500,6 +500,9 @@ Return ONLY valid JSON with keys:
   "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <unique dynamic pose, hand gesture, and body angle matching the topic>, bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" on the left with thick black outline and glowing yellow and red colors, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
+  "cutout_entities": [
+    { "keyword_ta": "<exact Tamil or English word as spoken in script_tamil, e.g. ட்ரம்ப் or ஆப்பிள்>", "query": "<exact English Wikipedia/Wikimedia title, e.g. Donald Trump or Apple Inc.>", "kind": "person" }
+  ],
   "host_beats": [
     { "before": "OLD STAT", "after": "NEW STAT", "before_pct": 0.45, "after_pct": 0.82, "trend": "up", "myth": "SHORT RUMOR CLAIM", "fact": "SHORT OFFICIAL TRUTH", "bullets": ["POINT 1", "POINT 2", "POINT 3"], "warning": "1 CRITICAL MISTAKE" }
   ],
@@ -2710,25 +2713,20 @@ def _refine_cue_times_from_aligned_words(
     )
 
 
-_ENTITY_CUTOUT_RULES = [
-    ("donald_trump", "Donald Trump", ["ட்ரம்ப்", "டொனால்ட்", "trump"]),
-    ("nvidia", "Nvidia", ["என்விடியா", "ஜென்சன்", "nvidia", "jensen"]),
-    ("tsmc", "TSMC", ["டிஎஸ்எம்சி", "tsmc"]),
-    ("apple", "Apple", ["ஆப்பிள்", "apple"]),
-    ("google", "Google", ["கூகுள்", "google", "gemini", "ஜெமினி"]),
-    ("openai", "OpenAI", ["ஓபன்ஏஐ", "சாட்ஜிபிடி", "openai", "chatgpt"]),
-    ("microsoft", "Microsoft", ["மைக்ரோசாப்ட்", "microsoft"]),
-    ("meta", "Meta", ["மெட்டா", "meta"]),
-    ("alibaba", "Alibaba", ["அலிபாபா", "alibaba"]),
-    ("tencent", "Tencent", ["டென்சென்ட்", "tencent"]),
-    ("marco_rubio", "Marco Rubio", ["ரூபியோ", "rubio"]),
-    ("china", "China", ["சீனா", "சீன", "china"]),
-]
+_REMBG_SESSION = None
 
 
-def _resolve_entity_cutout(slug: str, wiki_query: str) -> str:
-    """Return local transparent PNG cutout path under pipeline/assets/cutouts/, auto-fetching if possible."""
-    cutouts_dir = os.path.join(HERE, "assets", "cutouts")
+def _get_rembg_session():
+    global _REMBG_SESSION
+    if _REMBG_SESSION is None:
+        from rembg import new_session
+        _REMBG_SESSION = new_session("u2netp")
+    return _REMBG_SESSION
+
+
+def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> str:
+    """Dynamically fetch a transparent PNG cutout for any script entity into OUT_DIR/cutouts/."""
+    cutouts_dir = os.path.join(OUT_DIR, "cutouts")
     os.makedirs(cutouts_dir, exist_ok=True)
     out_png = os.path.join(cutouts_dir, f"{slug}.png")
     if os.path.exists(out_png):
@@ -2736,32 +2734,60 @@ def _resolve_entity_cutout(slug: str, wiki_query: str) -> str:
     try:
         import urllib.request
         import urllib.parse
-        api_url = (
-            "https://en.wikipedia.org/w/api.php?action=query&format=json"
-            f"&prop=pageimages&pithumbsize=700&titles={urllib.parse.quote(wiki_query)}"
-        )
-        req = urllib.request.Request(api_url, headers={"User-Agent": "TheOneTechieTamil/1.0"})
-        with urllib.request.urlopen(req, timeout=6) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-        pages = (data.get("query") or {}).get("pages") or {}
+        headers = {"User-Agent": "TheOneTechieTamil/1.0"}
         img_url = ""
-        for p in pages.values():
-            th = p.get("thumbnail") or {}
-            if th.get("source"):
-                img_url = th["source"]
-                break
+
+        if kind == "logo":
+            # Search Wikimedia Commons File namespace for clean transparent PNG/SVG logos
+            q_enc = urllib.parse.quote(f"{wiki_query} logo")
+            api_url = (
+                "https://commons.wikimedia.org/w/api.php?action=query&format=json"
+                f"&generator=search&gsrnamespace=6&gsrlimit=4&gsrsearch={q_enc}"
+                "&prop=imageinfo&iiprop=url&iiurlwidth=700"
+            )
+            req = urllib.request.Request(api_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            pages = (data.get("query") or {}).get("pages") or {}
+            for p in pages.values():
+                title_l = str(p.get("title", "")).lower()
+                if title_l.endswith((".svg", ".png")):
+                    info = (p.get("imageinfo") or [{}])[0]
+                    cand = info.get("thumburl") or info.get("url") or ""
+                    if cand:
+                        img_url = cand
+                        break
+
+        if not img_url:
+            api_url = (
+                "https://en.wikipedia.org/w/api.php?action=query&format=json"
+                f"&prop=pageimages&pithumbsize=700&titles={urllib.parse.quote(wiki_query)}"
+            )
+            req = urllib.request.Request(api_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            pages = (data.get("query") or {}).get("pages") or {}
+            for p in pages.values():
+                th = p.get("thumbnail") or {}
+                if th.get("source"):
+                    img_url = th["source"]
+                    break
+
         if not img_url:
             return ""
-        req_img = urllib.request.Request(img_url, headers={"User-Agent": "TheOneTechieTamil/1.0"})
+        req_img = urllib.request.Request(img_url, headers=headers)
         with urllib.request.urlopen(req_img, timeout=8) as r_img:
             raw_bytes = r_img.read()
-        if img_url.lower().endswith(".png"):
+        if ".png" in img_url.lower():
             im = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
-            im.save(out_png)
-            return out_png
+            # Keep directly if already has real transparency; otherwise run rembg
+            alpha_ext = im.getchannel("A").getextrema()
+            if alpha_ext[0] < 245:
+                im.save(out_png)
+                return out_png
         try:
             from rembg import remove as rembg_remove
-            cut_bytes = rembg_remove(raw_bytes)
+            cut_bytes = rembg_remove(raw_bytes, session=_get_rembg_session())
             im = Image.open(io.BytesIO(cut_bytes)).convert("RGBA")
             im.save(out_png)
             return out_png
@@ -2776,10 +2802,30 @@ def _attach_keyword_cutouts_to_scenes(
     aligned_words: list,
     speech_delay: float,
     total_dur: float,
+    cutout_entities: list = None,
 ) -> int:
-    """Detect spoken entity keywords from aligned_words and attach behind-host cutouts to host_studio beats."""
-    if not aligned_words or not scene_entries:
+    """Dynamically match script-specific cutout_entities against aligned_words and attach to host_studio beats."""
+    if not aligned_words or not scene_entries or not cutout_entities:
         return 0
+
+    rules = []
+    for ent_cfg in cutout_entities:
+        if not isinstance(ent_cfg, dict):
+            continue
+        kw_ta = str(ent_cfg.get("keyword_ta") or "").strip().lower()
+        query = str(ent_cfg.get("query") or "").strip()
+        kind = str(ent_cfg.get("kind") or "person").strip().lower()
+        if not query or not kw_ta:
+            continue
+        slug = re.sub(r"[^a-z0-9]+", "_", query.lower()).strip("_")[:36]
+        if not slug:
+            continue
+        kws = [k for k in (kw_ta, query.lower().split()[0]) if len(k) >= 3]
+        rules.append((slug, query, kind, kws))
+
+    if not rules:
+        return 0
+
     raw_triggers = []
     last_by_slug = {}
     for st, _en, word in aligned_words:
@@ -2787,11 +2833,11 @@ def _attach_keyword_cutouts_to_scenes(
         if not w_low:
             continue
         t_abs = float(st) + float(speech_delay)
-        for slug, query, kws in _ENTITY_CUTOUT_RULES:
+        for slug, query, kind, kws in rules:
             if any(kw in w_low for kw in kws):
                 if t_abs - last_by_slug.get(slug, -99.0) < 6.0:
                     break
-                c_path = _resolve_entity_cutout(slug, query)
+                c_path = _resolve_entity_cutout(slug, query, kind=kind)
                 if c_path and os.path.exists(c_path):
                     raw_triggers.append({"slug": slug, "path": c_path, "start": t_abs, "dur": 3.2})
                     last_by_slug[slug] = t_abs
@@ -2809,7 +2855,6 @@ def _attach_keyword_cutouts_to_scenes(
         if en - st < 1.2:
             continue
         hg = ent.setdefault("host_graphic", {"mode": "big_stat", "title": "KEY UPDATE", "sub": "", "color": [56, 189, 248]})
-        # Prefer right wing if big_stat/bar_compare/neon_chart occupies left wing, else alternate
         default_side = "right" if hg.get("mode") in ("big_stat", "key_bullets", "bar_compare") else ("left" if side_toggle % 2 == 0 else "right")
         for trig in raw_triggers:
             if st <= trig["start"] < en - 0.8:
@@ -2823,7 +2868,7 @@ def _attach_keyword_cutouts_to_scenes(
                 })
                 side_toggle += 1
                 attached += 1
-                break  # At most 1 cutout per host beat for clean framing
+                break
     return attached
 
 
@@ -3131,6 +3176,7 @@ def run_draft_stage(issue_number: int):
         "thumbnail_prompt": thumb_prompt_raw,
         "reel_script_tamil": plan.get("reel_script_tamil", ""),
         "fact_callouts": fact_callouts,
+        "cutout_entities": plan.get("cutout_entities", []),
         "host_beats": plan.get("host_beats", []),
         "infographic_data": plan.get("infographic_data", {}),
         "scenes": scenes_list,
@@ -4274,7 +4320,13 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 cleaned_entries.append(ent)
         scene_entries = cleaned_entries
 
-        n_cutouts = _attach_keyword_cutouts_to_scenes(scene_entries, aligned_story_words, speech_delay, total_dur)
+        n_cutouts = _attach_keyword_cutouts_to_scenes(
+            scene_entries,
+            aligned_story_words,
+            speech_delay,
+            total_dur,
+            cutout_entities=meta_payload.get("cutout_entities") or [],
+        )
         if n_cutouts:
             print(f"[✓] Attached {n_cutouts} keyword-triggered behind-host cutout(s)")
 
