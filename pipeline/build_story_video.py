@@ -319,7 +319,7 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
             return render_takeaways_grid_frame(info_ctx["bg_blurred"], elapsed, info_data["takeaways"], w=w, h=h)
         return render_data_dashboard_frame(info_ctx["dash_base"], elapsed, info_data["dashboard"], w, h)
 
-    # Default: Uploaded Google Flow story video (strictly forward-only smooth slow-motion playback — never reverse or repeat!)
+    # Default: Uploaded Google Flow story video (smooth ping-pong forward <-> backward motion — never pauses or freezes!)
     motion = scene_cfg.get("motion", "zoom_in")
     crop_mode = scene_cfg.get("crop_mode", "wide")
     if scene_media["type"] == "video":
@@ -328,11 +328,12 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
         if n == 1:
             base_frame = frames[0].copy()
         else:
-            # Map the clip across a single smooth ~13.5s forward pass (~0.60x cinema slow-motion) with sub-frame blending
-            clip_native_dur = n / float(fps)
-            target_dur = max(clip_native_dur, min(seg_dur, clip_native_dur * 1.75))
-            exact_pos = min(float(n - 1), (elapsed / max(0.1, target_dur)) * (n - 1))
-            idx0 = int(exact_pos)
+            # Smooth continuous ping-pong (forward then backward) at 0.80x cinema cadence with sub-frame blending
+            exact_raw = elapsed * fps * 0.80
+            cycle = 2.0 * (n - 1)
+            pos = exact_raw % cycle
+            exact_pos = pos if pos <= (n - 1) else (cycle - pos)
+            idx0 = min(n - 1, max(0, int(exact_pos)))
             idx1 = min(n - 1, idx0 + 1)
             frac = exact_pos - idx0
             if frac > 0.02 and idx1 != idx0:

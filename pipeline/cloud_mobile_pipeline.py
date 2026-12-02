@@ -2246,8 +2246,10 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
             n = len(frames)
             if n == 1:
                 return frames[0]
-            # Forward-only playback on live-action Google Flow clips (never reverse-play!)
-            idx = int(el_sec * FPS * 0.95) % n
+            # Smooth ping-pong playback (forward then backward) on Google Flow clips so motion never pauses or jumps
+            cyc = 2 * (n - 1)
+            pos = int(el_sec * FPS * 0.85) % cyc
+            idx = pos if pos < n else (cyc - pos)
             return frames[idx]
         return cam_frame(media["img"], motion, prog)
 
