@@ -9,6 +9,7 @@ on:
 permissions:
   issues: write
   contents: read
+  actions: read
 
 jobs:
   # STAGE 1: When you create an Issue (or comment "/draft") from GitHub Mobile -> Draft Tamil Script & Reply
@@ -47,7 +48,9 @@ jobs:
 
   # STAGE 2 - JOB 1: Render 1080p Storyboard Video & Custom Thumbnail (Parallel with Job 2)
   render_full_video:
-    if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '/approve')
+    if: >-
+      github.event_name == 'issue_comment' &&
+      (contains(github.event.comment.body, '/approve') || contains(github.event.comment.body, '/render'))
     runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 35
     steps:
@@ -113,7 +116,9 @@ jobs:
 
   # STAGE 2 - JOB 2: Render 9:16 Companion Reel / Short with Knox Voiceover (Parallel with Job 1)
   render_reel:
-    if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '/approve')
+    if: >-
+      github.event_name == 'issue_comment' &&
+      (contains(github.event.comment.body, '/approve') || contains(github.event.comment.body, '/render'))
     runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
@@ -171,9 +176,39 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # STAGE 2 - PREVIEW READY: Post download instructions on Issue when "/render" completes (waits for "/publish")
+  notify_render_ready:
+    needs: [render_full_video, render_reel]
+    if: >-
+      github.event_name == 'issue_comment' &&
+      contains(github.event.comment.body, '/render') &&
+      !contains(github.event.comment.body, '/approve')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post Preview Download Link to Issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh issue comment ${{ github.event.issue.number }} --repo "${{ github.repository }}" --body "### 🎬 Rendered Preview Ready for Review (Issue #${{ github.event.issue.number }})
+
+Your full 16:9 video (\`cloud.mp4\`) and 9:16 Reel/Short (\`cloud_reel.mp4\`) are built and waiting for your approval:
+
+1. **Download & Watch on Laptop:** Open [this Actions Run](${RUN_URL}) → scroll to **Artifacts** → download \`rendered-full-media-${{ github.event.issue.number }}\` and \`rendered-reel-media-${{ github.event.issue.number }}\`.
+2. **Approve & Release:** Once you've watched and are happy, comment **\`/publish\`** on this issue to upload to YouTube, YouTube Shorts, Instagram Reels & Facebook Reels (zero re-rendering!)."
+
   # STAGE 2 - JOB 3: Upload Pre-Rendered Media to YouTube, YouTube Shorts, Instagram Reels & Facebook Reels
   upload_platforms:
     needs: [render_full_video, render_reel]
+    if: >-
+      always() &&
+      github.event_name == 'issue_comment' &&
+      (
+        (contains(github.event.comment.body, '/approve') &&
+         needs.render_full_video.result == 'success' &&
+         needs.render_reel.result == 'success') ||
+        contains(github.event.comment.body, '/publish')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -191,17 +226,34 @@ jobs:
         run: |
           pip install --quiet google-api-python-client google-auth-oauthlib edge-tts pillow
 
-      - name: Download Full Video Artifacts
+      - name: Download Full Video Artifacts (same run on /approve)
+        if: contains(github.event.comment.body, '/approve')
         uses: actions/download-artifact@v4
         with:
           name: rendered-full-media-${{ github.event.issue.number }}
           path: output
 
-      - name: Download Reel Artifacts
+      - name: Download Reel Artifacts (same run on /approve)
+        if: contains(github.event.comment.body, '/approve')
         uses: actions/download-artifact@v4
         with:
           name: rendered-reel-media-${{ github.event.issue.number }}
           path: output
+
+      - name: Download Pre-Rendered Artifacts from Latest /render Run (on /publish)
+        if: contains(github.event.comment.body, '/publish') && !contains(github.event.comment.body, '/approve')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p output
+          FULL_RUN_ID=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=rendered-full-media-${{ github.event.issue.number }}&per_page=1" --jq '.artifacts[0].workflow_run.id')
+          REEL_RUN_ID=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=rendered-reel-media-${{ github.event.issue.number }}&per_page=1" --jq '.artifacts[0].workflow_run.id')
+          if [ -z "$FULL_RUN_ID" ] || [ "$FULL_RUN_ID" = "null" ] || [ -z "$REEL_RUN_ID" ] || [ "$REEL_RUN_ID" = "null" ]; then
+            echo "ERROR: Could not find rendered artifacts for issue #${{ github.event.issue.number }}. Run /render first!"
+            exit 1
+          fi
+          gh run download "$FULL_RUN_ID" --repo "${{ github.repository }}" -n "rendered-full-media-${{ github.event.issue.number }}" -D output
+          gh run download "$REEL_RUN_ID" --repo "${{ github.repository }}" -n "rendered-reel-media-${{ github.event.issue.number }}" -D output
 
       - name: Upload to YouTube, Shorts, Instagram & Facebook
         env:
