@@ -499,12 +499,12 @@ Return ONLY valid JSON with keys:
   "video_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Master visual summary of the topic>",
   "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <unique dynamic pose, hand gesture, and body angle matching the topic>, bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" on the left with thick black outline and glowing yellow and red colors, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
-  "fact_callouts": ["FACT 1", "FACT 2", "FACT 3", "FACT 4", "FACT 5", "FACT 6"],
+  "fact_callouts": ["FACT 1 (chronological Act 3)", "FACT 2 (Act 4a)", "FACT 3 (Act 4b)", "FACT 4 (Act 5)", "FACT 5 (Act 7)", "FACT 6 (Act 8)"],
   "cutout_entities": [
-    { "keyword_ta": "<exact Tamil or English word as spoken in script_tamil, e.g. ட்ரம்ப் or ஆப்பிள்>", "query": "<exact English Wikipedia/Wikimedia title, e.g. Donald Trump or Apple Inc.>", "kind": "person" }
+    { "keyword_ta": "<exact Tamil or English word as spoken in script_tamil, e.g. Shabana Mahmood, ட்ரம்ப், ஆப்பிள்>", "query": "<exact English Wikipedia/Wikimedia title, e.g. Shabana Mahmood, Donald Trump, Apple Inc.>", "kind": "person (for politicians/CEOs/people) or logo (for company/brand logos ONLY — NEVER buildings or ministries)" }
   ],
   "host_beats": [
-    { "before": "OLD STAT", "after": "NEW STAT", "before_pct": 0.45, "after_pct": 0.82, "trend": "up", "myth": "SHORT RUMOR CLAIM", "fact": "SHORT OFFICIAL TRUTH", "bullets": ["POINT 1", "POINT 2", "POINT 3"], "warning": "1 CRITICAL MISTAKE" }
+    { "before": "OLD STAT (in strict chronological order matching fact_callouts)", "after": "NEW STAT", "before_pct": 0.45, "after_pct": 0.82, "trend": "up", "myth": "SHORT RUMOR CLAIM", "fact": "SHORT OFFICIAL TRUTH", "bullets": ["POINT 1", "POINT 2", "POINT 3"], "warning": "1 CRITICAL MISTAKE" }
   ],
   "scenes": [
     { "stamp": "ACT 3 • MAIN DATA", "motion": "drama_push", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 1 for the event/data>" },
@@ -2785,6 +2785,9 @@ def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> 
             if alpha_ext[0] < 245:
                 im.save(out_png)
                 return out_png
+        if kind == "logo":
+            # Never run rembg on non-transparent photos/buildings for logo entities
+            return ""
         try:
             from rembg import remove as rembg_remove
             cut_bytes = rembg_remove(raw_bytes, session=_get_rembg_session())
@@ -2815,6 +2818,10 @@ def _attach_keyword_cutouts_to_scenes(
         kw_ta = str(ent_cfg.get("keyword_ta") or "").strip().lower()
         query = str(ent_cfg.get("query") or "").strip()
         kind = str(ent_cfg.get("kind") or "person").strip().lower()
+        if "person" in kind:
+            kind = "person"
+        elif "logo" in kind:
+            kind = "logo"
         if not query or not kw_ta:
             continue
         slug = re.sub(r"[^a-z0-9]+", "_", query.lower()).strip("_")[:36]
@@ -2822,6 +2829,9 @@ def _attach_keyword_cutouts_to_scenes(
             continue
         kws = [k for k in (kw_ta, query.lower().split()[0]) if len(k) >= 3]
         rules.append((slug, query, kind, kws))
+
+    # Always prioritize real people (e.g. Shabana Mahmood) before company/institution logos
+    rules.sort(key=lambda r: 0 if r[2] == "person" else 1)
 
     if not rules:
         return 0
@@ -2870,6 +2880,67 @@ def _attach_keyword_cutouts_to_scenes(
                 attached += 1
                 break
     return attached
+
+
+def _match_spoken_callout_and_beat(
+    aligned_words: list,
+    speech_delay: float,
+    win_start: float,
+    win_end: float,
+    fact_callouts: list,
+    host_beats: list,
+    raw_scenes: list,
+    default_idx: int,
+    itv_tag: str,
+) -> tuple:
+    """Pick the (callout, beat, stamp) whose numbers/keywords best match what is actually spoken in [win_start, win_end]."""
+    def_callout = str(fact_callouts[default_idx]) if default_idx < len(fact_callouts) else itv_tag
+    def_beat = host_beats[default_idx] if (default_idx < len(host_beats) and isinstance(host_beats[default_idx], dict)) else {}
+    def_stamp = raw_scenes[default_idx].get("stamp", itv_tag) if default_idx < len(raw_scenes) else itv_tag
+
+    if not aligned_words or not fact_callouts:
+        return def_callout, def_beat, def_stamp
+
+    sp_lo = max(0.0, win_start - speech_delay - 5.0)
+    sp_hi = max(sp_lo + 1.0, win_end - speech_delay + 3.0)
+    spoken = " ".join(str(w or "") for st, _en, w in aligned_words if sp_lo <= float(st) <= sp_hi).lower()
+    if not spoken.strip():
+        return def_callout, def_beat, def_stamp
+
+    spoken_nums = set(re.findall(r"\d+", spoken.replace(",", "")))
+    best_idx = default_idx
+    best_score = -999
+
+    for k, fc in enumerate(fact_callouts):
+        b = host_beats[k] if (k < len(host_beats) and isinstance(host_beats[k], dict)) else {}
+        st_lbl = raw_scenes[k].get("stamp", "") if k < len(raw_scenes) else ""
+        cand_txt = f"{fc} {st_lbl} {b.get('before', '')} {b.get('after', '')} {b.get('fact', '')} {b.get('warning', '')}".lower()
+        cand_nums = set(re.findall(r"\d+", cand_txt.replace(",", "")))
+
+        score = 2 if k == default_idx else 0
+        if spoken_nums and cand_nums:
+            overlap_n = spoken_nums & cand_nums
+            if overlap_n:
+                score += 12 * len(overlap_n)
+            else:
+                # Strong penalty when candidate shows a specific number (e.g. 26%) that clashes with spoken numbers (e.g. 50271)
+                score -= 8
+        for tok in re.findall(r"[a-z]{3,}", cand_txt):
+            if tok in spoken:
+                score += 4
+        if score > best_score:
+            best_score = score
+            best_idx = k
+
+    # If even the best candidate has a conflicting number (best_score < 0), avoid mismatched callout text
+    if best_score < 0:
+        safe_label = def_stamp.split("•")[-1].strip() if "•" in def_stamp else itv_tag
+        return safe_label, {}, def_stamp
+
+    matched_fc = str(fact_callouts[best_idx]) if best_idx < len(fact_callouts) else def_callout
+    matched_beat = host_beats[best_idx] if (best_idx < len(host_beats) and isinstance(host_beats[best_idx], dict)) else def_beat
+    matched_stamp = raw_scenes[best_idx].get("stamp", def_stamp) if best_idx < len(raw_scenes) else def_stamp
+    return matched_fc, matched_beat, matched_stamp
 
 
 def _shift_ass_dialogue_lines(dialogue_lines: list, offset_sec: float) -> list:
@@ -4185,8 +4256,19 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         )
         print(f"[✓] Script-synced 6 Google Flow scene start times: {scene_starts}")
 
-        intro_stat = str(fact_callouts[0]) if fact_callouts else itv_tag
-        intro_stamp = raw_scenes[0].get("stamp", itv_tag) if raw_scenes else itv_tag
+        host_beats = meta_payload.get("host_beats") or []
+        intro_stat, _, intro_stamp_m = _match_spoken_callout_and_beat(
+            aligned_story_words or [],
+            speech_delay,
+            disc_end,
+            intro_end,
+            fact_callouts,
+            host_beats,
+            raw_scenes,
+            0,
+            itv_tag,
+        )
+        intro_stamp = intro_stamp_m or (raw_scenes[0].get("stamp", itv_tag) if raw_scenes else itv_tag)
         intro_bullets = [intro_stamp, intro_stat, str(fact_callouts[1]) if len(fact_callouts) > 1 else itv_tag]
         scene_entries = [
             {
@@ -4212,7 +4294,6 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         # Interleave each script-synced Google Flow clip (~13.5s) with alternating Mask Man 1-4 depth-layered studio cuts
         inserted_mid_host = False
         host_beat_counter = 0
-        host_beats = meta_payload.get("host_beats") or []
         numeric_modes = ("neon_chart", "bar_compare", "big_stat", "key_bullets", "neon_box")
         editorial_modes = ("big_stat", "key_bullets", "neon_box")
         for idx_sc in range(n_scenes):
@@ -4256,35 +4337,46 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 mode_pool = numeric_modes if has_numeric_data else editorial_modes
                 for hc in range(n_host_cuts):
                     host_cut_t = round(sc_st + flow_show_dur + hc * cut_dur, 2)
+                    hc_callout, hc_beat, hc_stamp = _match_spoken_callout_and_beat(
+                        aligned_story_words or [],
+                        speech_delay,
+                        host_cut_t,
+                        host_cut_t + cut_dur,
+                        fact_callouts,
+                        host_beats,
+                        raw_scenes,
+                        idx_sc,
+                        itv_tag,
+                    )
                     cam_choice = available_cams[(host_beat_counter + hc + 1) % len(available_cams)]
                     crop_choice = "studio_wide" if ((idx_sc + hc) % 2 == 0) else "studio_closeup"
                     # Only show myth_vs_fact / warning_alert when actual topic-specific myth/warning fields exist
-                    if hc == 0 and idx_sc == 3 and beat.get("myth") and beat.get("fact"):
+                    if hc == 0 and idx_sc == 3 and hc_beat.get("myth") and hc_beat.get("fact"):
                         g_mode = "myth_vs_fact"
-                    elif hc == 0 and idx_sc == 5 and beat.get("warning"):
+                    elif hc == 0 and idx_sc == 5 and hc_beat.get("warning"):
                         g_mode = "warning_alert"
                     else:
                         g_mode = mode_pool[(host_beat_counter + hc) % len(mode_pool)]
 
                     if g_mode == "bar_compare":
-                        g_title = beat.get("after") or sc_callout
-                        g_sub = beat.get("before") or sc_stamp.split("•")[-1].strip()
+                        g_title = hc_beat.get("after") or hc_callout
+                        g_sub = hc_beat.get("before") or hc_stamp.split("•")[-1].strip()
                     elif g_mode == "myth_vs_fact":
-                        g_title = beat["fact"]
-                        g_sub = beat["myth"]
+                        g_title = hc_beat["fact"]
+                        g_sub = hc_beat["myth"]
                     elif g_mode == "warning_alert":
-                        g_title = beat["warning"]
+                        g_title = hc_beat["warning"]
                         g_sub = "VERIFY OFFICIAL SOURCE"
                     else:
-                        g_title = sc_callout if g_mode != "neon_box" else sc_stamp.split("•")[-1].strip()
-                        g_sub = sc_stamp if g_mode == "neon_chart" else sc_callout
+                        g_title = hc_callout if g_mode != "neon_box" else hc_stamp.split("•")[-1].strip()
+                        g_sub = hc_stamp if g_mode == "neon_chart" else hc_callout
 
-                    hg = _build_host_graphic(g_mode, g_title, g_sub, trend_down=(str(beat.get("trend", "")).lower() == "down"))
-                    if g_mode == "bar_compare" and beat:
-                        hg["before_pct"] = float(beat.get("before_pct", 0.45))
-                        hg["after_pct"] = float(beat.get("after_pct", 0.85))
-                    if g_mode == "key_bullets" and isinstance(beat.get("bullets"), list) and beat["bullets"]:
-                        hg["bullets"] = beat["bullets"][:3]
+                    hg = _build_host_graphic(g_mode, g_title, g_sub, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
+                    if g_mode == "bar_compare" and hc_beat:
+                        hg["before_pct"] = float(hc_beat.get("before_pct", 0.45))
+                        hg["after_pct"] = float(hc_beat.get("after_pct", 0.85))
+                    if g_mode == "key_bullets" and isinstance(hc_beat.get("bullets"), list) and hc_beat["bullets"]:
+                        hg["bullets"] = hc_beat["bullets"][:3]
 
                     scene_entries.append(
                         _make_host_entry(
