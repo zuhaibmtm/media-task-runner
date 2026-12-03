@@ -198,6 +198,154 @@ def _build_detective_board_html(cfg: dict, dur: float, w: int = 1920, h: int = 1
     return index, scene
 
 
+def _build_headline_slam_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 3: Kinetic typography stat slam + sweeping highlight bar + portrait slide-in."""
+    stat = html.escape(str(cfg.get("sticky") or cfg.get("title") or "KEY UPDATE")[:22].upper())
+    sub = html.escape(str(cfg.get("after_label") or cfg.get("title") or "VERIFIED DATA")[:36].upper())
+    lines = [html.escape(str(x)[:42]) for x in (cfg.get("lines") or []) if str(x).strip()][:2]
+    sub_line = lines[0] if lines else "OFFICIAL INVESTIGATION UPDATE"
+    portrait_uri = _img_to_data_uri(cfg.get("portrait_path", ""))
+    por_html = f'<img id="por" src="{portrait_uri}" />' if portrait_uri else ""
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 25% 50%, #1e1b4b 0%, #090d16 68%, #020617 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#glow {{ position: absolute; left: -120px; top: 180px; width: 780px; height: 780px; border-radius: 50%; background: radial-gradient(circle, rgba(56,189,248,0.22) 0%, rgba(0,0,0,0) 70%); }}
+#wrap {{ position: absolute; left: 130px; top: 230px; width: 1220px; }}
+#kicker {{ display: inline-block; padding: 10px 26px; border-radius: 999px; background: rgba(251,191,36,0.16); border: 2px solid #fbbf24; color: #fbbf24; font-size: 24px; font-weight: 800; letter-spacing: 0.1em; margin-bottom: 28px; opacity: 0; }}
+#stat {{ font-size: 132px; font-weight: 900; line-height: 1.02; color: #ffffff; text-shadow: 0 18px 40px rgba(0,0,0,0.65); opacity: 0; }}
+#bar {{ width: 0px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #38bdf8, #fbbf24); margin: 28px 0; }}
+#sub {{ font-size: 46px; font-weight: 800; color: #38bdf8; opacity: 0; }}
+#desc {{ font-size: 32px; font-weight: 600; color: #cbd5e1; margin-top: 16px; opacity: 0; }}
+#por {{ position: absolute; right: 90px; bottom: 0; height: 760px; filter: drop-shadow(0 25px 50px rgba(0,0,0,0.85)); opacity: 0; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="glow"></div>
+    <div id="wrap">
+      <div id="kicker">VERIFIED BREAKDOWN</div>
+      <div id="stat">{stat}</div>
+      <div id="bar"></div>
+      <div id="sub">{sub}</div>
+      <div id="desc">{sub_line}</div>
+    </div>
+    {por_html}
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#kicker", {{ y: -25, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.4, ease: "power2.out" }}, 0.1);
+      tl.fromTo("#stat", {{ scale: 1.35, y: 40, opacity: 0 }}, {{ scale: 1.0, y: 0, opacity: 1, duration: 0.55, ease: "back.out(1.4)" }}, 0.25);
+      tl.to("#bar", {{ width: "760px", duration: 0.65, ease: "power3.out" }}, 0.55);
+      tl.fromTo("#sub", {{ x: -40, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.45, ease: "power2.out" }}, 0.75);
+      tl.fromTo("#desc", {{ y: 20, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.45, ease: "power2.out" }}, 1.0);
+      if (document.querySelector("#por")) {{
+        tl.fromTo("#por", {{ x: 110, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.7, ease: "power3.out" }}, 0.4);
+      }}
+      tl.to("#wrap", {{ x: 24, duration: DUR - 1.2, ease: "sine.inOut" }}, 1.2);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_timeline_steps_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 4: 3D animated roadmap / milestone nodes lighting up sequentially left-to-right."""
+    headline = html.escape(str(cfg.get("title") or "KEY STEPS")[:32].upper())
+    raw_lines = [str(x).strip() for x in (cfg.get("lines") or []) if str(x).strip()][:3]
+    while len(raw_lines) < 3:
+        raw_lines.append(["VERIFY DETAILS", "CHECK ELIGIBILITY", "ACT EARLY"][len(raw_lines)])
+    cards_html = "\n".join(
+        f'<div class="node" id="n{i}"><div class="num">0{i+1}</div><div class="txt">{html.escape(ln[:34].upper())}</div></div>'
+        for i, ln in enumerate(raw_lines)
+    )
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: linear-gradient(135deg, #060b16 0%, #0f172a 55%, #082f49 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#hdr {{ position: absolute; left: 130px; top: 150px; font-size: 56px; font-weight: 900; color: #fbbf24; letter-spacing: 0.04em; opacity: 0; }}
+#track {{ position: absolute; left: 180px; top: 470px; width: 0px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #38bdf8, #34d399, #fbbf24); }}
+#row {{ position: absolute; left: 130px; top: 340px; width: 1660px; display: flex; gap: 44px; }}
+.node {{ flex: 1; background: rgba(15,23,42,0.92); border: 2px solid rgba(56,189,248,0.5); border-radius: 24px; padding: 36px 32px; box-shadow: 0 28px 60px rgba(0,0,0,0.6); opacity: 0; }}
+.num {{ width: 72px; height: 72px; border-radius: 50%; background: #38bdf8; color: #090d16; font-size: 32px; font-weight: 900; display: flex; align-items: center; justify-content: center; margin-bottom: 24px; }}
+.txt {{ font-size: 32px; font-weight: 800; line-height: 1.35; color: #f8fafc; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="hdr">{headline}</div>
+    <div id="track"></div>
+    <div id="row">{cards_html}</div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#hdr", {{ y: -30, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.45, ease: "power2.out" }}, 0.1);
+      tl.to("#track", {{ width: "1520px", duration: 1.6, ease: "power2.inOut" }}, 0.3);
+      [0, 1, 2].forEach((i) => {{
+        tl.fromTo("#n" + i, {{ y: 70, scale: 0.88, opacity: 0 }}, {{ y: 0, scale: 1, opacity: 1, duration: 0.55, ease: "back.out(1.5)" }}, 0.35 + i * 0.45);
+      }});
+      tl.to("#row", {{ scale: 1.03, duration: DUR - 1.8, ease: "sine.inOut" }}, 1.8);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_alert_scanner_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 5: Dark investigative alert / myth-vs-fact scanner with sweeping laser & stamp slam."""
+    badge = html.escape(str(cfg.get("before_label") or "CRITICAL ALERT")[:24].upper())
+    headline = html.escape(str(cfg.get("sticky") or cfg.get("title") or "VERIFY SOURCE")[:32].upper())
+    sub = html.escape(str(cfg.get("after_label") or "OFFICIAL RECORD")[:36].upper())
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 45%, #3b0a0a 0%, #090d16 70%, #020617 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#scan {{ position: absolute; left: 0; top: 0; width: 100%; height: 6px; background: linear-gradient(90deg, transparent, #ef4444, transparent); box-shadow: 0 0 28px #ef4444; opacity: 0.85; }}
+#box {{ position: absolute; left: 210px; top: 240px; width: 1500px; padding: 64px 72px; border-radius: 28px; background: rgba(15,23,42,0.9); border: 3px solid #ef4444; box-shadow: 0 36px 90px rgba(0,0,0,0.8); opacity: 0; }}
+#badge {{ display: inline-block; padding: 12px 28px; border-radius: 12px; background: #ef4444; color: #ffffff; font-size: 26px; font-weight: 900; letter-spacing: 0.08em; margin-bottom: 30px; }}
+#main {{ font-size: 64px; font-weight: 900; line-height: 1.15; color: #ffffff; margin-bottom: 24px; }}
+#sub {{ font-size: 36px; font-weight: 700; color: #fbbf24; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="box">
+      <div id="badge">{badge}</div>
+      <div id="main">{headline}</div>
+      <div id="sub">{sub}</div>
+    </div>
+    <div id="scan"></div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#box", {{ scale: 1.18, opacity: 0 }}, {{ scale: 1.0, opacity: 1, duration: 0.5, ease: "back.out(1.6)" }}, 0.15);
+      tl.fromTo("#scan", {{ top: "220px" }}, {{ top: "820px", duration: 1.8, ease: "sine.inOut", repeat: 1, yoyo: true }}, 0.3);
+      tl.to("#box", {{ scale: 1.03, duration: DUR - 0.8, ease: "sine.inOut" }}, 0.8);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _wrap_index_html(dur: float, w: int, h: int) -> str:
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width={w}, height={h}" />
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<style>*{{margin:0;padding:0;box-sizing:border-box;}} html,body{{width:{w}px;height:{h}px;overflow:hidden;background:#000;}} #root{{position:relative;width:100%;height:100%;}}</style></head>
+<body><div id="root" data-composition-id="main" data-start="0" data-duration="{dur}" data-width="{w}" data-height="{h}">
+<div id="scene" data-composition-id="scene" data-composition-src="compositions/scene.html" data-start="0" data-duration="{dur}" data-track-index="1" data-width="{w}" data-height="{h}"></div></div>
+<script>window.__timelines=window.__timelines||{{}};window.__timelines["main"]=gsap.timeline({{paused:true}});</script></body></html>"""
+
+
 def _build_kinetic_compare_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
     headline = html.escape(str(cfg.get("title") or "KEY COMPARISON")[:34].upper())
     before_lbl = html.escape(str(cfg.get("before_label") or "PREVIOUS RULE")[:28].upper())
@@ -272,6 +420,154 @@ def _build_kinetic_compare_html(cfg: dict, dur: float, w: int = 1920, h: int = 1
     return index, scene
 
 
+def _build_headline_slam_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 3: Kinetic typography stat slam + sweeping highlight bar + portrait slide-in."""
+    stat = html.escape(str(cfg.get("sticky") or cfg.get("title") or "KEY UPDATE")[:22].upper())
+    sub = html.escape(str(cfg.get("after_label") or cfg.get("title") or "VERIFIED DATA")[:36].upper())
+    lines = [html.escape(str(x)[:42]) for x in (cfg.get("lines") or []) if str(x).strip()][:2]
+    sub_line = lines[0] if lines else "OFFICIAL INVESTIGATION UPDATE"
+    portrait_uri = _img_to_data_uri(cfg.get("portrait_path", ""))
+    por_html = f'<img id="por" src="{portrait_uri}" />' if portrait_uri else ""
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 25% 50%, #1e1b4b 0%, #090d16 68%, #020617 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#glow {{ position: absolute; left: -120px; top: 180px; width: 780px; height: 780px; border-radius: 50%; background: radial-gradient(circle, rgba(56,189,248,0.22) 0%, rgba(0,0,0,0) 70%); }}
+#wrap {{ position: absolute; left: 130px; top: 230px; width: 1220px; }}
+#kicker {{ display: inline-block; padding: 10px 26px; border-radius: 999px; background: rgba(251,191,36,0.16); border: 2px solid #fbbf24; color: #fbbf24; font-size: 24px; font-weight: 800; letter-spacing: 0.1em; margin-bottom: 28px; opacity: 0; }}
+#stat {{ font-size: 132px; font-weight: 900; line-height: 1.02; color: #ffffff; text-shadow: 0 18px 40px rgba(0,0,0,0.65); opacity: 0; }}
+#bar {{ width: 0px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #38bdf8, #fbbf24); margin: 28px 0; }}
+#sub {{ font-size: 46px; font-weight: 800; color: #38bdf8; opacity: 0; }}
+#desc {{ font-size: 32px; font-weight: 600; color: #cbd5e1; margin-top: 16px; opacity: 0; }}
+#por {{ position: absolute; right: 90px; bottom: 0; height: 760px; filter: drop-shadow(0 25px 50px rgba(0,0,0,0.85)); opacity: 0; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="glow"></div>
+    <div id="wrap">
+      <div id="kicker">VERIFIED BREAKDOWN</div>
+      <div id="stat">{stat}</div>
+      <div id="bar"></div>
+      <div id="sub">{sub}</div>
+      <div id="desc">{sub_line}</div>
+    </div>
+    {por_html}
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#kicker", {{ y: -25, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.4, ease: "power2.out" }}, 0.1);
+      tl.fromTo("#stat", {{ scale: 1.35, y: 40, opacity: 0 }}, {{ scale: 1.0, y: 0, opacity: 1, duration: 0.55, ease: "back.out(1.4)" }}, 0.25);
+      tl.to("#bar", {{ width: "760px", duration: 0.65, ease: "power3.out" }}, 0.55);
+      tl.fromTo("#sub", {{ x: -40, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.45, ease: "power2.out" }}, 0.75);
+      tl.fromTo("#desc", {{ y: 20, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.45, ease: "power2.out" }}, 1.0);
+      if (document.querySelector("#por")) {{
+        tl.fromTo("#por", {{ x: 110, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.7, ease: "power3.out" }}, 0.4);
+      }}
+      tl.to("#wrap", {{ x: 24, duration: DUR - 1.2, ease: "sine.inOut" }}, 1.2);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_timeline_steps_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 4: 3D animated roadmap / milestone nodes lighting up sequentially left-to-right."""
+    headline = html.escape(str(cfg.get("title") or "KEY STEPS")[:32].upper())
+    raw_lines = [str(x).strip() for x in (cfg.get("lines") or []) if str(x).strip()][:3]
+    while len(raw_lines) < 3:
+        raw_lines.append(["VERIFY DETAILS", "CHECK ELIGIBILITY", "ACT EARLY"][len(raw_lines)])
+    cards_html = "\n".join(
+        f'<div class="node" id="n{i}"><div class="num">0{i+1}</div><div class="txt">{html.escape(ln[:34].upper())}</div></div>'
+        for i, ln in enumerate(raw_lines)
+    )
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: linear-gradient(135deg, #060b16 0%, #0f172a 55%, #082f49 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#hdr {{ position: absolute; left: 130px; top: 150px; font-size: 56px; font-weight: 900; color: #fbbf24; letter-spacing: 0.04em; opacity: 0; }}
+#track {{ position: absolute; left: 180px; top: 470px; width: 0px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #38bdf8, #34d399, #fbbf24); }}
+#row {{ position: absolute; left: 130px; top: 340px; width: 1660px; display: flex; gap: 44px; }}
+.node {{ flex: 1; background: rgba(15,23,42,0.92); border: 2px solid rgba(56,189,248,0.5); border-radius: 24px; padding: 36px 32px; box-shadow: 0 28px 60px rgba(0,0,0,0.6); opacity: 0; }}
+.num {{ width: 72px; height: 72px; border-radius: 50%; background: #38bdf8; color: #090d16; font-size: 32px; font-weight: 900; display: flex; align-items: center; justify-content: center; margin-bottom: 24px; }}
+.txt {{ font-size: 32px; font-weight: 800; line-height: 1.35; color: #f8fafc; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="hdr">{headline}</div>
+    <div id="track"></div>
+    <div id="row">{cards_html}</div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#hdr", {{ y: -30, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.45, ease: "power2.out" }}, 0.1);
+      tl.to("#track", {{ width: "1520px", duration: 1.6, ease: "power2.inOut" }}, 0.3);
+      [0, 1, 2].forEach((i) => {{
+        tl.fromTo("#n" + i, {{ y: 70, scale: 0.88, opacity: 0 }}, {{ y: 0, scale: 1, opacity: 1, duration: 0.55, ease: "back.out(1.5)" }}, 0.35 + i * 0.45);
+      }});
+      tl.to("#row", {{ scale: 1.03, duration: DUR - 1.8, ease: "sine.inOut" }}, 1.8);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_alert_scanner_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 5: Dark investigative alert / myth-vs-fact scanner with sweeping laser & stamp slam."""
+    badge = html.escape(str(cfg.get("before_label") or "CRITICAL ALERT")[:24].upper())
+    headline = html.escape(str(cfg.get("sticky") or cfg.get("title") or "VERIFY SOURCE")[:32].upper())
+    sub = html.escape(str(cfg.get("after_label") or "OFFICIAL RECORD")[:36].upper())
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 45%, #3b0a0a 0%, #090d16 70%, #020617 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#scan {{ position: absolute; left: 0; top: 0; width: 100%; height: 6px; background: linear-gradient(90deg, transparent, #ef4444, transparent); box-shadow: 0 0 28px #ef4444; opacity: 0.85; }}
+#box {{ position: absolute; left: 210px; top: 240px; width: 1500px; padding: 64px 72px; border-radius: 28px; background: rgba(15,23,42,0.9); border: 3px solid #ef4444; box-shadow: 0 36px 90px rgba(0,0,0,0.8); opacity: 0; }}
+#badge {{ display: inline-block; padding: 12px 28px; border-radius: 12px; background: #ef4444; color: #ffffff; font-size: 26px; font-weight: 900; letter-spacing: 0.08em; margin-bottom: 30px; }}
+#main {{ font-size: 64px; font-weight: 900; line-height: 1.15; color: #ffffff; margin-bottom: 24px; }}
+#sub {{ font-size: 36px; font-weight: 700; color: #fbbf24; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="box">
+      <div id="badge">{badge}</div>
+      <div id="main">{headline}</div>
+      <div id="sub">{sub}</div>
+    </div>
+    <div id="scan"></div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#box", {{ scale: 1.18, opacity: 0 }}, {{ scale: 1.0, opacity: 1, duration: 0.5, ease: "back.out(1.6)" }}, 0.15);
+      tl.fromTo("#scan", {{ top: "220px" }}, {{ top: "820px", duration: 1.8, ease: "sine.inOut", repeat: 1, yoyo: true }}, 0.3);
+      tl.to("#box", {{ scale: 1.03, duration: DUR - 0.8, ease: "sine.inOut" }}, 0.8);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _wrap_index_html(dur: float, w: int, h: int) -> str:
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width={w}, height={h}" />
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<style>*{{margin:0;padding:0;box-sizing:border-box;}} html,body{{width:{w}px;height:{h}px;overflow:hidden;background:#000;}} #root{{position:relative;width:100%;height:100%;}}</style></head>
+<body><div id="root" data-composition-id="main" data-start="0" data-duration="{dur}" data-width="{w}" data-height="{h}">
+<div id="scene" data-composition-id="scene" data-composition-src="compositions/scene.html" data-start="0" data-duration="{dur}" data-track-index="1" data-width="{w}" data-height="{h}"></div></div>
+<script>window.__timelines=window.__timelines||{{}};window.__timelines["main"]=gsap.timeline({{paused:true}});</script></body></html>"""
+
+
 def _find_ffmpeg_bin_dir(work_dir: str) -> str:
     bin_dir = os.path.join(work_dir, "_bin")
     os.makedirs(bin_dir, exist_ok=True)
@@ -321,6 +617,12 @@ def render_hyperframes_clip(
 
         if style == "kinetic_compare":
             index_html, scene_html = _build_kinetic_compare_html(cfg, dur, width, height)
+        elif style == "headline_slam":
+            index_html, scene_html = _build_headline_slam_html(cfg, dur, width, height)
+        elif style == "timeline_steps":
+            index_html, scene_html = _build_timeline_steps_html(cfg, dur, width, height)
+        elif style == "alert_scanner":
+            index_html, scene_html = _build_alert_scanner_html(cfg, dur, width, height)
         else:
             with open(os.path.join(work_dir, "assets", "cork.svg"), "w", encoding="utf-8") as f:
                 f.write(_svg_cork())

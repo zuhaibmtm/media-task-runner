@@ -4618,7 +4618,15 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             por_path, por_name = _find_portrait_for_window(cur_t, cur_t + exp_dur)
                             hf_rel = f"output/cloud_motion_clips/motion_{idx_sc + 1:02d}_{sub_idx + 1:02d}.mp4"
                             hf_abs = os.path.join(ROOT, hf_rel)
-                            hf_style = "kinetic_compare" if (((idx_sc + sub_idx) % 2 == 1) and hc_beat.get("before") and hc_beat.get("after")) else "detective_board"
+                            hf_styles = ("headline_slam", "kinetic_compare", "timeline_steps", "detective_board", "alert_scanner")
+                            if por_path:
+                                hf_style = "detective_board" if (sub_idx % 2 == 0) else "headline_slam"
+                            elif hc_beat.get("before") and hc_beat.get("after") and ((idx_sc + sub_idx) % 2 == 1):
+                                hf_style = "kinetic_compare"
+                            elif hc_beat.get("warning") or hc_beat.get("myth"):
+                                hf_style = "alert_scanner"
+                            else:
+                                hf_style = hf_styles[(idx_sc + sub_idx) % len(hf_styles)]
                             hf_lines = [str(x) for x in (hc_beat.get("bullets") or []) if str(x).strip()][:4]
                             if not hf_lines:
                                 hf_lines = [
