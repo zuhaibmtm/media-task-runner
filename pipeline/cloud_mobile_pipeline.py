@@ -2796,10 +2796,27 @@ _ENGLISH_STOP_CUTOUTS = {
 _RESOLVED_CUTOUT_MEMO = {}
 
 
+_PERSON_BIO_HINTS = (
+    "born ", "politician", "minister", "secretary of state", "member of parliament",
+    "president", "prime minister", "senator", "chief executive", "ceo", "founder",
+    "businessperson", "businessman", "businesswoman", "entrepreneur", "actor",
+    "actress", "journalist", "author", "lawyer", "economist", "scientist",
+    "official", "diplomat", "governor", "mayor", "chancellor",
+)
+_NON_PERSON_HINTS = (
+    "is a flag", "coat of arms", "emblem", "logo", "company", "corporation",
+    "organization", "organisation", "software", "application", "building",
+    "palace", "ministry of", "government department", "acronym", "may refer to",
+    "residence", "housing", "estate",
+)
+
+
 def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> str:
-    """Dynamically fetch a transparent PNG cutout for any script entity into OUT_DIR/cutouts/."""
+    """Dynamically fetch a verified human portrait PNG cutout from Wikipedia + rembg (never logos/flags/buildings)."""
+    if kind != "person":
+        return ""
     q_low = str(wiki_query or "").lower()
-    if kind != "logo" and any(b in q_low for b in _BUILDING_BLOCKLIST):
+    if any(b in q_low for b in _BUILDING_BLOCKLIST):
         return ""
     if slug in _RESOLVED_CUTOUT_MEMO:
         return _RESOLVED_CUTOUT_MEMO[slug]
@@ -2813,45 +2830,28 @@ def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> 
         import urllib.request
         import urllib.parse
         headers = {"User-Agent": "TheOneTechieTamil/1.0"}
+        api_url = (
+            "https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1"
+            f"&prop=pageimages|extracts&exintro=1&explaintext=1&pithumbsize=700&titles={urllib.parse.quote(wiki_query)}"
+        )
+        req = urllib.request.Request(api_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        pages = (data.get("query") or {}).get("pages") or {}
         img_url = ""
-
-        if kind in ("logo", "auto"):
-            # Search Wikimedia Commons File namespace for clean transparent PNG/SVG logos
-            q_enc = urllib.parse.quote(f"{wiki_query} logo")
-            api_url = (
-                "https://commons.wikimedia.org/w/api.php?action=query&format=json"
-                f"&generator=search&gsrnamespace=6&gsrlimit=4&gsrsearch={q_enc}"
-                "&prop=imageinfo&iiprop=url&iiurlwidth=700"
-            )
-            req = urllib.request.Request(api_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-            pages = (data.get("query") or {}).get("pages") or {}
-            for p in pages.values():
-                title_l = str(p.get("title", "")).lower()
-                # Ensure logo file title actually references the query
-                q_tok = re.sub(r"[^a-z0-9]", "", q_low.split()[0]) if q_low.split() else ""
-                if title_l.endswith((".svg", ".png")) and (not q_tok or q_tok in re.sub(r"[^a-z0-9]", "", title_l)):
-                    info = (p.get("imageinfo") or [{}])[0]
-                    cand = info.get("thumburl") or info.get("url") or ""
-                    if cand:
-                        img_url = cand
-                        break
-
-        if not img_url:
-            api_url = (
-                "https://en.wikipedia.org/w/api.php?action=query&format=json"
-                f"&prop=pageimages&pithumbsize=700&titles={urllib.parse.quote(wiki_query)}"
-            )
-            req = urllib.request.Request(api_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-            pages = (data.get("query") or {}).get("pages") or {}
-            for p in pages.values():
-                th = p.get("thumbnail") or {}
-                if th.get("source"):
-                    img_url = th["source"]
-                    break
+        for p in pages.values():
+            if int(p.get("pageid", -1)) < 0:
+                continue
+            ext = str(p.get("extract") or "").lower()[:600]
+            if not ext or any(bad in ext for bad in _NON_PERSON_HINTS):
+                continue
+            if not any(good in ext for good in _PERSON_BIO_HINTS):
+                continue
+            th = p.get("thumbnail") or {}
+            src = th.get("source", "")
+            if src and not src.lower().endswith(".svg") and "flag" not in src.lower() and "logo" not in src.lower():
+                img_url = src
+                break
 
         if not img_url:
             _RESOLVED_CUTOUT_MEMO[slug] = ""
@@ -2859,55 +2859,36 @@ def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> 
         req_img = urllib.request.Request(img_url, headers=headers)
         with urllib.request.urlopen(req_img, timeout=7) as r_img:
             raw_bytes = r_img.read()
-        if ".png" in img_url.lower():
-            im = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
-            alpha_ext = im.getchannel("A").getextrema()
-            if alpha_ext[0] < 245:
-                im.save(out_png)
-                _RESOLVED_CUTOUT_MEMO[slug] = out_png
-                return out_png
-        if kind == "logo":
-            _RESOLVED_CUTOUT_MEMO[slug] = ""
-            return ""
-        try:
-            from rembg import remove as rembg_remove
-            cut_bytes = rembg_remove(raw_bytes, session=_get_rembg_session())
-            im = Image.open(io.BytesIO(cut_bytes)).convert("RGBA")
-            im.save(out_png)
-            _RESOLVED_CUTOUT_MEMO[slug] = out_png
-            return out_png
-        except Exception:
-            _RESOLVED_CUTOUT_MEMO[slug] = ""
-            return ""
+        from rembg import remove as rembg_remove
+        cut_bytes = rembg_remove(raw_bytes, session=_get_rembg_session())
+        im = Image.open(io.BytesIO(cut_bytes)).convert("RGBA")
+        im.save(out_png)
+        _RESOLVED_CUTOUT_MEMO[slug] = out_png
+        return out_png
     except Exception:
         _RESOLVED_CUTOUT_MEMO[slug] = ""
         return ""
 
 
 def _extract_english_phrase_candidates(aligned_words: list, speech_delay: float) -> list:
-    """Extract English words/phrases (e.g. WhatsApp, Shabana Mahmood, Ofgem) directly from aligned_words."""
+    """Extract only multi-word capitalized person names (e.g. Shabana Mahmood, Donald Trump) from aligned_words."""
     candidates = []
     n = len(aligned_words)
     i = 0
     while i < n:
         st, _en, w_raw = aligned_words[i]
-        # Strip Tamil suffix/punctuation attached with hyphen or directly (e.g. 'WhatsApp-ல' -> 'WhatsApp')
-        m = re.match(r"^([A-Za-z][A-Za-z0-9&'.]{2,})", str(w_raw or "").strip())
-        if not m:
+        m = re.match(r"^([A-Z][a-z]{2,})$", str(w_raw or "").strip(".,!?;:-'\""))
+        if not m or m.group(1).lower() in _ENGLISH_STOP_CUTOUTS:
             i += 1
             continue
-        tok1 = m.group(1).strip(".'")
-        if tok1.lower() in _ENGLISH_STOP_CUTOUTS:
-            i += 1
-            continue
-        phrase = tok1
-        # Combine adjacent capitalized English words (e.g. 'Shabana' + 'Mahmood')
-        if i + 1 < n and tok1[0].isupper():
-            m2 = re.match(r"^([A-Z][A-Za-z0-9&'.]{2,})", str(aligned_words[i + 1][2] or "").strip())
+        tok1 = m.group(1)
+        if i + 1 < n:
+            m2 = re.match(r"^([A-Z][a-z]{2,})", str(aligned_words[i + 1][2] or "").strip(".,!?;:-'\""))
             if m2 and m2.group(1).lower() not in _ENGLISH_STOP_CUTOUTS:
-                phrase = f"{tok1} {m2.group(1).strip('.' )}"
-                i += 1
-        candidates.append((float(st) + float(speech_delay), phrase))
+                phrase = f"{tok1} {m2.group(1)}"
+                candidates.append((float(st) + float(speech_delay), phrase))
+                i += 2
+                continue
         i += 1
     return candidates
 
@@ -2999,7 +2980,7 @@ def _attach_keyword_cutouts_to_scenes(
                     slug = re.sub(r"[^a-z0-9]+", "_", phrase.lower()).strip("_")[:36]
                     if not slug or (t_abs - last_by_slug.get(slug, -99.0) < 6.0):
                         continue
-                    c_path = _resolve_entity_cutout(slug, phrase, kind="auto")
+                    c_path = _resolve_entity_cutout(slug, phrase, kind="person")
                     if c_path and os.path.exists(c_path):
                         offset = max(0.0, t_abs - st)
                         dur = min(3.2, max(1.0, en - t_abs))
@@ -3069,12 +3050,14 @@ def _match_spoken_callout_and_beat(
     # If even the best candidate has a conflicting number (best_score < 0), avoid mismatched callout text
     if best_score < 0:
         safe_label = def_stamp.split("•")[-1].strip() if "•" in def_stamp else itv_tag
-        return safe_label, {}, def_stamp
+        if safe_label.upper() in ("MAIN DATA", "RULE CHANGE", "IMPACT & METRICS", "THRESHOLD / AFFECTED", "INVESTIGATION & CRISIS", "ACTION PLAN & ALTERNATIVES"):
+            safe_label = itv_tag
+        return safe_label, {}, def_stamp, default_idx
 
     matched_fc = str(fact_callouts[best_idx]) if best_idx < len(fact_callouts) else def_callout
     matched_beat = host_beats[best_idx] if (best_idx < len(host_beats) and isinstance(host_beats[best_idx], dict)) else def_beat
     matched_stamp = raw_scenes[best_idx].get("stamp", def_stamp) if best_idx < len(raw_scenes) else def_stamp
-    return matched_fc, matched_beat, matched_stamp
+    return matched_fc, matched_beat, matched_stamp, best_idx
 
 
 def _shift_ass_dialogue_lines(dialogue_lines: list, offset_sec: float) -> list:
@@ -3911,21 +3894,26 @@ def _reorder_scenes_by_spoken_time(
     base_scene_images: list,
     aligned_words: list,
     speech_delay: float,
+    fact_callouts: list = None,
 ) -> tuple:
-    """Reorder uploaded Google Flow clips chronologically so each visual (e.g. thermostat vs visa) plays when spoken."""
+    """Reorder uploaded Google Flow clips chronologically so each visual (e.g. thermostat vs visa vs house) plays when spoken."""
     n = len(raw_scenes)
     if n < 2 or not aligned_words:
         return raw_scenes, base_scene_videos, base_scene_images
 
     topic_map = {
-        "thermostat": ["energy", "எனர்ஜி", "ofgem", "பில்", "26%", "443"],
-        "meter": ["energy", "எனர்ஜி", "ofgem", "பில்", "26%", "443"],
+        "thermostat": ["energy", "எனர்ஜி", "ofgem", "பில்", "26%", "443", "37"],
+        "meter": ["energy", "எனர்ஜி", "ofgem", "பில்", "26%", "443", "37"],
+        "heating": ["energy", "எனர்ஜி", "ofgem", "பில்", "26%", "443"],
         "energy": ["energy", "எனர்ஜி", "ofgem", "பில்", "26%", "443"],
         "visa": ["visa", "விசா", "student", "ilr", "settlement", "50,271"],
-        "passport": ["visa", "விசா", "ilr", "settlement", "50,271"],
+        "passport": ["visa", "விசா", "ilr", "settlement", "passport", "10 வருஷம்"],
         "settlement": ["ilr", "settlement", "50,271", "10 வருஷம்"],
-        "house": ["house", "housing", "வீடு", "property"],
-        "property": ["house", "housing", "வீடு", "property"],
+        "factory": ["worker", "சம்பள", "50,271", "b2", "english", "skilled"],
+        "worker": ["worker", "சம்பள", "50,271", "b2", "english", "skilled"],
+        "house": ["house", "housing", "வீடு", "property", "0.2%", "விலை"],
+        "sale": ["house", "housing", "வீடு", "property", "0.2%", "விலை"],
+        "property": ["house", "housing", "வீடு", "property", "0.2%"],
     }
 
     windows = []
@@ -3947,14 +3935,15 @@ def _reorder_scenes_by_spoken_time(
         sc = raw_scenes[idx]
         ip = str(sc.get("image_prompt", ""))
         ip_core = ip.split(":")[-1] if ":" in ip else ip
-        txt = f"{sc.get('stamp', '')} {ip_core[:160]}".lower()
+        fc_txt = str(fact_callouts[idx]) if (fact_callouts and idx < len(fact_callouts)) else ""
+        txt = f"{sc.get('stamp', '')} {fc_txt} {ip_core[:180]}".lower()
         kws = set(re.findall(r"[a-z0-9£%]{3,}", txt))
         for k, syns in topic_map.items():
             if k in txt:
                 kws.update(syns)
         best_t, best_sc = idx * 1000.0, 0
         for wt, wtxt in windows:
-            s = sum(2 if (kw.isdigit() or "%" in kw) else 1 for kw in kws if kw in wtxt)
+            s = sum(2 if (kw.isdigit() or "%" in kw or "£" in kw) else 1 for kw in kws if kw in wtxt)
             if s > best_sc:
                 best_sc, best_t = s, wt
         scored.append((best_t if best_sc >= 2 else (9000.0 + idx), idx))
@@ -4449,7 +4438,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
         # Anchor each of the 6 Google Flow scene videos directly to the spoken script timestamps
         raw_scenes, base_scene_videos, base_scene_images = _reorder_scenes_by_spoken_time(
-            raw_scenes, base_scene_videos, base_scene_images, aligned_story_words or [], speech_delay
+            raw_scenes, base_scene_videos, base_scene_images, aligned_story_words or [], speech_delay, fact_callouts=fact_callouts
         )
         tts_chunks_for_sync = _load_tts_chunks_or_default(script_tamil, voice_dur, mp3_path + ".chunks.json")
         scene_starts = _find_script_synced_scene_starts(
@@ -4466,7 +4455,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         print(f"[✓] Script-synced 6 Google Flow scene start times: {scene_starts}")
 
         host_beats = meta_payload.get("host_beats") or []
-        intro_stat, _, intro_stamp_m = _match_spoken_callout_and_beat(
+        intro_stat, _, intro_stamp_m, _ = _match_spoken_callout_and_beat(
             aligned_story_words or [],
             speech_delay,
             disc_end,
@@ -4550,7 +4539,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 mode_pool = numeric_modes if has_numeric_data else editorial_modes
                 for hc in range(n_host_cuts):
                     host_cut_t = round(sc_st + flow_show_dur + hc * cut_dur, 2)
-                    hc_callout, hc_beat, hc_stamp = _match_spoken_callout_and_beat(
+                    hc_callout, hc_beat, hc_stamp, hc_idx = _match_spoken_callout_and_beat(
                         aligned_story_words or [],
                         speech_delay,
                         host_cut_t,
@@ -4581,8 +4570,12 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         g_title = hc_beat["warning"]
                         g_sub = "VERIFY OFFICIAL SOURCE"
                     else:
-                        g_title = hc_callout if g_mode != "neon_box" else hc_stamp.split("•")[-1].strip()
-                        g_sub = hc_stamp if g_mode == "neon_chart" else hc_callout
+                        if g_mode == "neon_box":
+                            g_title = hc_callout
+                            g_sub = hc_beat.get("before") or itv_tag
+                        else:
+                            g_title = hc_callout
+                            g_sub = itv_tag if g_mode == "neon_chart" else hc_callout
 
                     hg = _build_host_graphic(g_mode, g_title, g_sub, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
                     if g_mode == "bar_compare" and hc_beat:
@@ -4594,7 +4587,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     scene_entries.append(
                         _make_doc_card_entry(
                             host_cut_t,
-                            idx_sc,
+                            hc_idx,
                             hg,
                         )
                     )
