@@ -4584,7 +4584,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             slot_span = max(6.0, next_boundary - sc_st)
             scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", True)})
 
-            # Keep Google Flow B-roll clip <= 14.0s, then alternate HyperFrames Motion Explainers + <=4.0s Mask Man cuts
+            # Keep Google Flow B-roll clip <= 14.0s, then alternate <=9s HyperFrames/documentary beats + <=4.0s Mask Man cuts
             flow_show_dur = min(14.0, slot_span * 0.45)
             rem_span = slot_span - flow_show_dur
             if rem_span >= 4.0:
@@ -4594,101 +4594,111 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     or re.search(r"[\d%£$€₹]", f"{sc_callout} {sc_stamp}")
                 )
                 mode_pool = numeric_modes if has_numeric_data else editorial_modes
-
-                # Split remaining time into: Motion Explainer (majority) + <=4.0s Mask Man transition cut
-                host_cut_dur = min(4.0, rem_span * 0.30) if rem_span >= 8.0 else min(4.0, rem_span)
-                motion_dur = max(0.0, rem_span - host_cut_dur)
                 cur_t = round(sc_st + flow_show_dur, 2)
+                slot_end = round(sc_st + slot_span, 2)
+                sub_idx = 0
 
-                if motion_dur >= 4.5:
-                    hc_callout, hc_beat, hc_stamp, hc_idx = _match_spoken_callout_and_beat(
-                        aligned_story_words or [],
-                        speech_delay,
-                        cur_t,
-                        cur_t + motion_dur,
-                        fact_callouts,
-                        host_beats,
-                        raw_scenes,
-                        idx_sc,
-                        itv_tag,
-                    )
-                    por_path, por_name = _find_portrait_for_window(cur_t, cur_t + motion_dur)
-                    hf_rel = f"output/cloud_motion_clips/motion_{idx_sc + 1:02d}.mp4"
-                    hf_abs = os.path.join(ROOT, hf_rel)
-                    hf_style = "kinetic_compare" if (idx_sc % 2 == 1 and hc_beat.get("before") and hc_beat.get("after")) else "detective_board"
-                    hf_lines = [str(x) for x in (hc_beat.get("bullets") or []) if str(x).strip()][:4]
-                    if not hf_lines:
-                        hf_lines = [
-                            hc_callout,
-                            hc_beat.get("after") or itv_tag,
-                            hc_beat.get("fact") or "VERIFIED DATA",
-                        ]
-                    hf_cfg = {
-                        "title": itv_tag,
-                        "lines": hf_lines,
-                        "sticky": hc_callout,
-                        "pola_a_label": hc_beat.get("before") or "KEY EVIDENCE",
-                        "pola_b_label": por_name or hc_callout,
-                        "portrait_path": por_path,
-                        "before_label": hc_beat.get("before") or "PREVIOUS RULE",
-                        "after_label": hc_beat.get("after") or hc_callout,
-                        "before_pct": float(hc_beat.get("before_pct", 0.35)),
-                        "after_pct": float(hc_beat.get("after_pct", 0.88)),
-                        "trend_down": str(hc_beat.get("trend", "")).lower() == "down",
-                    }
-                    hf_ok = bool(render_hyperframes_clip and render_hyperframes_clip(hf_style, hf_cfg, hf_abs, duration=min(6.5, motion_dur)))
-                    if hf_ok:
-                        print(f"[✓] Rendered HyperFrames {hf_style} clip -> {hf_rel}")
-                        scene_entries.append({
-                            "start": cur_t,
-                            "kind": "scene_video",
-                            "image": base_scene_images[hc_idx] if hc_idx < len(base_scene_images) else "",
-                            "video": hf_rel,
-                            "motion": "zoom_in",
-                            "crop_mode": "wide",
-                            "stamp": "",
-                            "callout": "",
-                        })
-                    else:
-                        g_mode = mode_pool[host_beat_counter % len(mode_pool)]
-                        hg = _build_host_graphic(g_mode, hc_callout, hc_beat.get("before") or itv_tag, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
-                        if g_mode == "bar_compare" and hc_beat:
-                            hg["before_pct"] = float(hc_beat.get("before_pct", 0.45))
-                            hg["after_pct"] = float(hc_beat.get("after_pct", 0.85))
-                        if g_mode == "key_bullets" and isinstance(hc_beat.get("bullets"), list) and hc_beat["bullets"]:
-                            hg["bullets"] = hc_beat["bullets"][:3]
-                        scene_entries.append(_make_doc_card_entry(cur_t, hc_idx, hg))
-                    cur_t = round(cur_t + motion_dur, 2)
-
-                if host_cut_dur >= 2.5:
-                    hc_callout, hc_beat, hc_stamp, hc_idx = _match_spoken_callout_and_beat(
-                        aligned_story_words or [],
-                        speech_delay,
-                        cur_t,
-                        cur_t + host_cut_dur,
-                        fact_callouts,
-                        host_beats,
-                        raw_scenes,
-                        idx_sc,
-                        itv_tag,
-                    )
-                    cam_choice = available_cams[(host_beat_counter + 1) % len(available_cams)]
-                    crop_choice = "studio_wide" if (idx_sc % 2 == 0) else "studio_closeup"
-                    if idx_sc == 3 and hc_beat.get("myth") and hc_beat.get("fact"):
-                        hg_h = _build_host_graphic("myth_vs_fact", hc_beat["fact"], hc_beat["myth"])
-                    elif idx_sc == 5 and hc_beat.get("warning"):
-                        hg_h = _build_host_graphic("warning_alert", hc_beat["warning"], "VERIFY OFFICIAL SOURCE")
-                    else:
-                        hg_h = _build_host_graphic("big_stat", hc_callout, itv_tag, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
-                    scene_entries.append(
-                        _make_host_entry(
+                while cur_t < slot_end - 3.0:
+                    rem_left = slot_end - cur_t
+                    # Each HyperFrames / documentary explainer chunk is capped at <= 9.0s so it never lingers!
+                    exp_dur = min(9.0, rem_left) if rem_left <= 11.0 else min(9.0, rem_left - 4.0)
+                    if exp_dur >= 4.5:
+                        hc_callout, hc_beat, hc_stamp, hc_idx = _match_spoken_callout_and_beat(
+                            aligned_story_words or [],
+                            speech_delay,
                             cur_t,
-                            cam_num=cam_choice,
-                            crop_mode=crop_choice,
-                            host_graphic=hg_h,
+                            cur_t + exp_dur,
+                            fact_callouts,
+                            host_beats,
+                            raw_scenes,
+                            idx_sc,
+                            itv_tag,
                         )
-                    )
-                    host_beat_counter += 1
+                        if sub_idx % 2 == 0:
+                            por_path, por_name = _find_portrait_for_window(cur_t, cur_t + exp_dur)
+                            hf_rel = f"output/cloud_motion_clips/motion_{idx_sc + 1:02d}_{sub_idx + 1:02d}.mp4"
+                            hf_abs = os.path.join(ROOT, hf_rel)
+                            hf_style = "kinetic_compare" if (((idx_sc + sub_idx) % 2 == 1) and hc_beat.get("before") and hc_beat.get("after")) else "detective_board"
+                            hf_lines = [str(x) for x in (hc_beat.get("bullets") or []) if str(x).strip()][:4]
+                            if not hf_lines:
+                                hf_lines = [
+                                    hc_callout,
+                                    hc_beat.get("after") or itv_tag,
+                                    hc_beat.get("fact") or "VERIFIED DATA",
+                                ]
+                            hf_cfg = {
+                                "title": hc_callout or itv_tag,
+                                "lines": hf_lines,
+                                "sticky": hc_callout,
+                                "pola_a_label": hc_beat.get("before") or "KEY EVIDENCE",
+                                "pola_b_label": por_name or hc_callout,
+                                "portrait_path": por_path,
+                                "before_label": hc_beat.get("before") or "PREVIOUS RULE",
+                                "after_label": hc_beat.get("after") or hc_callout,
+                                "before_pct": float(hc_beat.get("before_pct", 0.35)),
+                                "after_pct": float(hc_beat.get("after_pct", 0.88)),
+                                "trend_down": str(hc_beat.get("trend", "")).lower() == "down",
+                            }
+                            hf_ok = bool(render_hyperframes_clip and render_hyperframes_clip(hf_style, hf_cfg, hf_abs, duration=min(6.5, exp_dur)))
+                        else:
+                            hf_ok = False
+
+                        if hf_ok:
+                            print(f"[✓] Rendered HyperFrames {hf_style} clip -> {hf_rel}")
+                            scene_entries.append({
+                                "start": cur_t,
+                                "kind": "scene_video",
+                                "image": base_scene_images[hc_idx] if hc_idx < len(base_scene_images) else "",
+                                "video": hf_rel,
+                                "motion": "zoom_in",
+                                "crop_mode": "wide",
+                                "stamp": "",
+                                "callout": "",
+                            })
+                        else:
+                            g_mode = mode_pool[(host_beat_counter + sub_idx) % len(mode_pool)]
+                            hg = _build_host_graphic(g_mode, hc_callout, hc_beat.get("before") or itv_tag, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
+                            if g_mode == "bar_compare" and hc_beat:
+                                hg["before_pct"] = float(hc_beat.get("before_pct", 0.45))
+                                hg["after_pct"] = float(hc_beat.get("after_pct", 0.85))
+                            if g_mode == "key_bullets" and isinstance(hc_beat.get("bullets"), list) and hc_beat["bullets"]:
+                                hg["bullets"] = hc_beat["bullets"][:3]
+                            scene_entries.append(_make_doc_card_entry(cur_t, hc_idx, hg))
+                        cur_t = round(cur_t + exp_dur, 2)
+
+                    rem_after_exp = slot_end - cur_t
+                    host_cut_dur = min(4.0, rem_after_exp)
+                    if host_cut_dur >= 2.5:
+                        hc_callout, hc_beat, hc_stamp, hc_idx = _match_spoken_callout_and_beat(
+                            aligned_story_words or [],
+                            speech_delay,
+                            cur_t,
+                            cur_t + host_cut_dur,
+                            fact_callouts,
+                            host_beats,
+                            raw_scenes,
+                            idx_sc,
+                            itv_tag,
+                        )
+                        cam_choice = available_cams[(host_beat_counter + 1) % len(available_cams)]
+                        crop_choice = "studio_wide" if ((idx_sc + sub_idx) % 2 == 0) else "studio_closeup"
+                        if idx_sc == 3 and sub_idx == 0 and hc_beat.get("myth") and hc_beat.get("fact"):
+                            hg_h = _build_host_graphic("myth_vs_fact", hc_beat["fact"], hc_beat["myth"])
+                        elif idx_sc == 5 and sub_idx == 0 and hc_beat.get("warning"):
+                            hg_h = _build_host_graphic("warning_alert", hc_beat["warning"], "VERIFY OFFICIAL SOURCE")
+                        else:
+                            hg_h = _build_host_graphic("big_stat", hc_callout, itv_tag, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
+                        scene_entries.append(
+                            _make_host_entry(
+                                cur_t,
+                                cam_num=cam_choice,
+                                crop_mode=crop_choice,
+                                host_graphic=hg_h,
+                            )
+                        )
+                        host_beat_counter += 1
+                        cur_t = round(cur_t + host_cut_dur, 2)
+                    sub_idx += 1
 
         if not inserted_mid_host:
             scene_entries.append(
