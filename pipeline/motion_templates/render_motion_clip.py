@@ -340,6 +340,8 @@ def render_hyperframes_clip(
         env = os.environ.copy()
         bin_dir = _find_ffmpeg_bin_dir(work_dir)
         env["PATH"] = bin_dir + os.pathsep + env.get("PATH", "")
+        env["PUPPETEER_EXECUTABLE_PATH"] = env.get("PUPPETEER_EXECUTABLE_PATH", "")
+        env["PRODUCER_LOW_MEMORY_MODE"] = "true"
 
         local_hf = os.path.join(HERE, "node_modules", ".bin", "hyperframes.cmd" if os.name == "nt" else "hyperframes")
         if os.path.exists(local_hf):
@@ -349,6 +351,8 @@ def render_hyperframes_clip(
             cmd = f'npx --yes hyperframes@0.9.104 render --format mp4 --fps 30 --output "{os.path.abspath(out_mp4)}"'
             res = subprocess.run(cmd, cwd=work_dir, env=env, shell=True, capture_output=True, text=True, timeout=240)
 
+        if res.returncode != 0:
+            print(f"Note: HyperFrames exit={res.returncode}: {(res.stderr or res.stdout)[-400:]}")
         return res.returncode == 0 and os.path.exists(out_mp4) and os.path.getsize(out_mp4) > 10000
     except Exception as e:
         print(f"Note: HyperFrames render skipped ({e})")

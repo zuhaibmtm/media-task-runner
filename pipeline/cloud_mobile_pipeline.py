@@ -3930,23 +3930,29 @@ def _reorder_scenes_by_spoken_time(
     if not windows:
         return raw_scenes, base_scene_videos, base_scene_images
 
+    generic_skip = {
+        "act", "main", "data", "rule", "change", "impact", "metrics", "new", "2026", "2027",
+        "the", "and", "for", "with", "from", "that", "this", "showing", "wide", "close",
+        "shot", "hand", "desk", "room", "modern", "british", "digital", "smart", "screen",
+        "person", "people", "looking", "holding", "large", "small", "daylight", "indoor",
+    }
     scored = []
     for idx in range(n):
         sc = raw_scenes[idx]
         ip = str(sc.get("image_prompt", ""))
         ip_core = ip.split(":")[-1] if ":" in ip else ip
-        fc_txt = str(fact_callouts[idx]) if (fact_callouts and idx < len(fact_callouts)) else ""
-        txt = f"{sc.get('stamp', '')} {fc_txt} {ip_core[:180]}".lower()
-        kws = set(re.findall(r"[a-z0-9£%]{3,}", txt))
+        txt = ip_core[:220].lower()
+        base_kws = {t for t in re.findall(r"[a-z0-9£%]{3,}", txt) if t not in generic_skip}
+        syn_kws = set()
         for k, syns in topic_map.items():
             if k in txt:
-                kws.update(syns)
+                syn_kws.update(syns)
         best_t, best_sc = idx * 1000.0, 0
         for wt, wtxt in windows:
-            s = sum(2 if (kw.isdigit() or "%" in kw or "£" in kw) else 1 for kw in kws if kw in wtxt)
+            s = sum(3 for kw in syn_kws if kw in wtxt) + sum(1 for kw in base_kws if kw in wtxt)
             if s > best_sc:
                 best_sc, best_t = s, wt
-        scored.append((best_t if best_sc >= 2 else (9000.0 + idx), idx))
+        scored.append((best_t if best_sc >= 3 else (9000.0 + idx), idx))
 
     order = [idx for _, idx in sorted(scored)]
     if order == list(range(n)):
