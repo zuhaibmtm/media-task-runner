@@ -4527,6 +4527,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             from motion_templates.render_motion_clip import render_hyperframes_clip
         except Exception:
             render_hyperframes_clip = None
+        hf_rendered_count = 0
+        MAX_HF_CLIPS_PER_VIDEO = 5
 
         def _find_portrait_for_window(w_start: float, w_end: float) -> tuple:
             if not aligned_story_words:
@@ -4614,7 +4616,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             idx_sc,
                             itv_tag,
                         )
-                        if sub_idx % 2 == 0:
+                        if sub_idx % 2 == 0 and hf_rendered_count < MAX_HF_CLIPS_PER_VIDEO:
                             por_path, por_name = _find_portrait_for_window(cur_t, cur_t + exp_dur)
                             hf_rel = f"output/cloud_motion_clips/motion_{idx_sc + 1:02d}_{sub_idx + 1:02d}.mp4"
                             hf_abs = os.path.join(ROOT, hf_rel)
@@ -4626,7 +4628,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             elif hc_beat.get("warning") or hc_beat.get("myth"):
                                 hf_style = "alert_scanner"
                             else:
-                                hf_style = hf_styles[(idx_sc + sub_idx) % len(hf_styles)]
+                                hf_style = hf_styles[hf_rendered_count % len(hf_styles)]
                             hf_lines = [str(x) for x in (hc_beat.get("bullets") or []) if str(x).strip()][:4]
                             if not hf_lines:
                                 hf_lines = [
@@ -4647,7 +4649,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                                 "after_pct": float(hc_beat.get("after_pct", 0.88)),
                                 "trend_down": str(hc_beat.get("trend", "")).lower() == "down",
                             }
-                            hf_ok = bool(render_hyperframes_clip and render_hyperframes_clip(hf_style, hf_cfg, hf_abs, duration=min(6.5, exp_dur)))
+                            hf_ok = bool(render_hyperframes_clip and render_hyperframes_clip(hf_style, hf_cfg, hf_abs, duration=4.5))
+                            if hf_ok:
+                                hf_rendered_count += 1
                         else:
                             hf_ok = False
 
