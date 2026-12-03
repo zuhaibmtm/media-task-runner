@@ -1932,6 +1932,53 @@ def _load_ttf(candidates, size):
     return ImageFont.load_default()
 
 
+def _get_or_generate_tts(script_text: str, mp3_path: str, srt_path: str, ffmpeg_bin: str) -> tuple:
+    """Reuse cached voiceover MP3 + chunks.json when script SHA-256 matches, avoiding duplicate TTS billing."""
+    import hashlib
+    clean_txt = script_text.strip()
+    script_hash = hashlib.sha256(clean_txt.encode("utf-8")).hexdigest()
+    hash_path = mp3_path + ".sha256"
+    chunks_path = mp3_path + ".chunks.json"
+    if (
+        os.path.exists(mp3_path)
+        and os.path.getsize(mp3_path) > 5000
+        and os.path.exists(chunks_path)
+        and os.path.exists(hash_path)
+    ):
+        try:
+            saved_hash = open(hash_path, encoding="utf-8").read().strip()
+            if saved_hash == script_hash:
+                probe = subprocess.run(
+                    [ffmpeg_bin, "-i", mp3_path],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                )
+                dm = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", probe.stderr)
+                if dm:
+                    dur = int(dm.group(1)) * 3600 + int(dm.group(2)) * 60 + float(dm.group(3))
+                    chunks = json.loads(open(chunks_path, encoding="utf-8").read())
+                    intro_t, mid_t = -1.0, -1.0
+                    for ch in chunks:
+                        st = float(ch.get("start", 0.0))
+                        t = str(ch.get("text", ""))
+                        tl = t.lower()
+                        if intro_t < 0 and st < 75.0 and ("பார்த்துக்கொண்டிருப்பது" in t or "one techie" in tl or "இணைஞ்சிடுங்க" in t):
+                            intro_t = max(0.0, st)
+                        if mid_t < 0 and st >= 25.0 and st <= dur * 0.85 and ("சப்ஸ்கிரைப்" in t or "subscribe" in tl):
+                            mid_t = max(0.0, st)
+                    print(f"[✓] Reused cached voiceover artifact ({dur:.1f}s, $0.00 TTS) -> {mp3_path}")
+                    return dur, mid_t, intro_t
+        except Exception as e:
+            print(f"Note: Cached voiceover check skipped ({e}); regenerating TTS.")
+
+    dur, mid_t, intro_t = asyncio.run(generate_tamil_tts(clean_txt, mp3_path, srt_path))
+    try:
+        with open(hash_path, "w", encoding="utf-8") as hf:
+            hf.write(script_hash)
+    except Exception:
+        pass
+    return dur, mid_t, intro_t
+
+
 def build_vertical_reel(
     scene_paths: list,
     reel_script: str,
@@ -1951,9 +1998,9 @@ def build_vertical_reel(
         import imageio_ffmpeg
         ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
 
-    # 1. Synthesize Reel Voiceover using Knox (Google AI Studio Gemini Flash TTS)
+    # 1. Synthesize (or reuse cached) Reel Voiceover using Enceladus
     reel_srt = os.path.join(OUT_DIR, "cloud_reel_transcript.srt")
-    est_dur, _, _ = asyncio.run(generate_tamil_tts(reel_script.strip(), reel_mp3, reel_srt))
+    est_dur, _, _ = _get_or_generate_tts(reel_script.strip(), reel_mp3, reel_srt, ffmpeg_bin)
 
     # Probe exact MP3 duration via ffmpeg so we never write frames past audio EOF
     probe_mp3 = subprocess.run(
@@ -4277,7 +4324,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         with open(script_path, "w", encoding="utf-8") as f:
             f.write(script_tamil)
 
-        voice_dur, mid_sub_time, intro_sub_time = asyncio.run(generate_tamil_tts(script_tamil, mp3_path, srt_path))
+        voice_dur, mid_sub_time, intro_sub_time = _get_or_generate_tts(script_tamil, mp3_path, srt_path, ffmpeg_bin)
         print(f"Generated full voiceover ({voice_dur:.1f}s), raw intro-sub at {intro_sub_time:.1f}s, raw mid-sub at {mid_sub_time:.1f}s")
 
         # 4.03s opening Disclaimer Video + 0.27s natural pause before narrator starts speaking (4.30s speech delay)

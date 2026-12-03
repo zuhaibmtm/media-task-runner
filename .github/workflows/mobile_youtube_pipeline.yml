@@ -87,6 +87,16 @@ jobs:
         run: |
           pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg
 
+      - name: Restore Cached Full Voiceover from Previous Render (if available)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p output
+          PREV_RUN=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=rendered-full-media-${{ github.event.issue.number }}&per_page=1" --jq '.artifacts[0].workflow_run.id' 2>/dev/null || true)
+          if [ -n "$PREV_RUN" ] && [ "$PREV_RUN" != "null" ]; then
+            gh run download "$PREV_RUN" --repo "${{ github.repository }}" -n "rendered-full-media-${{ github.event.issue.number }}" -D output || true
+          fi
+
       - name: Render Full 1080p Storyboard Video & Thumbnail
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -111,6 +121,10 @@ jobs:
             output/cloud_thumbnail.jpg
             output/branding/cloud_thumbnail.jpg
             output/cloud_platform_data.json
+            output/cloud_voiceover.mp3
+            output/cloud_voiceover.mp3.chunks.json
+            output/cloud_voiceover.mp3.sha256
+            output/cloud_transcript.srt
           retention-days: 7
           if-no-files-found: error
 
@@ -155,6 +169,16 @@ jobs:
         run: |
           pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg
 
+      - name: Restore Cached Reel Voiceover from Previous Render (if available)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p output
+          PREV_RUN=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=rendered-reel-media-${{ github.event.issue.number }}&per_page=1" --jq '.artifacts[0].workflow_run.id' 2>/dev/null || true)
+          if [ -n "$PREV_RUN" ] && [ "$PREV_RUN" != "null" ]; then
+            gh run download "$PREV_RUN" --repo "${{ github.repository }}" -n "rendered-reel-media-${{ github.event.issue.number }}" -D output || true
+          fi
+
       - name: Render Vertical Reel & Shorts
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -173,6 +197,10 @@ jobs:
             output/cloud_reel.mp4
             output/cloud_reel_metadata.json
             output/cloud_reel_data.json
+            output/cloud_reel_voiceover.mp3
+            output/cloud_reel_voiceover.mp3.chunks.json
+            output/cloud_reel_voiceover.mp3.sha256
+            output/cloud_reel_transcript.srt
           retention-days: 7
           if-no-files-found: error
 
