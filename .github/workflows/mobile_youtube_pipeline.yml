@@ -75,17 +75,27 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Cache MMS-300M ONNX Forced Aligner Model
+      - name: Set up Node.js for HyperFrames Motion Graphics
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Cache MMS-300M, u2netp & HyperFrames
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/one_techie_mms_fa
             ~/.u2net
-          key: mms-fa-onnx-u2net-v1
+            ~/.cache/hyperframes
+            pipeline/motion_templates/node_modules
+          key: mms-fa-onnx-u2net-hf-v1
 
-      - name: Install Python dependencies
+      - name: Install Python & HyperFrames dependencies
         run: |
           pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg
+          if [ ! -d "pipeline/motion_templates/node_modules/hyperframes" ]; then
+            npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
+          fi
 
       - name: Restore Cached Full Voiceover from Previous Render (if available)
         env:
@@ -157,17 +167,27 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Cache MMS-300M ONNX Forced Aligner Model
+      - name: Set up Node.js for HyperFrames Motion Graphics
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Cache MMS-300M, u2netp & HyperFrames
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/one_techie_mms_fa
             ~/.u2net
-          key: mms-fa-onnx-u2net-v1
+            ~/.cache/hyperframes
+            pipeline/motion_templates/node_modules
+          key: mms-fa-onnx-u2net-hf-v1
 
-      - name: Install Python dependencies
+      - name: Install Python & HyperFrames dependencies
         run: |
           pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg
+          if [ ! -d "pipeline/motion_templates/node_modules/hyperframes" ]; then
+            npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
+          fi
 
       - name: Restore Cached Reel Voiceover from Previous Render (if available)
         env:
