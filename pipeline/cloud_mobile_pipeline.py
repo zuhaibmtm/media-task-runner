@@ -3011,19 +3011,20 @@ def _match_spoken_callout_and_beat(
     default_idx: int,
     itv_tag: str,
 ) -> tuple:
-    """Pick the (callout, beat, stamp) whose numbers/keywords best match what is actually spoken in [win_start, win_end]."""
+    """Strict after-script sync: only match callout/beat/scene using words already spoken up to win_end (never future numbers)."""
     def_callout = str(fact_callouts[default_idx]) if default_idx < len(fact_callouts) else itv_tag
     def_beat = host_beats[default_idx] if (default_idx < len(host_beats) and isinstance(host_beats[default_idx], dict)) else {}
     def_stamp = raw_scenes[default_idx].get("stamp", itv_tag) if default_idx < len(raw_scenes) else itv_tag
 
     if not aligned_words or not fact_callouts:
-        return def_callout, def_beat, def_stamp
+        return def_callout, def_beat, def_stamp, default_idx
 
-    sp_lo = max(0.0, win_start - speech_delay - 5.0)
-    sp_hi = max(sp_lo + 1.0, win_end - speech_delay + 3.0)
+    # Strict causal window: only words spoken in [win_start - 1.5s, win_end] (no future lookahead!)
+    sp_lo = max(0.0, win_start - speech_delay - 1.5)
+    sp_hi = max(sp_lo + 0.5, win_end - speech_delay)
     spoken = " ".join(str(w or "") for st, _en, w in aligned_words if sp_lo <= float(st) <= sp_hi).lower()
     if not spoken.strip():
-        return def_callout, def_beat, def_stamp
+        return def_callout, def_beat, def_stamp, default_idx
 
     spoken_nums = set(re.findall(r"\d+", spoken.replace(",", "")))
     best_idx = default_idx
@@ -4499,15 +4500,15 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 "video": disc_vid_rel,
             },
         ]
-        # Fill disc_end .. intro_end with alternating <=4.0s Mask Man cuts so Flow 1 waits for the full intro
+        # Fill disc_end .. intro_end with alternating <=4.0s Mask Man cuts (clean welcome/channel framing; no future stats before spoken!)
         cur_intro_t = disc_end
         intro_cut_idx = 0
         while cur_intro_t < intro_end - 0.8:
             cam_i = 1 if (intro_cut_idx % 2 == 0) else 2
             hg_i = (
-                _build_host_graphic("big_stat", intro_stat, itv_tag)
+                _build_host_graphic("big_stat", "WELCOME", "THE ONE TECHIE TAMIL")
                 if (intro_cut_idx % 2 == 0)
-                else {**_build_host_graphic("key_bullets", itv_tag, intro_stat), "bullets": intro_bullets}
+                else _build_host_graphic("big_stat", "SUBSCRIBE", itv_tag)
             )
             scene_entries.append(
                 _make_host_entry(
@@ -4532,21 +4533,20 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         used_hf_styles = set()
 
         def _extract_spoken_sync_context(w_start: float, w_end: float, fallback_callout: str) -> str:
-            """Extract a meaningful spoken number+unit (e.g. '10 YEARS', '£50,271', '26%') or keep fallback_callout."""
+            """Strict after-script sync: extract spoken number+unit ONLY inside [w_start, w_end] (zero lookahead)."""
             if not aligned_story_words:
                 return fallback_callout
-            lo = max(0.0, w_start - speech_delay - 2.0)
-            hi = max(lo + 1.0, w_end - speech_delay + 2.0)
+            lo = max(0.0, w_start - speech_delay - 0.5)
+            hi = max(lo + 0.5, w_end - speech_delay)
             toks = [str(w or "").strip(".,!?") for st, _et, w in aligned_story_words if lo <= float(st) <= hi]
             spoken_line = " ".join(toks)
-            # Match explicit Tamil/English units next to numbers so bare numbers never pair with random words
-            m_yr = re.search(r"\b(\d+)\s*(?:வருஷ|ஆண்டு|year|years|yr|yrs)\w*", spoken_line, re.IGNORECASE)
+            m_yr = re.search(r"\b(\d+)\s*(?:வருஷ|ஆண்டு|year|years|yr|yrs)", spoken_line, re.IGNORECASE)
             if m_yr:
                 num_s = m_yr.group(1)
                 if num_s not in fallback_callout:
                     return f"{num_s} YEARS"
                 return fallback_callout
-            m_mo = re.search(r"\b(\d+)\s*(?:மாத|மாச|month|months)\w*", spoken_line, re.IGNORECASE)
+            m_mo = re.search(r"\b(\d+)\s*(?:மாத|மாச|month|months)", spoken_line, re.IGNORECASE)
             if m_mo and m_mo.group(1) not in fallback_callout:
                 return f"{m_mo.group(1)} MONTHS"
             m_pct = re.search(r"(\d[\d,\.]*%)", spoken_line)
@@ -4563,9 +4563,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         def _find_portrait_for_window(w_start: float, w_end: float) -> tuple:
             if not aligned_story_words:
                 return "", ""
-            # Check cutout_entities + capitalized person names in [w_start, w_end]
+            # Only trigger a person portrait AFTER/DURING the window they are spoken (zero lookahead past w_end)
             for cand_t, phrase in _extract_english_phrase_candidates(aligned_story_words, speech_delay):
-                if (w_start - 4.0) <= cand_t <= (w_end + 2.0):
+                if (w_start - 1.5) <= cand_t <= w_end:
                     slug = re.sub(r"[^a-z0-9]+", "_", phrase.lower()).strip("_")[:36]
                     cp = _resolve_entity_cutout(slug, phrase, kind="person")
                     if cp and os.path.exists(cp):
