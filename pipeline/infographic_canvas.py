@@ -811,8 +811,9 @@ def render_behind_host_bar_compare(
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    # Left card: BEFORE / BASELINE
-    cy0, cy1 = int(h * 0.25), int(h * 0.56)
+    # Left card: BEFORE / BASELINE (height fitted tightly around header + label + bar)
+    cy0 = int(h * 0.30)
+    cy1 = cy0 + 194
     lw = lx1 - lx0
     od.rounded_rectangle(
         [lx0, cy0, lx1, cy1],
@@ -822,11 +823,11 @@ def render_behind_host_bar_compare(
         width=2,
     )
     f_hdr = load_canvas_font(22, bold=True)
-    f_lbl, lbl_l = _fit_text(od, _strip_non_ascii_clean(sub_text or "PREVIOUS BASELINE", 26).upper(), lw - 44, 34, 20, True)
+    f_lbl, lbl_l = _fit_text(od, _strip_non_ascii_clean(sub_text or "PREVIOUS BASELINE", 26).upper(), lw - 44, 40, 22, True)
     od.text((lx0 + 22, cy0 + 20), "BEFORE  •  BASELINE", font=f_hdr, fill=(56, 189, 248, int(240 * alpha_in)))
-    od.text((lx0 + 22, cy0 + 56), lbl_l, font=f_lbl, fill=(248, 250, 252, int(245 * alpha_in)))
+    od.text((lx0 + 22, cy0 + 54), lbl_l, font=f_lbl, fill=(248, 250, 252, int(245 * alpha_in)))
 
-    bar_x0, bar_y0 = lx0 + 22, cy0 + 130
+    bar_x0, bar_y0 = lx0 + 22, cy0 + 126
     bar_w = lw - 44
     od.rounded_rectangle([bar_x0, bar_y0, bar_x0 + bar_w, bar_y0 + 34], radius=10, fill=(30, 41, 59, int(220 * alpha_in)))
     b_ratio = max(0.08, min(1.0, float(before_pct or 0.48)))
@@ -843,7 +844,7 @@ def render_behind_host_bar_compare(
         outline=(*c_right, int(220 * alpha_in)),
         width=2,
     )
-    f_lbl_r, lbl_r = _fit_text(od, _strip_non_ascii_clean(title or "NEW IMPACT", 26).upper(), rw - 44, 34, 20, True)
+    f_lbl_r, lbl_r = _fit_text(od, _strip_non_ascii_clean(title or "NEW IMPACT", 26).upper(), rw - 44, 40, 22, True)
     od.text((rx0 + 22, cy0 + 20), "AFTER  •  NEW REALITY", font=f_hdr, fill=(*c_right, int(245 * alpha_in)))
     od.text((rx0 + 22, cy0 + 56), lbl_r, font=f_lbl_r, fill=(248, 250, 252, int(248 * alpha_in)))
 
