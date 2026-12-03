@@ -738,18 +738,19 @@ def main():
         return sm
 
     def _evict_past_videos(active_idx: int):
-        """Free decoded 1080p RGB frames for any video clip that is no longer referenced at or after active_idx - 1."""
+        """Keep only a 3-scene sliding window of decoded 1080p RGB frames in RAM to prevent runner OOM."""
         needed_vpaths = set()
-        for fut_i in range(max(0, active_idx - 1), len(scene_media)):
-            vp = scene_media[fut_i].get("vpath")
+        for win_i in range(max(0, active_idx - 1), min(len(scene_media), active_idx + 2)):
+            vp = scene_media[win_i].get("vpath")
             if vp:
                 needed_vpaths.add(vp)
         freed = False
-        for old_i in range(0, max(0, active_idx - 1)):
+        for old_i in range(len(scene_media)):
             if scene_media[old_i].get("frames") is not None:
                 vp = scene_media[old_i].get("vpath")
                 if vp not in needed_vpaths:
                     scene_media[old_i]["frames"] = None
+                    scene_media[old_i]["matte_frames"] = None
         for vp in list(video_cache.keys()):
             if vp not in needed_vpaths:
                 del video_cache[vp]
