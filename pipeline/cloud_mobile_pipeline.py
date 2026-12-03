@@ -4528,7 +4528,27 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         except Exception:
             render_hyperframes_clip = None
         hf_rendered_count = 0
-        MAX_HF_CLIPS_PER_VIDEO = 5
+        MAX_HF_CLIPS_PER_VIDEO = 6
+        used_hf_styles = set()
+
+        def _extract_spoken_sync_context(w_start: float, w_end: float, fallback_callout: str) -> str:
+            """Extract the exact English keyword/number spoken in [w_start, w_end] so HyperFrames & BG text stay locked to script."""
+            if not aligned_story_words:
+                return fallback_callout
+            lo = max(0.0, w_start - speech_delay - 2.0)
+            hi = max(lo + 1.0, w_end - speech_delay + 2.0)
+            toks = [str(w or "").strip(".,!?") for st, _et, w in aligned_story_words if lo <= float(st) <= hi]
+            spoken_line = " ".join(toks)
+            # Prefer exact currency/percentage/key numbers spoken in this window (e.g. 50,271, 26%, B2, 443)
+            nums = re.findall(r"(?:£|\$|€|₹)?\d[\d,\.]*%?", spoken_line)
+            if nums:
+                num_str = nums[0]
+                if num_str.replace(",", "").lstrip("£$€₹%") not in fallback_callout.replace(",", ""):
+                    # Keep fallback if it already shares the number, else surface the spoken number + topic
+                    eng_words = [t for t in toks if re.match(r"^[A-Za-z][A-Za-z0-9]{1,}$", t) and t.lower() not in _ENGLISH_STOP_CUTOUTS]
+                    if eng_words:
+                        return f"{num_str} {eng_words[0].upper()}"[:26]
+            return fallback_callout
 
         def _find_portrait_for_window(w_start: float, w_end: float) -> tuple:
             if not aligned_story_words:
@@ -4616,19 +4636,37 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             idx_sc,
                             itv_tag,
                         )
-                        if sub_idx % 2 == 0 and hf_rendered_count < MAX_HF_CLIPS_PER_VIDEO:
+                        hc_callout = _extract_spoken_sync_context(cur_t, cur_t + exp_dur, hc_callout)
+                        if sub_idx == 0 and hf_rendered_count < MAX_HF_CLIPS_PER_VIDEO:
                             por_path, por_name = _find_portrait_for_window(cur_t, cur_t + exp_dur)
                             hf_rel = f"output/cloud_motion_clips/motion_{idx_sc + 1:02d}_{sub_idx + 1:02d}.mp4"
                             hf_abs = os.path.join(ROOT, hf_rel)
-                            hf_styles = ("headline_slam", "kinetic_compare", "timeline_steps", "detective_board", "alert_scanner")
-                            if por_path:
-                                hf_style = "detective_board" if (sub_idx % 2 == 0) else "headline_slam"
-                            elif hc_beat.get("before") and hc_beat.get("after") and ((idx_sc + sub_idx) % 2 == 1):
-                                hf_style = "kinetic_compare"
-                            elif hc_beat.get("warning") or hc_beat.get("myth"):
+                            scene_preferred = [
+                                "news_clipping_zoom",
+                                "kinetic_compare",
+                                "person_spotlight",
+                                "myth_vs_fact_split",
+                                "live_chart_3d",
+                                "countdown_checklist",
+                                "headline_slam",
+                                "timeline_steps",
+                                "detective_board",
+                                "alert_scanner",
+                            ]
+                            if por_path and "person_spotlight" not in used_hf_styles:
+                                hf_style = "person_spotlight"
+                            elif idx_sc == n_scenes - 1 and "countdown_checklist" not in used_hf_styles:
+                                hf_style = "countdown_checklist"
+                            elif hc_beat.get("myth") and hc_beat.get("fact") and "myth_vs_fact_split" not in used_hf_styles:
+                                hf_style = "myth_vs_fact_split"
+                            elif hc_beat.get("warning") and "alert_scanner" not in used_hf_styles:
                                 hf_style = "alert_scanner"
+                            elif hc_beat.get("before") and hc_beat.get("after") and "kinetic_compare" not in used_hf_styles:
+                                hf_style = "kinetic_compare"
                             else:
-                                hf_style = hf_styles[hf_rendered_count % len(hf_styles)]
+                                avail = [s for s in scene_preferred if s not in used_hf_styles]
+                                hf_style = avail[0] if avail else scene_preferred[idx_sc % len(scene_preferred)]
+                            used_hf_styles.add(hf_style)
                             hf_lines = [str(x) for x in (hc_beat.get("bullets") or []) if str(x).strip()][:4]
                             if not hf_lines:
                                 hf_lines = [
@@ -4643,8 +4681,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                                 "pola_a_label": hc_beat.get("before") or "KEY EVIDENCE",
                                 "pola_b_label": por_name or hc_callout,
                                 "portrait_path": por_path,
-                                "before_label": hc_beat.get("before") or "PREVIOUS RULE",
-                                "after_label": hc_beat.get("after") or hc_callout,
+                                "before_label": hc_beat.get("myth") or hc_beat.get("before") or "PREVIOUS RULE",
+                                "after_label": hc_beat.get("fact") or hc_beat.get("after") or hc_callout,
                                 "before_pct": float(hc_beat.get("before_pct", 0.35)),
                                 "after_pct": float(hc_beat.get("after_pct", 0.88)),
                                 "trend_down": str(hc_beat.get("trend", "")).lower() == "down",

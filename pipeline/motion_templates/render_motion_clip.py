@@ -346,6 +346,229 @@ def _wrap_index_html(dur: float, w: int, h: int) -> str:
 <script>window.__timelines=window.__timelines||{{}};window.__timelines["main"]=gsap.timeline({{paused:true}});</script></body></html>"""
 
 
+def _build_news_clipping_zoom_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 6: Vox/Johnny Harris 3D angled editorial document with yellow highlighter sweep."""
+    kicker = html.escape(str(cfg.get("title") or "OFFICIAL BRIEFING")[:34].upper())
+    highlight_txt = html.escape(str(cfg.get("sticky") or cfg.get("after_label") or "KEY POLICY CHANGE")[:34].upper())
+    raw_lines = [str(x).strip() for x in (cfg.get("lines") or []) if str(x).strip()][:3]
+    body1 = html.escape(raw_lines[0][:48]) if raw_lines else "OFFICIAL POLICY DOCUMENT REVIEW"
+    body2 = html.escape(raw_lines[1][:48]) if len(raw_lines) > 1 else "DIRECT IMPACT ON APPLICANTS & FAMILIES"
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 45%, #1e293b 0%, #090d16 72%, #020617 100%); font-family: 'Georgia', serif; }}
+#view {{ position: absolute; inset: 0; perspective: 1350px; display: flex; align-items: center; justify-content: center; }}
+#doc {{ width: 1280px; background: #f5f0e1; color: #1c1917; padding: 68px 76px; border-radius: 6px; box-shadow: 0 45px 110px rgba(0,0,0,0.8); transform-style: preserve-3d; }}
+#pub {{ font-family: 'Inter', sans-serif; font-size: 22px; font-weight: 900; letter-spacing: 0.14em; color: #b91c1c; border-bottom: 3px solid #1c1917; padding-bottom: 14px; margin-bottom: 28px; }}
+#hl-wrap {{ position: relative; display: inline-block; margin-bottom: 26px; }}
+#hl-bg {{ position: absolute; left: -10px; right: -10px; top: 6px; bottom: 4px; background: #fde047; transform-origin: left center; transform: scaleX(0); z-index: 0; border-radius: 4px; }}
+#hl-txt {{ position: relative; z-index: 1; font-size: 62px; font-weight: 900; line-height: 1.15; font-family: 'Inter', sans-serif; }}
+.p {{ font-size: 32px; line-height: 1.55; color: #44403c; margin-top: 14px; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="view">
+      <div id="doc">
+        <div id="pub">{kicker}</div>
+        <div id="hl-wrap"><div id="hl-bg"></div><div id="hl-txt">{highlight_txt}</div></div>
+        <div class="p">{body1}</div>
+        <div class="p">{body2}</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#doc", {{ rotationX: 16, rotationY: -12, scale: 0.86, opacity: 0 }}, {{ rotationX: 4, rotationY: 2, scale: 1.0, opacity: 1, duration: 0.9, ease: "power3.out" }}, 0);
+      tl.to("#hl-bg", {{ scaleX: 1, duration: 0.85, ease: "power2.inOut" }}, 0.75);
+      tl.to("#doc", {{ rotationX: 0, rotationY: -3, scale: 1.08, duration: DUR - 0.95, ease: "sine.inOut" }}, 0.95);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_live_chart_3d_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 7: 3D glowing animated SVG line chart with pulsing data node."""
+    is_down = bool(cfg.get("trend_down", False))
+    c_line = "#ef4444" if is_down else "#38bdf8"
+    c_glow = "rgba(239,68,68,0.35)" if is_down else "rgba(56,189,248,0.35)"
+    pts = "80,140 280,190 480,230 680,320 880,390 1080,440" if is_down else "80,430 280,360 480,310 680,220 880,170 1080,95"
+    end_x, end_y = (1080, 440) if is_down else (1080, 95)
+    headline = html.escape(str(cfg.get("sticky") or cfg.get("title") or "TREND DATA")[:26].upper())
+    sub = html.escape(str(cfg.get("after_label") or "LIVE IMPACT METRIC")[:34].upper())
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 45%, #0f172a 0%, #050814 75%, #02040a 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#view {{ position: absolute; inset: 0; perspective: 1300px; display: flex; align-items: center; justify-content: center; }}
+#panel {{ width: 1460px; padding: 54px 64px; border-radius: 28px; background: rgba(15,23,42,0.88); border: 2px solid {c_line}; box-shadow: 0 40px 100px rgba(0,0,0,0.8); }}
+#hdr {{ display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 24px; }}
+#ttl {{ font-size: 58px; font-weight: 900; color: {c_line}; }}
+#sub {{ font-size: 28px; font-weight: 800; color: #fbbf24; letter-spacing: 0.06em; }}
+#chart {{ width: 100%; height: 480px; background-image: linear-gradient(rgba(148,163,184,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.12) 1px, transparent 1px); background-size: 80px 80px; border-radius: 16px; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="view">
+      <div id="panel">
+        <div id="hdr"><div id="ttl">{headline}</div><div id="sub">{sub}</div></div>
+        <svg id="chart" viewBox="0 0 1160 500">
+          <polyline id="pline" fill="none" stroke="{c_line}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" points="{pts}" style="filter:drop-shadow(0 0 16px {c_glow})" />
+          <circle id="dot" cx="{end_x}" cy="{end_y}" r="16" fill="#ffffff" stroke="{c_line}" stroke-width="6" opacity="0" />
+        </svg>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#panel", {{ rotationX: 12, rotationY: -8, scale: 0.9, opacity: 0 }}, {{ rotationX: 2, rotationY: 2, scale: 1.0, opacity: 1, duration: 0.7, ease: "power3.out" }}, 0);
+      tl.to("#pline", {{ strokeDashoffset: 0, duration: 1.8, ease: "power2.inOut" }}, 0.35);
+      tl.fromTo("#dot", {{ scale: 0, opacity: 0 }}, {{ scale: 1.2, opacity: 1, duration: 0.35, ease: "back.out(2)" }}, 2.05);
+      tl.to("#panel", {{ rotationY: -2, scale: 1.04, duration: DUR - 0.75, ease: "sine.inOut" }}, 0.75);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_myth_vs_fact_split_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 8: Split-screen Myth dim/strike vs glowing Official Fact pop-in."""
+    myth_txt = html.escape(str(cfg.get("before_label") or "UNVERIFIED RUMOR")[:32].upper())
+    fact_txt = html.escape(str(cfg.get("after_label") or cfg.get("sticky") or "OFFICIAL FACT")[:32].upper())
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: #050814; font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#wrap {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 54px; padding: 0 110px; }}
+.card {{ flex: 1; padding: 54px 48px; border-radius: 28px; min-height: 400px; display: flex; flex-direction: column; justify-content: center; }}
+#myth {{ background: rgba(69,10,10,0.65); border: 3px solid #ef4444; opacity: 0; }}
+#fact {{ background: rgba(6,78,59,0.72); border: 3px solid #34d399; box-shadow: 0 30px 90px rgba(16,185,129,0.28); opacity: 0; }}
+.tag {{ font-size: 24px; font-weight: 900; letter-spacing: 0.1em; margin-bottom: 22px; }}
+.txt {{ font-size: 46px; font-weight: 900; line-height: 1.25; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="wrap">
+      <div class="card" id="myth">
+        <div class="tag" style="color:#f87171">✗ MYTH / RUMOR</div>
+        <div class="txt" style="text-decoration:line-through;color:#fca5a5">{myth_txt}</div>
+      </div>
+      <div class="card" id="fact">
+        <div class="tag" style="color:#34d399">✓ OFFICIAL FACT</div>
+        <div class="txt" style="color:#ffffff">{fact_txt}</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#myth", {{ x: -80, opacity: 0 }}, {{ x: 0, opacity: 0.72, duration: 0.5, ease: "power2.out" }}, 0.15);
+      tl.fromTo("#fact", {{ x: 90, scale: 0.88, opacity: 0 }}, {{ x: 0, scale: 1.04, opacity: 1, duration: 0.6, ease: "back.out(1.6)" }}, 0.65);
+      tl.to("#fact", {{ scale: 1.08, duration: DUR - 1.3, ease: "sine.inOut" }}, 1.25);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_person_spotlight_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 9: 3D split stage featuring a real Wikipedia person portrait + kinetic statement card."""
+    name = html.escape(str(cfg.get("pola_b_label") or cfg.get("title") or "OFFICIAL UPDATE")[:28].upper())
+    point = html.escape(str(cfg.get("sticky") or cfg.get("after_label") or "KEY STATEMENT")[:34].upper())
+    lines = [html.escape(str(x)[:42]) for x in (cfg.get("lines") or []) if str(x).strip()][:2]
+    sub = lines[0] if lines else "VERIFIED POLICY ANNOUNCEMENT"
+    portrait_uri = _img_to_data_uri(cfg.get("portrait_path", ""))
+    por_html = f'<img id="por" src="{portrait_uri}" />' if portrait_uri else ""
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 75% 45%, #1e3a8a 0%, #090d16 68%, #020617 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#card {{ position: absolute; left: 120px; top: 270px; width: 1020px; padding: 54px 58px; border-radius: 26px; background: rgba(15,23,42,0.9); border-left: 10px solid #fbbf24; box-shadow: 0 36px 90px rgba(0,0,0,0.75); opacity: 0; }}
+#name {{ font-size: 26px; font-weight: 900; letter-spacing: 0.1em; color: #38bdf8; margin-bottom: 18px; }}
+#pt {{ font-size: 60px; font-weight: 900; line-height: 1.15; color: #ffffff; margin-bottom: 20px; }}
+#sub {{ font-size: 32px; font-weight: 600; color: #cbd5e1; }}
+#por {{ position: absolute; right: 90px; bottom: 0; height: 860px; filter: drop-shadow(0 28px 60px rgba(0,0,0,0.85)); opacity: 0; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="card">
+      <div id="name">{name}</div>
+      <div id="pt">{point}</div>
+      <div id="sub">{sub}</div>
+    </div>
+    {por_html}
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#card", {{ x: -90, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.6, ease: "power3.out" }}, 0.15);
+      if (document.querySelector("#por")) {{
+        tl.fromTo("#por", {{ x: 100, scale: 0.94, opacity: 0 }}, {{ x: 0, scale: 1.0, opacity: 1, duration: 0.7, ease: "power3.out" }}, 0.25);
+      }}
+      tl.to("#card", {{ x: 18, duration: DUR - 0.8, ease: "sine.inOut" }}, 0.8);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_countdown_checklist_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 10: 3-step Action Plan checklist with animated green checkmarks drawing sequentially."""
+    headline = html.escape(str(cfg.get("title") or "ACTION PLAN")[:32].upper())
+    raw_lines = [str(x).strip() for x in (cfg.get("lines") or []) if str(x).strip()][:3]
+    while len(raw_lines) < 3:
+        raw_lines.append(["CHECK YOUR ELIGIBILITY", "PREPARE DOCUMENTS EARLY", "VERIFY OFFICIAL RULES"][len(raw_lines)])
+    rows_html = "\n".join(
+        f'<div class="item" id="it{i}"><div class="chk" id="ck{i}">✓</div><div class="lbl">{html.escape(ln[:40].upper())}</div></div>'
+        for i, ln in enumerate(raw_lines)
+    )
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: linear-gradient(145deg, #060b16 0%, #0f172a 60%, #064e3b 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#hdr {{ position: absolute; left: 160px; top: 140px; font-size: 54px; font-weight: 900; color: #34d399; letter-spacing: 0.05em; opacity: 0; }}
+#list {{ position: absolute; left: 160px; top: 260px; width: 1600px; display: flex; flex-direction: column; gap: 34px; }}
+.item {{ display: flex; align-items: center; gap: 34px; background: rgba(15,23,42,0.9); border: 2px solid rgba(52,211,153,0.45); border-radius: 22px; padding: 34px 42px; opacity: 0; }}
+.chk {{ width: 68px; height: 68px; border-radius: 50%; background: #34d399; color: #052e16; font-size: 38px; font-weight: 900; display: flex; align-items: center; justify-content: center; transform: scale(0); }}
+.lbl {{ font-size: 38px; font-weight: 800; color: #ffffff; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="hdr">{headline}</div>
+    <div id="list">{rows_html}</div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#hdr", {{ y: -25, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.4, ease: "power2.out" }}, 0.1);
+      [0, 1, 2].forEach((i) => {{
+        tl.fromTo("#it" + i, {{ x: -60, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.45, ease: "power2.out" }}, 0.35 + i * 0.55);
+        tl.to("#ck" + i, {{ scale: 1, duration: 0.35, ease: "back.out(2)" }}, 0.55 + i * 0.55);
+      }});
+      tl.to("#list", {{ scale: 1.02, duration: DUR - 2.0, ease: "sine.inOut" }}, 2.0);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
 def _build_kinetic_compare_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
     headline = html.escape(str(cfg.get("title") or "KEY COMPARISON")[:34].upper())
     before_lbl = html.escape(str(cfg.get("before_label") or "PREVIOUS RULE")[:28].upper())
@@ -568,6 +791,229 @@ def _wrap_index_html(dur: float, w: int, h: int) -> str:
 <script>window.__timelines=window.__timelines||{{}};window.__timelines["main"]=gsap.timeline({{paused:true}});</script></body></html>"""
 
 
+def _build_news_clipping_zoom_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 6: Vox/Johnny Harris 3D angled editorial document with yellow highlighter sweep."""
+    kicker = html.escape(str(cfg.get("title") or "OFFICIAL BRIEFING")[:34].upper())
+    highlight_txt = html.escape(str(cfg.get("sticky") or cfg.get("after_label") or "KEY POLICY CHANGE")[:34].upper())
+    raw_lines = [str(x).strip() for x in (cfg.get("lines") or []) if str(x).strip()][:3]
+    body1 = html.escape(raw_lines[0][:48]) if raw_lines else "OFFICIAL POLICY DOCUMENT REVIEW"
+    body2 = html.escape(raw_lines[1][:48]) if len(raw_lines) > 1 else "DIRECT IMPACT ON APPLICANTS & FAMILIES"
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 45%, #1e293b 0%, #090d16 72%, #020617 100%); font-family: 'Georgia', serif; }}
+#view {{ position: absolute; inset: 0; perspective: 1350px; display: flex; align-items: center; justify-content: center; }}
+#doc {{ width: 1280px; background: #f5f0e1; color: #1c1917; padding: 68px 76px; border-radius: 6px; box-shadow: 0 45px 110px rgba(0,0,0,0.8); transform-style: preserve-3d; }}
+#pub {{ font-family: 'Inter', sans-serif; font-size: 22px; font-weight: 900; letter-spacing: 0.14em; color: #b91c1c; border-bottom: 3px solid #1c1917; padding-bottom: 14px; margin-bottom: 28px; }}
+#hl-wrap {{ position: relative; display: inline-block; margin-bottom: 26px; }}
+#hl-bg {{ position: absolute; left: -10px; right: -10px; top: 6px; bottom: 4px; background: #fde047; transform-origin: left center; transform: scaleX(0); z-index: 0; border-radius: 4px; }}
+#hl-txt {{ position: relative; z-index: 1; font-size: 62px; font-weight: 900; line-height: 1.15; font-family: 'Inter', sans-serif; }}
+.p {{ font-size: 32px; line-height: 1.55; color: #44403c; margin-top: 14px; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="view">
+      <div id="doc">
+        <div id="pub">{kicker}</div>
+        <div id="hl-wrap"><div id="hl-bg"></div><div id="hl-txt">{highlight_txt}</div></div>
+        <div class="p">{body1}</div>
+        <div class="p">{body2}</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#doc", {{ rotationX: 16, rotationY: -12, scale: 0.86, opacity: 0 }}, {{ rotationX: 4, rotationY: 2, scale: 1.0, opacity: 1, duration: 0.9, ease: "power3.out" }}, 0);
+      tl.to("#hl-bg", {{ scaleX: 1, duration: 0.85, ease: "power2.inOut" }}, 0.75);
+      tl.to("#doc", {{ rotationX: 0, rotationY: -3, scale: 1.08, duration: DUR - 0.95, ease: "sine.inOut" }}, 0.95);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_live_chart_3d_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 7: 3D glowing animated SVG line chart with pulsing data node."""
+    is_down = bool(cfg.get("trend_down", False))
+    c_line = "#ef4444" if is_down else "#38bdf8"
+    c_glow = "rgba(239,68,68,0.35)" if is_down else "rgba(56,189,248,0.35)"
+    pts = "80,140 280,190 480,230 680,320 880,390 1080,440" if is_down else "80,430 280,360 480,310 680,220 880,170 1080,95"
+    end_x, end_y = (1080, 440) if is_down else (1080, 95)
+    headline = html.escape(str(cfg.get("sticky") or cfg.get("title") or "TREND DATA")[:26].upper())
+    sub = html.escape(str(cfg.get("after_label") or "LIVE IMPACT METRIC")[:34].upper())
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 45%, #0f172a 0%, #050814 75%, #02040a 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#view {{ position: absolute; inset: 0; perspective: 1300px; display: flex; align-items: center; justify-content: center; }}
+#panel {{ width: 1460px; padding: 54px 64px; border-radius: 28px; background: rgba(15,23,42,0.88); border: 2px solid {c_line}; box-shadow: 0 40px 100px rgba(0,0,0,0.8); }}
+#hdr {{ display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 24px; }}
+#ttl {{ font-size: 58px; font-weight: 900; color: {c_line}; }}
+#sub {{ font-size: 28px; font-weight: 800; color: #fbbf24; letter-spacing: 0.06em; }}
+#chart {{ width: 100%; height: 480px; background-image: linear-gradient(rgba(148,163,184,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.12) 1px, transparent 1px); background-size: 80px 80px; border-radius: 16px; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="view">
+      <div id="panel">
+        <div id="hdr"><div id="ttl">{headline}</div><div id="sub">{sub}</div></div>
+        <svg id="chart" viewBox="0 0 1160 500">
+          <polyline id="pline" fill="none" stroke="{c_line}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" points="{pts}" style="filter:drop-shadow(0 0 16px {c_glow})" />
+          <circle id="dot" cx="{end_x}" cy="{end_y}" r="16" fill="#ffffff" stroke="{c_line}" stroke-width="6" opacity="0" />
+        </svg>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#panel", {{ rotationX: 12, rotationY: -8, scale: 0.9, opacity: 0 }}, {{ rotationX: 2, rotationY: 2, scale: 1.0, opacity: 1, duration: 0.7, ease: "power3.out" }}, 0);
+      tl.to("#pline", {{ strokeDashoffset: 0, duration: 1.8, ease: "power2.inOut" }}, 0.35);
+      tl.fromTo("#dot", {{ scale: 0, opacity: 0 }}, {{ scale: 1.2, opacity: 1, duration: 0.35, ease: "back.out(2)" }}, 2.05);
+      tl.to("#panel", {{ rotationY: -2, scale: 1.04, duration: DUR - 0.75, ease: "sine.inOut" }}, 0.75);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_myth_vs_fact_split_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 8: Split-screen Myth dim/strike vs glowing Official Fact pop-in."""
+    myth_txt = html.escape(str(cfg.get("before_label") or "UNVERIFIED RUMOR")[:32].upper())
+    fact_txt = html.escape(str(cfg.get("after_label") or cfg.get("sticky") or "OFFICIAL FACT")[:32].upper())
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: #050814; font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#wrap {{ position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 54px; padding: 0 110px; }}
+.card {{ flex: 1; padding: 54px 48px; border-radius: 28px; min-height: 400px; display: flex; flex-direction: column; justify-content: center; }}
+#myth {{ background: rgba(69,10,10,0.65); border: 3px solid #ef4444; opacity: 0; }}
+#fact {{ background: rgba(6,78,59,0.72); border: 3px solid #34d399; box-shadow: 0 30px 90px rgba(16,185,129,0.28); opacity: 0; }}
+.tag {{ font-size: 24px; font-weight: 900; letter-spacing: 0.1em; margin-bottom: 22px; }}
+.txt {{ font-size: 46px; font-weight: 900; line-height: 1.25; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="wrap">
+      <div class="card" id="myth">
+        <div class="tag" style="color:#f87171">✗ MYTH / RUMOR</div>
+        <div class="txt" style="text-decoration:line-through;color:#fca5a5">{myth_txt}</div>
+      </div>
+      <div class="card" id="fact">
+        <div class="tag" style="color:#34d399">✓ OFFICIAL FACT</div>
+        <div class="txt" style="color:#ffffff">{fact_txt}</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#myth", {{ x: -80, opacity: 0 }}, {{ x: 0, opacity: 0.72, duration: 0.5, ease: "power2.out" }}, 0.15);
+      tl.fromTo("#fact", {{ x: 90, scale: 0.88, opacity: 0 }}, {{ x: 0, scale: 1.04, opacity: 1, duration: 0.6, ease: "back.out(1.6)" }}, 0.65);
+      tl.to("#fact", {{ scale: 1.08, duration: DUR - 1.3, ease: "sine.inOut" }}, 1.25);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_person_spotlight_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 9: 3D split stage featuring a real Wikipedia person portrait + kinetic statement card."""
+    name = html.escape(str(cfg.get("pola_b_label") or cfg.get("title") or "OFFICIAL UPDATE")[:28].upper())
+    point = html.escape(str(cfg.get("sticky") or cfg.get("after_label") or "KEY STATEMENT")[:34].upper())
+    lines = [html.escape(str(x)[:42]) for x in (cfg.get("lines") or []) if str(x).strip()][:2]
+    sub = lines[0] if lines else "VERIFIED POLICY ANNOUNCEMENT"
+    portrait_uri = _img_to_data_uri(cfg.get("portrait_path", ""))
+    por_html = f'<img id="por" src="{portrait_uri}" />' if portrait_uri else ""
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 75% 45%, #1e3a8a 0%, #090d16 68%, #020617 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#card {{ position: absolute; left: 120px; top: 270px; width: 1020px; padding: 54px 58px; border-radius: 26px; background: rgba(15,23,42,0.9); border-left: 10px solid #fbbf24; box-shadow: 0 36px 90px rgba(0,0,0,0.75); opacity: 0; }}
+#name {{ font-size: 26px; font-weight: 900; letter-spacing: 0.1em; color: #38bdf8; margin-bottom: 18px; }}
+#pt {{ font-size: 60px; font-weight: 900; line-height: 1.15; color: #ffffff; margin-bottom: 20px; }}
+#sub {{ font-size: 32px; font-weight: 600; color: #cbd5e1; }}
+#por {{ position: absolute; right: 90px; bottom: 0; height: 860px; filter: drop-shadow(0 28px 60px rgba(0,0,0,0.85)); opacity: 0; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="card">
+      <div id="name">{name}</div>
+      <div id="pt">{point}</div>
+      <div id="sub">{sub}</div>
+    </div>
+    {por_html}
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#card", {{ x: -90, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.6, ease: "power3.out" }}, 0.15);
+      if (document.querySelector("#por")) {{
+        tl.fromTo("#por", {{ x: 100, scale: 0.94, opacity: 0 }}, {{ x: 0, scale: 1.0, opacity: 1, duration: 0.7, ease: "power3.out" }}, 0.25);
+      }}
+      tl.to("#card", {{ x: 18, duration: DUR - 0.8, ease: "sine.inOut" }}, 0.8);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_countdown_checklist_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Style 10: 3-step Action Plan checklist with animated green checkmarks drawing sequentially."""
+    headline = html.escape(str(cfg.get("title") or "ACTION PLAN")[:32].upper())
+    raw_lines = [str(x).strip() for x in (cfg.get("lines") or []) if str(x).strip()][:3]
+    while len(raw_lines) < 3:
+        raw_lines.append(["CHECK YOUR ELIGIBILITY", "PREPARE DOCUMENTS EARLY", "VERIFY OFFICIAL RULES"][len(raw_lines)])
+    rows_html = "\n".join(
+        f'<div class="item" id="it{i}"><div class="chk" id="ck{i}">✓</div><div class="lbl">{html.escape(ln[:40].upper())}</div></div>'
+        for i, ln in enumerate(raw_lines)
+    )
+
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: linear-gradient(145deg, #060b16 0%, #0f172a 60%, #064e3b 100%); font-family: 'Inter', sans-serif; color: #f8fafc; }}
+#hdr {{ position: absolute; left: 160px; top: 140px; font-size: 54px; font-weight: 900; color: #34d399; letter-spacing: 0.05em; opacity: 0; }}
+#list {{ position: absolute; left: 160px; top: 260px; width: 1600px; display: flex; flex-direction: column; gap: 34px; }}
+.item {{ display: flex; align-items: center; gap: 34px; background: rgba(15,23,42,0.9); border: 2px solid rgba(52,211,153,0.45); border-radius: 22px; padding: 34px 42px; opacity: 0; }}
+.chk {{ width: 68px; height: 68px; border-radius: 50%; background: #34d399; color: #052e16; font-size: 38px; font-weight: 900; display: flex; align-items: center; justify-content: center; transform: scale(0); }}
+.lbl {{ font-size: 38px; font-weight: 800; color: #ffffff; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="hdr">{headline}</div>
+    <div id="list">{rows_html}</div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#hdr", {{ y: -25, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.4, ease: "power2.out" }}, 0.1);
+      [0, 1, 2].forEach((i) => {{
+        tl.fromTo("#it" + i, {{ x: -60, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.45, ease: "power2.out" }}, 0.35 + i * 0.55);
+        tl.to("#ck" + i, {{ scale: 1, duration: 0.35, ease: "back.out(2)" }}, 0.55 + i * 0.55);
+      }});
+      tl.to("#list", {{ scale: 1.02, duration: DUR - 2.0, ease: "sine.inOut" }}, 2.0);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
 def _find_ffmpeg_bin_dir(work_dir: str) -> str:
     bin_dir = os.path.join(work_dir, "_bin")
     os.makedirs(bin_dir, exist_ok=True)
@@ -623,6 +1069,16 @@ def render_hyperframes_clip(
             index_html, scene_html = _build_timeline_steps_html(cfg, dur, width, height)
         elif style == "alert_scanner":
             index_html, scene_html = _build_alert_scanner_html(cfg, dur, width, height)
+        elif style == "news_clipping_zoom":
+            index_html, scene_html = _build_news_clipping_zoom_html(cfg, dur, width, height)
+        elif style == "live_chart_3d":
+            index_html, scene_html = _build_live_chart_3d_html(cfg, dur, width, height)
+        elif style == "myth_vs_fact_split":
+            index_html, scene_html = _build_myth_vs_fact_split_html(cfg, dur, width, height)
+        elif style == "person_spotlight":
+            index_html, scene_html = _build_person_spotlight_html(cfg, dur, width, height)
+        elif style == "countdown_checklist":
+            index_html, scene_html = _build_countdown_checklist_html(cfg, dur, width, height)
         else:
             with open(os.path.join(work_dir, "assets", "cork.svg"), "w", encoding="utf-8") as f:
                 f.write(_svg_cork())
