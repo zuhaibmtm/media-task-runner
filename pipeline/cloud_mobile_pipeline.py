@@ -4331,17 +4331,38 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         speech_delay = 4.30
 
         # Build 16:9 Widescreen Animated Subtitles FIRST (shifted by +speech_delay so zero captions appear during disclaimer)
+        import hashlib as _hashlib
         story_ass_path = os.path.join(OUT_DIR, "cloud_story.ass")
-        _, aligned_story_words = build_16_9_story_ass(
-            script_tamil,
-            voice_dur,
-            story_ass_path,
-            chunks_json=mp3_path + ".chunks.json",
-            audio_path=mp3_path,
-            ffmpeg_bin=ffmpeg_bin,
-            return_aligned_words=True,
-            speech_delay=speech_delay,
-        )
+        align_cache_path = os.path.join(OUT_DIR, "cloud_aligned_words.json")
+        align_sig = _hashlib.sha256(f"{script_tamil}|{voice_dur:.2f}|{speech_delay:.2f}".encode("utf-8")).hexdigest()[:16]
+        aligned_story_words = None
+        if os.path.exists(align_cache_path) and os.path.exists(story_ass_path):
+            try:
+                with open(align_cache_path, encoding="utf-8") as cf:
+                    cached_align = json.load(cf)
+                if cached_align.get("hash") == align_sig and isinstance(cached_align.get("words"), list):
+                    aligned_story_words = cached_align["words"]
+                    print(f"[✓] Loaded cached ForcedAligner words ({len(aligned_story_words)} words) & ASS -> skipping ForcedAligner!")
+            except Exception as e:
+                print(f"Note: could not load aligner cache ({e})")
+
+        if aligned_story_words is None:
+            _, aligned_story_words = build_16_9_story_ass(
+                script_tamil,
+                voice_dur,
+                story_ass_path,
+                chunks_json=mp3_path + ".chunks.json",
+                audio_path=mp3_path,
+                ffmpeg_bin=ffmpeg_bin,
+                return_aligned_words=True,
+                speech_delay=speech_delay,
+            )
+            if aligned_story_words:
+                try:
+                    with open(align_cache_path, "w", encoding="utf-8") as cf:
+                        json.dump({"hash": align_sig, "words": aligned_story_words}, cf, ensure_ascii=False)
+                except Exception as e:
+                    print(f"Note: could not save aligner cache ({e})")
         if aligned_story_words:
             intro_sub_time, mid_sub_time = _refine_cue_times_from_aligned_words(
                 aligned_story_words, voice_dur, intro_sub_time, mid_sub_time
@@ -4587,6 +4608,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         # Interleave: 6 Flow clips (<=14s) -> HyperFrames Motion-Graphic Explainers -> <=4s Mask Man transitions (ZERO neon_box)
         inserted_mid_host = False
         host_beat_counter = 0
+        hf_pending_tasks = []
         numeric_modes = ("bar_compare", "big_stat", "neon_chart", "key_bullets")
         editorial_modes = ("big_stat", "key_bullets")
         for idx_sc in range(n_scenes):
@@ -4697,25 +4719,33 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                                 "after_pct": float(hc_beat.get("after_pct", 0.88)),
                                 "trend_down": str(hc_beat.get("trend", "")).lower() == "down",
                             }
-                            hf_ok = bool(render_hyperframes_clip and render_hyperframes_clip(hf_style, hf_cfg, hf_abs, duration=4.5))
-                            if hf_ok:
+                            if render_hyperframes_clip:
                                 hf_rendered_count += 1
+                                entry_idx = len(scene_entries)
+                                g_mode = mode_pool[(host_beat_counter + sub_idx) % len(mode_pool)]
+                                hg_fb = _build_host_graphic(g_mode, hc_callout, hc_beat.get("before") or itv_tag, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
+                                if g_mode == "bar_compare" and hc_beat:
+                                    hg_fb["before_pct"] = float(hc_beat.get("before_pct", 0.45))
+                                    hg_fb["after_pct"] = float(hc_beat.get("after_pct", 0.85))
+                                if g_mode == "key_bullets" and isinstance(hc_beat.get("bullets"), list) and hc_beat["bullets"]:
+                                    hg_fb["bullets"] = hc_beat["bullets"][:3]
+                                scene_entries.append(_make_doc_card_entry(cur_t, hc_idx, hg_fb))
+                                hf_pending_tasks.append({
+                                    "entry_idx": entry_idx,
+                                    "cur_t": cur_t,
+                                    "hc_idx": hc_idx,
+                                    "hf_style": hf_style,
+                                    "hf_cfg": hf_cfg,
+                                    "hf_abs": hf_abs,
+                                    "hf_rel": hf_rel,
+                                })
+                                hf_queued = True
+                            else:
+                                hf_queued = False
                         else:
-                            hf_ok = False
+                            hf_queued = False
 
-                        if hf_ok:
-                            print(f"[✓] Rendered HyperFrames {hf_style} clip -> {hf_rel}")
-                            scene_entries.append({
-                                "start": cur_t,
-                                "kind": "scene_video",
-                                "image": base_scene_images[hc_idx] if hc_idx < len(base_scene_images) else "",
-                                "video": hf_rel,
-                                "motion": "zoom_in",
-                                "crop_mode": "wide",
-                                "stamp": "",
-                                "callout": "",
-                            })
-                        else:
+                        if not hf_queued:
                             g_mode = mode_pool[(host_beat_counter + sub_idx) % len(mode_pool)]
                             hg = _build_host_graphic(g_mode, hc_callout, hc_beat.get("before") or itv_tag, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
                             if g_mode == "bar_compare" and hc_beat:
@@ -4759,6 +4789,31 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         host_beat_counter += 1
                         cur_t = round(cur_t + host_cut_dur, 2)
                     sub_idx += 1
+
+        if hf_pending_tasks and render_hyperframes_clip:
+            from concurrent.futures import ThreadPoolExecutor as _HFThreadPool
+            print(f"Rendering {len(hf_pending_tasks)} HyperFrames clips in parallel (2 workers)...")
+
+            def _run_hf_task(ht):
+                ok = bool(render_hyperframes_clip(ht["hf_style"], ht["hf_cfg"], ht["hf_abs"], duration=4.5))
+                return ht, ok
+
+            with _HFThreadPool(max_workers=2) as _hf_pool:
+                for ht, ok in _hf_pool.map(_run_hf_task, hf_pending_tasks):
+                    if ok:
+                        print(f"[✓] Rendered HyperFrames {ht['hf_style']} clip -> {ht['hf_rel']}")
+                        scene_entries[ht["entry_idx"]] = {
+                            "start": ht["cur_t"],
+                            "kind": "scene_video",
+                            "image": base_scene_images[ht["hc_idx"]] if ht["hc_idx"] < len(base_scene_images) else "",
+                            "video": ht["hf_rel"],
+                            "motion": "zoom_in",
+                            "crop_mode": "wide",
+                            "stamp": "",
+                            "callout": "",
+                        }
+                    else:
+                        print(f"Note: HyperFrames {ht['hf_style']} failed; keeping documentary card fallback.")
 
         if not inserted_mid_host:
             scene_entries.append(
@@ -4884,6 +4939,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         import gc
         gc.collect()
 
+        preview_mode = os.environ.get("PREVIEW_MODE", "").strip() == "1"
+        render_workers = max(1, int(os.environ.get("RENDER_WORKERS", "4").strip() or "4"))
+
         story_cmd_base = [
             sys.executable,
             "-u",
@@ -4895,8 +4953,12 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             "--music-vol", "0.11",
             "--channel", "The One Techie Tamil",
             "--mid-sub-time", f"{mid_anchor:.1f}",
+            "--workers", str(render_workers),
             "--out", final_mp4,
         ]
+        if preview_mode:
+            story_cmd_base.extend(["--width", "1280", "--height", "720", "--preset", "ultrafast", "--crf", "24"])
+            print("[PREVIEW_MODE=1] Rendering fast 720p ultrafast draft...")
         if os.path.exists(bumper_path) and b_times:
             story_cmd_base.extend(["--bumper", bumper_path, "--bumper-times", ",".join(b_times)])
 

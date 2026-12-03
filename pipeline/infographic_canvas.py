@@ -518,11 +518,12 @@ def _ease_out_cubic(p: float) -> float:
 
 def _wing_bounds(host_cam: int, w: int) -> tuple:
     """Return (left_x0, left_x1, right_x0, right_x1) safe zones outside the host's head silhouette."""
+    s = w / 1920.0
     if host_cam in (2, 4):
         # Mask Man 2 & 4 sit slightly right-of-center -> huge open left studio space!
-        return (72, 840, 1340, w - 64)
+        return (int(72 * s), int(840 * s), int(1340 * s), w - int(64 * s))
     # Mask Man 1 & 3 are dead-center -> symmetric left & right wings
-    return (72, 680, 1240, w - 72)
+    return (int(72 * s), int(680 * s), int(1240 * s), w - int(72 * s))
 
 
 def render_behind_host_neon_chart(

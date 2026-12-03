@@ -50,7 +50,7 @@ jobs:
   render_full_video:
     if: >-
       github.event_name == 'issue_comment' &&
-      (contains(github.event.comment.body, '/approve') || contains(github.event.comment.body, '/render'))
+      (contains(github.event.comment.body, '/approve') || contains(github.event.comment.body, '/render') || contains(github.event.comment.body, '/preview'))
     runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
@@ -117,6 +117,8 @@ jobs:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID || 'ZofX6WAg9ztroizmikb1' }}
           ELEVENLABS_MODEL_ID: ${{ secrets.ELEVENLABS_MODEL_ID || 'eleven_multilingual_v2' }}
+          PREVIEW_MODE: ${{ contains(github.event.comment.body, '/preview') && '1' || '0' }}
+          RENDER_WORKERS: '4'
           COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           python -u pipeline/cloud_mobile_pipeline.py --mode render_full --issue ${{ github.event.issue.number }}
@@ -135,6 +137,8 @@ jobs:
             output/cloud_voiceover.mp3.chunks.json
             output/cloud_voiceover.mp3.sha256
             output/cloud_transcript.srt
+            output/cloud_aligned_words.json
+            output/cloud_story.ass
           retention-days: 7
           if-no-files-found: error
 
@@ -142,7 +146,7 @@ jobs:
   render_reel:
     if: >-
       github.event_name == 'issue_comment' &&
-      (contains(github.event.comment.body, '/approve') || contains(github.event.comment.body, '/render'))
+      (contains(github.event.comment.body, '/approve') || (contains(github.event.comment.body, '/render') && !contains(github.event.comment.body, '/render_full')))
     runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
@@ -228,8 +232,10 @@ jobs:
   notify_render_ready:
     needs: [render_full_video, render_reel]
     if: >-
+      always() &&
       github.event_name == 'issue_comment' &&
-      contains(github.event.comment.body, '/render') &&
+      needs.render_full_video.result == 'success' &&
+      (contains(github.event.comment.body, '/render') || contains(github.event.comment.body, '/preview')) &&
       !contains(github.event.comment.body, '/approve')
     runs-on: ubuntu-latest
     steps:

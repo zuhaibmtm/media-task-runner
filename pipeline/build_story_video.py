@@ -15,9 +15,12 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
+from concurrent.futures import ProcessPoolExecutor
 import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
@@ -626,42 +629,9 @@ def _resolve_media_path(rel_or_abs: str) -> str:
     return rel_or_abs
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--scenes", required=True, help="JSON list of timeline beats")
-    ap.add_argument("--infographics", default="", help="Optional JSON metadata/infographic_data payload")
-    ap.add_argument("--audio", required=True, help="Voiceover MP3/WAV")
-    ap.add_argument("--srt", default="", help="SRT subtitles (legacy)")
-    ap.add_argument("--ass", default="", help="HarfBuzz ASS subtitle file to burn in single encode")
-    ap.add_argument("--music", default="", help="Background music WAV/MP3")
-    ap.add_argument("--music-vol", type=float, default=0.11)
-    ap.add_argument("--channel", default="The One Techie Tamil")
-    ap.add_argument("--mid-sub-time", type=float, default=0.0)
-    ap.add_argument("--speech-delay", type=float, default=0.0, help="Seconds to delay voiceover speech after disclaimer video")
-    ap.add_argument("--bumper", default="")
-    ap.add_argument("--bumper-times", default="")
-    ap.add_argument("--whoosh", default="")
-    ap.add_argument("--pop", default="")
-    ap.add_argument("--sfx-vol", type=float, default=0.20)
-    ap.add_argument("--no-sfx", action="store_true")
-    ap.add_argument("--out", required=True)
-    args = ap.parse_args()
-
-    w, h = 1920, 1080
-    scenes = json.load(open(args.scenes, encoding="utf-8"))
-    meta_for_info = {}
-    if args.infographics and os.path.exists(args.infographics):
-        try:
-            meta_for_info = json.load(open(args.infographics, encoding="utf-8"))
-        except Exception as e:
-            print(f"Note: could not load --infographics JSON ({e})")
+def _build_scene_context(scenes, meta_for_info, ffmpeg_exe, w, h, load_first_bg_only=False):
+    """Initialize scene media descriptors, lazy loaders, eviction, and shared overlay masks."""
     info_data = ensure_infographic_data(meta_for_info)
-
-    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-    speech_delay = max(0.0, float(args.speech_delay))
-    voice_dur = get_audio_duration(ffmpeg_exe, args.audio)
-    total_dur = voice_dur + speech_delay
-
     scene_media = []
     video_cache = {}
     matte_cache = {}
@@ -702,17 +672,29 @@ def main():
                 except Exception:
                     pass
         elif ipath and os.path.exists(ipath):
-            if ipath not in image_cache:
-                image_cache[ipath] = load_scene_image(ipath, w, h)
-            scene_media.append({"type": "image", "img": image_cache[ipath]})
-            if first_bg_pil is None and kind == "scene_video":
-                first_bg_pil = image_cache[ipath].resize((w, h), Image.BILINEAR)
+            if not load_first_bg_only:
+                if ipath not in image_cache:
+                    image_cache[ipath] = load_scene_image(ipath, w, h)
+                scene_media.append({"type": "image", "img": image_cache[ipath]})
+                if first_bg_pil is None and kind == "scene_video":
+                    first_bg_pil = image_cache[ipath].resize((w, h), Image.BILINEAR)
+            else:
+                scene_media.append({"type": "image", "ipath": ipath, "img": None})
         else:
             fallback_im = Image.new("RGB", (int(w * 1.24), int(h * 1.24)), (12, 22, 36))
             scene_media.append({"type": "image", "img": fallback_im})
 
     def _get_media_for_scene(idx: int) -> dict:
         sm = scene_media[idx]
+        if sm.get("type") == "image" and sm.get("img") is None:
+            ip = sm.get("ipath", "")
+            if ip and os.path.exists(ip):
+                if ip not in image_cache:
+                    image_cache[ip] = load_scene_image(ip, w, h)
+                sm["img"] = image_cache[ip]
+            else:
+                sm["img"] = Image.new("RGB", (int(w * 1.24), int(h * 1.24)), (12, 22, 36))
+            return sm
         if sm.get("type") == "video" and sm.get("frames") is None:
             vp = sm.get("vpath", "")
             if vp not in video_cache:
@@ -773,7 +755,6 @@ def main():
 
     starts = [float(s["start"]) for s in scenes]
 
-    # Pre-build fast bottom subtitle readability scrim mask
     grad_h = 185
     scrim_mask = Image.new("L", (w, grad_h), 0)
     sd = ImageDraw.Draw(scrim_mask)
@@ -781,32 +762,207 @@ def main():
         sd.line([(0, i), (w, i)], fill=int(180 * ((i / float(grad_h)) ** 1.5)))
     dark_bar = Image.new("RGB", (w, grad_h), (5, 8, 16))
 
-    bumper_path = args.bumper or os.path.join(ROOT, "output", "assets", "subscribe_bumper.mp4")
-    bumper_frames = load_bumper_frames(ffmpeg_exe, bumper_path, w, h, FPS)
+    chapter_marks = [
+        (float(sc["start"]), str(sc.get("stamp", "")).split("•")[-1].strip()[:26])
+        for sc in scenes
+        if sc.get("kind") == "scene_video" and sc.get("stamp")
+    ]
+
+    return {
+        "info_ctx": info_ctx,
+        "scene_media": scene_media,
+        "_get_media_for_scene": _get_media_for_scene,
+        "_evict_past_videos": _evict_past_videos,
+        "disclaimer_audio_sources": disclaimer_audio_sources,
+        "starts": starts,
+        "scrim_mask": scrim_mask,
+        "dark_bar": dark_bar,
+        "chapter_marks": chapter_marks,
+    }
+
+
+def _render_frame_range(
+    f_start,
+    f_end,
+    scenes,
+    starts,
+    total_dur,
+    w,
+    h,
+    info_ctx,
+    _get_media_for_scene,
+    _evict_past_videos,
+    bumper_frames,
+    bumper_dur,
+    bumper_times,
+    scrim_mask,
+    dark_bar,
+    chapter_marks,
+    channel,
+    mid_sub_time,
+    proc_stdin,
+):
+    """Render frames [f_start, f_end) in order and write raw RGB24 bytes to proc_stdin."""
+    s_idx = 0
+    t_init = f_start / FPS
+    while s_idx + 1 < len(starts) and t_init >= starts[s_idx + 1]:
+        s_idx += 1
+
+    for f_idx in range(f_start, f_end):
+        t = f_idx / FPS
+        advanced = False
+        while s_idx + 1 < len(starts) and t >= starts[s_idx + 1]:
+            s_idx += 1
+            advanced = True
+        if advanced:
+            _evict_past_videos(s_idx)
+
+        s_start = starts[s_idx]
+        s_end = starts[s_idx + 1] if s_idx + 1 < len(starts) else total_dur
+        seg_dur = max(0.1, s_end - s_start)
+        elapsed = t - s_start
+        prog = min(1.0, max(0.0, elapsed / seg_dur))
+        cur_cfg = scenes[s_idx]
+        cur_kind = cur_cfg.get("kind", "scene_video")
+
+        frame = get_scene_frame(
+            _get_media_for_scene(s_idx), cur_cfg, prog, elapsed, t, seg_dur, info_ctx, w, h, FPS
+        )
+
+        # Smooth 0.32s crossfade across major scene changes (instant hard cut between wide/closeup host cameras!)
+        if s_idx > 0 and elapsed < 0.32:
+            prev_cfg = scenes[s_idx - 1]
+            prev_kind = prev_cfg.get("kind", "scene_video")
+            if not (prev_kind == "host_studio" and cur_kind == "host_studio"):
+                prev_dur = max(0.1, starts[s_idx] - starts[s_idx - 1])
+                prev_frame = get_scene_frame(
+                    _get_media_for_scene(s_idx - 1), prev_cfg, 1.0, prev_dur, t, prev_dur, info_ctx, w, h, FPS
+                )
+                frame = Image.blend(prev_frame, frame, elapsed / 0.32)
+
+        in_bumper = False
+        if bumper_frames and bumper_times:
+            for bt in bumper_times:
+                if bt <= t < bt + bumper_dur:
+                    b_el = t - bt
+                    b_idx = min(len(bumper_frames) - 1, int(b_el * FPS))
+                    b_frame = bumper_frames[b_idx]
+                    if b_el < 0.28:
+                        frame = Image.blend(frame, b_frame, b_el / 0.28)
+                    elif b_el > bumper_dur - 0.28:
+                        frame = Image.blend(b_frame, frame, (b_el - (bumper_dur - 0.28)) / 0.28)
+                    else:
+                        frame = b_frame.copy()
+                    in_bumper = True
+                    break
+
+        if not in_bumper and cur_kind not in ("disclaimer", "disclaimer_video"):
+            if cur_kind in ("scene_video", "host_studio", "documentary_card"):
+                frame = apply_bottom_scrim_rgb(frame, w, h, scrim_mask, dark_bar)
+            frame = draw_overlays_rgb(
+                frame, cur_cfg, t, total_dur, channel, elapsed, w, h, mid_sub_t=mid_sub_time
+            )
+            d_bar = ImageDraw.Draw(frame)
+            # Upcoming chapter mini-tease pill (2.6s before each major scene_video chapter)
+            for ch_t, ch_lbl in chapter_marks:
+                dt_next = ch_t - t
+                if ch_lbl and 0.4 <= dt_next <= 3.0 and cur_kind in ("host_studio", "documentary_card"):
+                    f_nxt = _get_overlay_font(17, bold=True)
+                    nxt_txt = f"NEXT  •  {ch_lbl.upper()}"
+                    ntw = d_bar.textbbox((0, 0), nxt_txt, font=f_nxt)[2]
+                    d_bar.rounded_rectangle([38, 22, 38 + ntw + 38, 56], radius=17, fill=(10, 16, 30), outline=ACCENT, width=2)
+                    d_bar.text((57, 29), nxt_txt, font=f_nxt, fill=ACCENT)
+                    break
+
+            bar_w = int(w * min(1.0, t / max(0.1, total_dur)))
+            d_bar.rectangle([0, h - 7, w, h], fill=(15, 23, 42))
+            d_bar.rectangle([0, h - 7, bar_w, h], fill=AMBER)
+            for ch_t, _ in chapter_marks:
+                tx = int(w * min(0.995, max(0.005, ch_t / max(0.1, total_dur))))
+                d_bar.rectangle([tx - 2, h - 7, tx + 2, h], fill=(248, 250, 252) if tx <= bar_w else (51, 65, 85))
+
+        proc_stdin.write(frame.tobytes())
+
+
+def _render_chunk_worker(task: dict) -> str:
+    """Render a contiguous frame range [f_start, f_end) to a video-only intermediate MP4 chunk."""
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    w = task["w"]
+    h = task["h"]
+    scenes = task["scenes"]
+    meta_for_info = task["meta_for_info"]
+    ctx = _build_scene_context(scenes, meta_for_info, ffmpeg_exe, w, h)
+    bumper_frames = load_bumper_frames(ffmpeg_exe, task["bumper_path"], w, h, FPS) if task["bumper_times"] else []
     bumper_dur = len(bumper_frames) / FPS if bumper_frames else 0.0
-    bumper_times = []
-    if bumper_frames and args.bumper_times.strip():
-        for tok in args.bumper_times.split(","):
-            tok = tok.strip()
-            if tok:
-                try:
-                    val = float(tok)
-                    if val >= 0.0:
-                        bumper_times.append(val)
-                except ValueError:
-                    pass
 
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    bumper_has_audio = bool(bumper_frames and bumper_times and has_audio_stream(ffmpeg_exe, bumper_path))
-    has_music = bool(args.music and os.path.exists(args.music))
-
+    chunk_out = task["chunk_out"]
     cmd = [
         ffmpeg_exe, "-y",
         "-f", "rawvideo", "-vcodec", "rawvideo",
         "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
         "-i", "-",
-        "-i", args.audio,
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "15", "-pix_fmt", "yuv420p",
+        "-an", chunk_out,
     ]
+    log_path = chunk_out + ".ffmpeg.log"
+    with open(log_path, "wb") as lf:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=lf)
+        try:
+            _render_frame_range(
+                task["f_start"],
+                task["f_end"],
+                scenes,
+                ctx["starts"],
+                task["total_dur"],
+                w,
+                h,
+                ctx["info_ctx"],
+                ctx["_get_media_for_scene"],
+                ctx["_evict_past_videos"],
+                bumper_frames,
+                bumper_dur,
+                task["bumper_times"],
+                ctx["scrim_mask"],
+                ctx["dark_bar"],
+                ctx["chapter_marks"],
+                task["channel"],
+                task["mid_sub_time"],
+                proc.stdin,
+            )
+        finally:
+            if proc.stdin and not proc.stdin.closed:
+                proc.stdin.close()
+            ret = proc.wait()
+
+    if ret != 0:
+        err_tail = open(log_path, encoding="utf-8", errors="replace").read()[-800:] if os.path.exists(log_path) else ""
+        raise RuntimeError(f"Chunk {task['chunk_idx']} ffmpeg exited with {ret}:\n{err_tail}")
+    if os.path.exists(log_path):
+        try:
+            os.remove(log_path)
+        except OSError:
+            pass
+    return chunk_out
+
+
+def _build_ffmpeg_mix_cmd(
+    ffmpeg_exe,
+    video_input_args,
+    args,
+    speech_delay,
+    disclaimer_audio_sources,
+    bumper_has_audio,
+    bumper_path,
+    bumper_times,
+    has_music,
+    scenes,
+    starts,
+):
+    """Build final FFmpeg command combining video stream, ASS subtitles, voiceover EQ, music, and SFX."""
+    cmd = [ffmpeg_exe, "-y"]
+    cmd.extend(video_input_args)
+    cmd.extend(["-i", args.audio])
+
     vo_eq_chain = (
         "highpass=f=75,"
         "equalizer=f=160:t=q:w=1.2:g=2.0,"
@@ -914,103 +1070,180 @@ def main():
             cmd.extend(["-map", "0:v:0", "-map", "1:a:0"])
 
     cmd.extend([
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", args.preset, "-crf", str(args.crf), "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
         "-shortest", args.out,
     ])
+    return cmd
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scenes", required=True, help="JSON list of timeline beats")
+    ap.add_argument("--infographics", default="", help="Optional JSON metadata/infographic_data payload")
+    ap.add_argument("--audio", required=True, help="Voiceover MP3/WAV")
+    ap.add_argument("--srt", default="", help="SRT subtitles (legacy)")
+    ap.add_argument("--ass", default="", help="HarfBuzz ASS subtitle file to burn in single encode")
+    ap.add_argument("--music", default="", help="Background music WAV/MP3")
+    ap.add_argument("--music-vol", type=float, default=0.11)
+    ap.add_argument("--channel", default="The One Techie Tamil")
+    ap.add_argument("--mid-sub-time", type=float, default=0.0)
+    ap.add_argument("--speech-delay", type=float, default=0.0, help="Seconds to delay voiceover speech after disclaimer video")
+    ap.add_argument("--bumper", default="")
+    ap.add_argument("--bumper-times", default="")
+    ap.add_argument("--whoosh", default="")
+    ap.add_argument("--pop", default="")
+    ap.add_argument("--sfx-vol", type=float, default=0.20)
+    ap.add_argument("--no-sfx", action="store_true")
+    ap.add_argument("--width", type=int, default=1920)
+    ap.add_argument("--height", type=int, default=1080)
+    ap.add_argument("--workers", type=int, default=1, help="Parallel worker processes for chunk frame rendering")
+    ap.add_argument("--preset", default="veryfast", help="x264 preset for final encode")
+    ap.add_argument("--crf", type=int, default=19, help="x264 CRF for final encode")
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args()
+
+    w, h = int(args.width), int(args.height)
+    scenes = json.load(open(args.scenes, encoding="utf-8"))
+    meta_for_info = {}
+    if args.infographics and os.path.exists(args.infographics):
+        try:
+            meta_for_info = json.load(open(args.infographics, encoding="utf-8"))
+        except Exception as e:
+            print(f"Note: could not load --infographics JSON ({e})")
+
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    speech_delay = max(0.0, float(args.speech_delay))
+    voice_dur = get_audio_duration(ffmpeg_exe, args.audio)
+    total_dur = voice_dur + speech_delay
+    total_frames = int(total_dur * FPS)
+
+    bumper_path = args.bumper or os.path.join(ROOT, "output", "assets", "subscribe_bumper.mp4")
+    bumper_frames = load_bumper_frames(ffmpeg_exe, bumper_path, w, h, FPS)
+    bumper_dur = len(bumper_frames) / FPS if bumper_frames else 0.0
+    bumper_times = []
+    if bumper_frames and args.bumper_times.strip():
+        for tok in args.bumper_times.split(","):
+            tok = tok.strip()
+            if tok:
+                try:
+                    val = float(tok)
+                    if val >= 0.0:
+                        bumper_times.append(val)
+                except ValueError:
+                    pass
+
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    bumper_has_audio = bool(bumper_frames and bumper_times and has_audio_stream(ffmpeg_exe, bumper_path))
+    has_music = bool(args.music and os.path.exists(args.music))
+
+    use_parallel = int(args.workers) > 1 and total_frames >= 360
+    ctx = _build_scene_context(scenes, meta_for_info, ffmpeg_exe, w, h, load_first_bg_only=use_parallel)
 
     ff_log_path = os.path.abspath(args.out) + ".ffmpeg.log"
-    ff_log_fh = open(ff_log_path, "wb")
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=ff_log_fh)
 
-    total_frames = int(total_dur * FPS)
-    s_idx = 0
-    chapter_marks = [
-        (float(sc["start"]), str(sc.get("stamp", "")).split("•")[-1].strip()[:26])
-        for sc in scenes
-        if sc.get("kind") == "scene_video" and sc.get("stamp")
-    ]
+    if use_parallel:
+        n_workers = min(int(args.workers), max(1, total_frames // 90))
+        chunk_dir = tempfile.mkdtemp(prefix="story_chunks_", dir=os.path.dirname(os.path.abspath(args.out)))
+        try:
+            chunk_size = math.ceil(total_frames / n_workers)
+            tasks = []
+            for ci in range(n_workers):
+                fs = ci * chunk_size
+                fe = min(total_frames, (ci + 1) * chunk_size)
+                if fs >= fe:
+                    break
+                tasks.append({
+                    "chunk_idx": ci,
+                    "f_start": fs,
+                    "f_end": fe,
+                    "w": w,
+                    "h": h,
+                    "scenes": scenes,
+                    "meta_for_info": meta_for_info,
+                    "total_dur": total_dur,
+                    "bumper_path": bumper_path,
+                    "bumper_times": bumper_times,
+                    "channel": args.channel,
+                    "mid_sub_time": args.mid_sub_time,
+                    "chunk_out": os.path.join(chunk_dir, f"chunk_{ci:03d}.mp4"),
+                })
 
-    try:
-        for f_idx in range(total_frames):
-            t = f_idx / FPS
-            advanced = False
-            while s_idx + 1 < len(starts) and t >= starts[s_idx + 1]:
-                s_idx += 1
-                advanced = True
-            if advanced:
-                _evict_past_videos(s_idx)
+            print(f"Rendering {total_frames} frames across {len(tasks)} parallel worker chunks ({w}x{h})...")
+            with ProcessPoolExecutor(max_workers=len(tasks)) as pool:
+                chunk_paths = list(pool.map(_render_chunk_worker, tasks))
 
-            s_start = starts[s_idx]
-            s_end = starts[s_idx + 1] if s_idx + 1 < len(starts) else total_dur
-            seg_dur = max(0.1, s_end - s_start)
-            elapsed = t - s_start
-            prog = min(1.0, max(0.0, elapsed / seg_dur))
-            cur_cfg = scenes[s_idx]
-            cur_kind = cur_cfg.get("kind", "scene_video")
+            concat_txt = os.path.join(chunk_dir, "concat.txt")
+            with open(concat_txt, "w", encoding="utf-8") as cf:
+                for cp in chunk_paths:
+                    cp_esc = os.path.abspath(cp).replace("\\", "/").replace("'", "'\\''")
+                    cf.write(f"file '{cp_esc}'\n")
 
-            frame = get_scene_frame(
-                _get_media_for_scene(s_idx), cur_cfg, prog, elapsed, t, seg_dur, info_ctx, w, h, FPS
+            cmd = _build_ffmpeg_mix_cmd(
+                ffmpeg_exe,
+                ["-f", "concat", "-safe", "0", "-i", concat_txt],
+                args,
+                speech_delay,
+                ctx["disclaimer_audio_sources"],
+                bumper_has_audio,
+                bumper_path,
+                bumper_times,
+                has_music,
+                scenes,
+                ctx["starts"],
             )
-
-            # Smooth 0.32s crossfade across major scene changes (instant hard cut between wide/closeup host cameras!)
-            if s_idx > 0 and elapsed < 0.32:
-                prev_cfg = scenes[s_idx - 1]
-                prev_kind = prev_cfg.get("kind", "scene_video")
-                if not (prev_kind == "host_studio" and cur_kind == "host_studio"):
-                    prev_dur = max(0.1, starts[s_idx] - starts[s_idx - 1])
-                    prev_frame = get_scene_frame(
-                        _get_media_for_scene(s_idx - 1), prev_cfg, 1.0, prev_dur, t, prev_dur, info_ctx, w, h, FPS
-                    )
-                    frame = Image.blend(prev_frame, frame, elapsed / 0.32)
-
-            in_bumper = False
-            if bumper_frames and bumper_times:
-                for bt in bumper_times:
-                    if bt <= t < bt + bumper_dur:
-                        b_el = t - bt
-                        b_idx = min(len(bumper_frames) - 1, int(b_el * FPS))
-                        b_frame = bumper_frames[b_idx]
-                        if b_el < 0.28:
-                            frame = Image.blend(frame, b_frame, b_el / 0.28)
-                        elif b_el > bumper_dur - 0.28:
-                            frame = Image.blend(b_frame, frame, (b_el - (bumper_dur - 0.28)) / 0.28)
-                        else:
-                            frame = b_frame.copy()
-                        in_bumper = True
-                        break
-
-            if not in_bumper and cur_kind not in ("disclaimer", "disclaimer_video"):
-                if cur_kind in ("scene_video", "host_studio", "documentary_card"):
-                    frame = apply_bottom_scrim_rgb(frame, w, h, scrim_mask, dark_bar)
-                frame = draw_overlays_rgb(
-                    frame, cur_cfg, t, total_dur, args.channel, elapsed, w, h, mid_sub_t=args.mid_sub_time
-                )
-                d_bar = ImageDraw.Draw(frame)
-                # Upcoming chapter mini-tease pill (2.6s before each major scene_video chapter)
-                for ch_t, ch_lbl in chapter_marks:
-                    dt_next = ch_t - t
-                    if ch_lbl and 0.4 <= dt_next <= 3.0 and cur_kind in ("host_studio", "documentary_card"):
-                        f_nxt = _get_overlay_font(17, bold=True)
-                        nxt_txt = f"NEXT  •  {ch_lbl.upper()}"
-                        ntw = d_bar.textbbox((0, 0), nxt_txt, font=f_nxt)[2]
-                        d_bar.rounded_rectangle([38, 22, 38 + ntw + 38, 56], radius=17, fill=(10, 16, 30), outline=ACCENT, width=2)
-                        d_bar.text((57, 29), nxt_txt, font=f_nxt, fill=ACCENT)
-                        break
-
-                bar_w = int(w * min(1.0, t / max(0.1, total_dur)))
-                d_bar.rectangle([0, h - 7, w, h], fill=(15, 23, 42))
-                d_bar.rectangle([0, h - 7, bar_w, h], fill=AMBER)
-                for ch_t, _ in chapter_marks:
-                    tx = int(w * min(0.995, max(0.005, ch_t / max(0.1, total_dur))))
-                    d_bar.rectangle([tx - 2, h - 7, tx + 2, h], fill=(248, 250, 252) if tx <= bar_w else (51, 65, 85))
-
-            proc.stdin.write(frame.tobytes())
-    finally:
-        if proc.stdin and not proc.stdin.closed:
-            proc.stdin.close()
-        ret = proc.wait()
-        ff_log_fh.close()
+            with open(ff_log_path, "wb") as ff_log_fh:
+                proc = subprocess.run(cmd, stderr=ff_log_fh)
+            ret = proc.returncode
+        finally:
+            shutil.rmtree(chunk_dir, ignore_errors=True)
+    else:
+        cmd = _build_ffmpeg_mix_cmd(
+            ffmpeg_exe,
+            [
+                "-f", "rawvideo", "-vcodec", "rawvideo",
+                "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
+                "-i", "-",
+            ],
+            args,
+            speech_delay,
+            ctx["disclaimer_audio_sources"],
+            bumper_has_audio,
+            bumper_path,
+            bumper_times,
+            has_music,
+            scenes,
+            ctx["starts"],
+        )
+        ff_log_fh = open(ff_log_path, "wb")
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=ff_log_fh)
+        try:
+            _render_frame_range(
+                0,
+                total_frames,
+                scenes,
+                ctx["starts"],
+                total_dur,
+                w,
+                h,
+                ctx["info_ctx"],
+                ctx["_get_media_for_scene"],
+                ctx["_evict_past_videos"],
+                bumper_frames,
+                bumper_dur,
+                bumper_times,
+                ctx["scrim_mask"],
+                ctx["dark_bar"],
+                ctx["chapter_marks"],
+                args.channel,
+                args.mid_sub_time,
+                proc.stdin,
+            )
+        finally:
+            if proc.stdin and not proc.stdin.closed:
+                proc.stdin.close()
+            ret = proc.wait()
+            ff_log_fh.close()
 
     if ret != 0:
         err_tail = ""
