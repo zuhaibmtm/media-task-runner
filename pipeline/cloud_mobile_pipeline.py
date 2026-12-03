@@ -2845,6 +2845,9 @@ def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> 
             ext = str(p.get("extract") or "").lower()[:600]
             if not ext or any(bad in ext for bad in _NON_PERSON_HINTS):
                 continue
+            # Require explicit biographical birth indicator so office titles (e.g. 'Home Secretary' crown) are never matched
+            if "born " not in ext and "(born" not in ext:
+                continue
             if not any(good in ext for good in _PERSON_BIO_HINTS):
                 continue
             th = p.get("thumbnail") or {}
