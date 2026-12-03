@@ -2724,8 +2724,17 @@ def _get_rembg_session():
     return _REMBG_SESSION
 
 
+_BUILDING_BLOCKLIST = (
+    "home office", "parliament", "ministry", "department", "building",
+    "palace", "headquarters", "embassy", "court", "house of", "capitol",
+)
+
+
 def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> str:
     """Dynamically fetch a transparent PNG cutout for any script entity into OUT_DIR/cutouts/."""
+    q_low = str(wiki_query or "").lower()
+    if kind != "logo" and any(b in q_low for b in _BUILDING_BLOCKLIST):
+        return ""
     cutouts_dir = os.path.join(OUT_DIR, "cutouts")
     os.makedirs(cutouts_dir, exist_ok=True)
     out_png = os.path.join(cutouts_dir, f"{slug}.png")
@@ -3771,6 +3780,71 @@ def upload_facebook_reel(video_path: str, caption: str) -> str:
     return reel_url
 
 
+def _reorder_scenes_by_spoken_time(
+    raw_scenes: list,
+    base_scene_videos: list,
+    base_scene_images: list,
+    aligned_words: list,
+    speech_delay: float,
+) -> tuple:
+    """Reorder uploaded Google Flow clips chronologically so each visual (e.g. thermostat vs visa) plays when spoken."""
+    n = len(raw_scenes)
+    if n < 2 or not aligned_words:
+        return raw_scenes, base_scene_videos, base_scene_images
+
+    topic_map = {
+        "thermostat": ["energy", "எனர்ஜி", "ofgem", "பில்", "26%", "443"],
+        "meter": ["energy", "எனர்ஜி", "ofgem", "பில்", "26%", "443"],
+        "energy": ["energy", "எனர்ஜி", "ofgem", "பில்", "26%", "443"],
+        "visa": ["visa", "விசா", "student", "ilr", "settlement", "50,271"],
+        "passport": ["visa", "விசா", "ilr", "settlement", "50,271"],
+        "settlement": ["ilr", "settlement", "50,271", "10 வருஷம்"],
+        "house": ["house", "housing", "வீடு", "property"],
+        "property": ["house", "housing", "வீடு", "property"],
+    }
+
+    windows = []
+    cur, w_st = [], 0.0
+    for st, _et, w in aligned_words:
+        if not cur:
+            w_st = float(st) + speech_delay
+        cur.append(str(w or ""))
+        if str(w or "").endswith((".", "?", "!")) or len(cur) >= 14:
+            windows.append((w_st, " ".join(cur).lower()))
+            cur = []
+    if cur:
+        windows.append((w_st, " ".join(cur).lower()))
+    if not windows:
+        return raw_scenes, base_scene_videos, base_scene_images
+
+    scored = []
+    for idx in range(n):
+        sc = raw_scenes[idx]
+        ip = str(sc.get("image_prompt", ""))
+        ip_core = ip.split(":")[-1] if ":" in ip else ip
+        txt = f"{sc.get('stamp', '')} {ip_core[:160]}".lower()
+        kws = set(re.findall(r"[a-z0-9£%]{3,}", txt))
+        for k, syns in topic_map.items():
+            if k in txt:
+                kws.update(syns)
+        best_t, best_sc = idx * 1000.0, 0
+        for wt, wtxt in windows:
+            s = sum(2 if (kw.isdigit() or "%" in kw) else 1 for kw in kws if kw in wtxt)
+            if s > best_sc:
+                best_sc, best_t = s, wt
+        scored.append((best_t if best_sc >= 2 else (9000.0 + idx), idx))
+
+    order = [idx for _, idx in sorted(scored)]
+    if order == list(range(n)):
+        return raw_scenes, base_scene_videos, base_scene_images
+    print(f"[✓] Reordered 6 Google Flow clips chronologically to match spoken script: {order}")
+    return (
+        [raw_scenes[i] for i in order],
+        [base_scene_videos[i] for i in order],
+        [base_scene_images[i] for i in order],
+    )
+
+
 def _find_script_synced_scene_starts(
     raw_scenes: list,
     fact_callouts: list,
@@ -3822,13 +3896,24 @@ def _find_script_synced_scene_starts(
         "global": ["ஜெர்மனி", "அயர்லாந்து", "பிரான்ஸ்"],
         "crash": ["23%", "வீழ்ச்சி", "குறைஞ்சி"],
         "drop": ["23%", "1,10,143", "சரிஞ்சி"],
+        "energy": ["எனர்ஜி", "பில்", "ofgem", "26%", "443", "thermostat", "meter"],
+        "thermostat": ["எனர்ஜி", "பில்", "ofgem", "26%", "443"],
+        "meter": ["எனர்ஜி", "பில்", "ofgem", "26%", "443"],
+        "visa": ["விசா", "student", "ilr", "settlement", "50,271"],
+        "passport": ["விசா", "ilr", "settlement", "passport"],
+        "ilr": ["10 வருஷம்", "earned", "settlement", "50,271"],
+        "house": ["வீடு", "property", "housing", "விலை"],
+        "housing": ["வீடு", "property", "விலை"],
     }
 
     scene_keywords = []
     for i in range(n_scenes):
         sc = raw_scenes[i] if i < len(raw_scenes) else {}
         co = str(fact_callouts[i]) if i < len(fact_callouts) else ""
-        raw_txt = f"{sc.get('stamp', '')} {co}"
+        # Include core shot description after ':' so visual subject (e.g. smart meter, passport) also syncs!
+        ip_full = str(sc.get("image_prompt", ""))
+        ip_core = ip_full.split(":")[-1] if ":" in ip_full else ip_full
+        raw_txt = f"{sc.get('stamp', '')} {co} {ip_core[:160]}"
         tokens = re.findall(r"[A-Za-z0-9£%.,]+", raw_txt)
         kws = []
         for tok in tokens:
@@ -4238,6 +4323,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             }
 
         # Anchor each of the 6 Google Flow scene videos directly to the spoken script timestamps
+        raw_scenes, base_scene_videos, base_scene_images = _reorder_scenes_by_spoken_time(
+            raw_scenes, base_scene_videos, base_scene_images, aligned_story_words or [], speech_delay
+        )
         tts_chunks_for_sync = _load_tts_chunks_or_default(script_tamil, voice_dur, mp3_path + ".chunks.json")
         scene_starts = _find_script_synced_scene_starts(
             raw_scenes,
