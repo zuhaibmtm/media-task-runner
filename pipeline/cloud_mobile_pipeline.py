@@ -2728,6 +2728,25 @@ _BUILDING_BLOCKLIST = (
     "home office", "parliament", "ministry", "department", "building",
     "palace", "headquarters", "embassy", "court", "house of", "capitol",
 )
+_ENGLISH_STOP_CUTOUTS = {
+    "the", "one", "techie", "tamil", "and", "for", "with", "from", "that", "this",
+    "but", "are", "was", "were", "have", "has", "had", "not", "you", "your", "all",
+    "new", "old", "big", "full", "part", "act", "rule", "rules", "plan", "step",
+    "link", "video", "channel", "subscribe", "comment", "like", "share", "update",
+    "updates", "news", "alert", "fact", "myth", "true", "false", "yes", "no",
+    "jan", "january", "feb", "february", "mar", "march", "apr", "april", "may",
+    "jun", "june", "jul", "july", "aug", "august", "sep", "september", "oct",
+    "october", "nov", "november", "dec", "december", "year", "years", "month",
+    "months", "day", "days", "week", "weeks", "percent", "billion", "million",
+    "pound", "pounds", "dollar", "dollars", "route", "model", "system", "market",
+    "price", "cap", "bill", "bills", "cost", "rate", "data", "report", "source",
+    "official", "verify", "check", "warning", "so", "or", "in", "on", "at", "to",
+    "of", "is", "it", "be", "as", "by", "an", "if", "we", "he", "she", "they",
+    "hello", "hi", "welcome", "please", "thank", "thanks", "today", "now", "here",
+    "first", "second", "third", "final", "good", "bad", "high", "low", "top",
+    "shock", "shocking", "major", "change", "changes", "impact", "crisis", "risk",
+}
+_RESOLVED_CUTOUT_MEMO = {}
 
 
 def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> str:
@@ -2735,10 +2754,13 @@ def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> 
     q_low = str(wiki_query or "").lower()
     if kind != "logo" and any(b in q_low for b in _BUILDING_BLOCKLIST):
         return ""
+    if slug in _RESOLVED_CUTOUT_MEMO:
+        return _RESOLVED_CUTOUT_MEMO[slug]
     cutouts_dir = os.path.join(OUT_DIR, "cutouts")
     os.makedirs(cutouts_dir, exist_ok=True)
     out_png = os.path.join(cutouts_dir, f"{slug}.png")
     if os.path.exists(out_png):
+        _RESOLVED_CUTOUT_MEMO[slug] = out_png
         return out_png
     try:
         import urllib.request
@@ -2746,7 +2768,7 @@ def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> 
         headers = {"User-Agent": "TheOneTechieTamil/1.0"}
         img_url = ""
 
-        if kind == "logo":
+        if kind in ("logo", "auto"):
             # Search Wikimedia Commons File namespace for clean transparent PNG/SVG logos
             q_enc = urllib.parse.quote(f"{wiki_query} logo")
             api_url = (
@@ -2755,12 +2777,14 @@ def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> 
                 "&prop=imageinfo&iiprop=url&iiurlwidth=700"
             )
             req = urllib.request.Request(api_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=6) as resp:
+            with urllib.request.urlopen(req, timeout=5) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="ignore"))
             pages = (data.get("query") or {}).get("pages") or {}
             for p in pages.values():
                 title_l = str(p.get("title", "")).lower()
-                if title_l.endswith((".svg", ".png")):
+                # Ensure logo file title actually references the query
+                q_tok = re.sub(r"[^a-z0-9]", "", q_low.split()[0]) if q_low.split() else ""
+                if title_l.endswith((".svg", ".png")) and (not q_tok or q_tok in re.sub(r"[^a-z0-9]", "", title_l)):
                     info = (p.get("imageinfo") or [{}])[0]
                     cand = info.get("thumburl") or info.get("url") or ""
                     if cand:
@@ -2773,7 +2797,7 @@ def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> 
                 f"&prop=pageimages&pithumbsize=700&titles={urllib.parse.quote(wiki_query)}"
             )
             req = urllib.request.Request(api_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=6) as resp:
+            with urllib.request.urlopen(req, timeout=5) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="ignore"))
             pages = (data.get("query") or {}).get("pages") or {}
             for p in pages.values():
@@ -2783,30 +2807,62 @@ def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> 
                     break
 
         if not img_url:
+            _RESOLVED_CUTOUT_MEMO[slug] = ""
             return ""
         req_img = urllib.request.Request(img_url, headers=headers)
-        with urllib.request.urlopen(req_img, timeout=8) as r_img:
+        with urllib.request.urlopen(req_img, timeout=7) as r_img:
             raw_bytes = r_img.read()
         if ".png" in img_url.lower():
             im = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
-            # Keep directly if already has real transparency; otherwise run rembg
             alpha_ext = im.getchannel("A").getextrema()
             if alpha_ext[0] < 245:
                 im.save(out_png)
+                _RESOLVED_CUTOUT_MEMO[slug] = out_png
                 return out_png
         if kind == "logo":
-            # Never run rembg on non-transparent photos/buildings for logo entities
+            _RESOLVED_CUTOUT_MEMO[slug] = ""
             return ""
         try:
             from rembg import remove as rembg_remove
             cut_bytes = rembg_remove(raw_bytes, session=_get_rembg_session())
             im = Image.open(io.BytesIO(cut_bytes)).convert("RGBA")
             im.save(out_png)
+            _RESOLVED_CUTOUT_MEMO[slug] = out_png
             return out_png
         except Exception:
+            _RESOLVED_CUTOUT_MEMO[slug] = ""
             return ""
     except Exception:
+        _RESOLVED_CUTOUT_MEMO[slug] = ""
         return ""
+
+
+def _extract_english_phrase_candidates(aligned_words: list, speech_delay: float) -> list:
+    """Extract English words/phrases (e.g. WhatsApp, Shabana Mahmood, Ofgem) directly from aligned_words."""
+    candidates = []
+    n = len(aligned_words)
+    i = 0
+    while i < n:
+        st, _en, w_raw = aligned_words[i]
+        # Strip Tamil suffix/punctuation attached with hyphen or directly (e.g. 'WhatsApp-ல' -> 'WhatsApp')
+        m = re.match(r"^([A-Za-z][A-Za-z0-9&'.]{2,})", str(w_raw or "").strip())
+        if not m:
+            i += 1
+            continue
+        tok1 = m.group(1).strip(".'")
+        if tok1.lower() in _ENGLISH_STOP_CUTOUTS:
+            i += 1
+            continue
+        phrase = tok1
+        # Combine adjacent capitalized English words (e.g. 'Shabana' + 'Mahmood')
+        if i + 1 < n and tok1[0].isupper():
+            m2 = re.match(r"^([A-Z][A-Za-z0-9&'.]{2,})", str(aligned_words[i + 1][2] or "").strip())
+            if m2 and m2.group(1).lower() not in _ENGLISH_STOP_CUTOUTS:
+                phrase = f"{tok1} {m2.group(1).strip('.' )}"
+                i += 1
+        candidates.append((float(st) + float(speech_delay), phrase))
+        i += 1
+    return candidates
 
 
 def _attach_keyword_cutouts_to_scenes(
@@ -2816,12 +2872,12 @@ def _attach_keyword_cutouts_to_scenes(
     total_dur: float,
     cutout_entities: list = None,
 ) -> int:
-    """Dynamically match script-specific cutout_entities against aligned_words and attach to host_studio beats."""
-    if not aligned_words or not scene_entries or not cutout_entities:
+    """Dynamically match script-specific cutout_entities AND spoken English entities against aligned_words."""
+    if not aligned_words or not scene_entries:
         return 0
 
     rules = []
-    for ent_cfg in cutout_entities:
+    for ent_cfg in (cutout_entities or []):
         if not isinstance(ent_cfg, dict):
             continue
         kw_ta = str(ent_cfg.get("keyword_ta") or "").strip().lower()
@@ -2842,27 +2898,26 @@ def _attach_keyword_cutouts_to_scenes(
     # Always prioritize real people (e.g. Shabana Mahmood) before company/institution logos
     rules.sort(key=lambda r: 0 if r[2] == "person" else 1)
 
-    if not rules:
-        return 0
-
     raw_triggers = []
     last_by_slug = {}
-    for st, _en, word in aligned_words:
-        w_low = str(word or "").strip().lower()
-        if not w_low:
-            continue
-        t_abs = float(st) + float(speech_delay)
-        for slug, query, kind, kws in rules:
-            if any(kw in w_low for kw in kws):
-                if t_abs - last_by_slug.get(slug, -99.0) < 6.0:
+    if rules:
+        for st, _en, word in aligned_words:
+            w_low = str(word or "").strip().lower()
+            if not w_low:
+                continue
+            t_abs = float(st) + float(speech_delay)
+            for slug, query, kind, kws in rules:
+                if any(kw in w_low for kw in kws):
+                    if t_abs - last_by_slug.get(slug, -99.0) < 6.0:
+                        break
+                    c_path = _resolve_entity_cutout(slug, query, kind=kind)
+                    if c_path and os.path.exists(c_path):
+                        raw_triggers.append({"slug": slug, "path": c_path, "start": t_abs, "dur": 3.2})
+                        last_by_slug[slug] = t_abs
                     break
-                c_path = _resolve_entity_cutout(slug, query, kind=kind)
-                if c_path and os.path.exists(c_path):
-                    raw_triggers.append({"slug": slug, "path": c_path, "start": t_abs, "dur": 3.2})
-                    last_by_slug[slug] = t_abs
-                break
-    if not raw_triggers:
-        return 0
+
+    # Also auto-detect spoken English entities (e.g. WhatsApp, Ofgem, Student Visa, etc.) in any beat
+    eng_candidates = _extract_english_phrase_candidates(aligned_words, speech_delay)
 
     attached = 0
     side_toggle = 0
@@ -2875,6 +2930,7 @@ def _attach_keyword_cutouts_to_scenes(
             continue
         hg = ent.setdefault("host_graphic", {"mode": "big_stat", "title": "KEY UPDATE", "sub": "", "color": [56, 189, 248]})
         default_side = "right" if hg.get("mode") in ("big_stat", "key_bullets", "bar_compare") else ("left" if side_toggle % 2 == 0 else "right")
+        beat_has_cutout = False
         for trig in raw_triggers:
             if st <= trig["start"] < en - 0.8:
                 offset = max(0.0, trig["start"] - st)
@@ -2887,7 +2943,29 @@ def _attach_keyword_cutouts_to_scenes(
                 })
                 side_toggle += 1
                 attached += 1
+                beat_has_cutout = True
                 break
+
+        if not beat_has_cutout:
+            for t_abs, phrase in eng_candidates:
+                if st <= t_abs < en - 0.8:
+                    slug = re.sub(r"[^a-z0-9]+", "_", phrase.lower()).strip("_")[:36]
+                    if not slug or (t_abs - last_by_slug.get(slug, -99.0) < 6.0):
+                        continue
+                    c_path = _resolve_entity_cutout(slug, phrase, kind="auto")
+                    if c_path and os.path.exists(c_path):
+                        offset = max(0.0, t_abs - st)
+                        dur = min(3.2, max(1.0, en - t_abs))
+                        hg.setdefault("cutouts", []).append({
+                            "path": c_path,
+                            "offset": round(offset, 2),
+                            "dur": round(dur, 2),
+                            "side": default_side,
+                        })
+                        last_by_slug[slug] = t_abs
+                        side_toggle += 1
+                        attached += 1
+                        break
     return attached
 
 

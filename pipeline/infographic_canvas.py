@@ -873,7 +873,8 @@ def render_behind_host_key_bullets(
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    b_list = [str(x).strip() for x in (bullets or []) if str(x).strip()]
+    raw_b = [str(x).strip() for x in (bullets or []) if str(x).strip()]
+    b_list = list(dict.fromkeys(raw_b))
     b1 = _strip_non_ascii_clean(b_list[0] if len(b_list) > 0 else (title or "KEY FACT"), 26).upper()
     b2 = _strip_non_ascii_clean(b_list[1] if len(b_list) > 1 else (sub_text or "VERIFIED DATA"), 26).upper()
     b3 = _strip_non_ascii_clean(b_list[2] if len(b_list) > 2 else "CHECK DETAILS BELOW", 26).upper()
