@@ -4379,11 +4379,15 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             ),
         }
         available_cams = [cid for cid, (vp, _, _) in host_cam_rel_map.items() if os.path.exists(os.path.join(ROOT, vp))] or [1]
-        itv_tag = (
-            (meta_payload.get("infographic_data") or {}).get("in_this_video_tag")
-            or (raw_scenes[0].get("stamp", "DEEP DIVE EXPLAINER").split("•")[0].strip()[:24])
-            or "DEEP DIVE EXPLAINER"
-        )
+        raw_itv = str((meta_payload.get("infographic_data") or {}).get("in_this_video_tag") or "").strip()
+        if not raw_itv or re.match(r"^ACT\s*\d+\b", raw_itv, re.IGNORECASE):
+            # Never show internal 'ACT 3' labels to viewers; use thumbnail topic hook or first fact callout
+            raw_itv = (
+                str(meta_payload.get("thumbnail_left_text") or "").strip()
+                or (str(fact_callouts[0]) if fact_callouts else "")
+                or "DEEP DIVE EXPLAINER"
+            )
+        itv_tag = re.sub(r"^ACT\s*\d+\s*[•:\-]?\s*", "", raw_itv, flags=re.IGNORECASE).strip()[:24] or "DEEP DIVE EXPLAINER"
 
         def _build_host_graphic(mode: str, title: str, sub: str = "", trend_down: bool = False) -> dict:
             combined_up = f"{title or ''} {sub or ''}".upper()
@@ -4423,11 +4427,18 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             return ent
 
         # 3-Pillar Choreography:
-        # 1) Mask Man cuts capped at <= 4.0s each (Intro 4s+4s, short <=4s transitions, Outro 4s+4s)
+        # 1) Mask Man intro waits until the entire welcome + 80% subscribe line finishes (split into <=4.0s cuts!)
         # 2) 6 Google Flow B-roll clips (13-14s max each)
         # 3) HyperFrames (HTML+GSAP) motion-graphic explainers filling majority of body (ZERO neon_box)
-        intro_mid = round(disc_end + 4.0, 2)
-        intro_end = round(disc_end + 8.0, 2)
+        intro_spoken_end = disc_end + 12.5
+        if aligned_story_words:
+            for _st, _et, _w in aligned_story_words[:65]:
+                if any(tok in str(_w or "") for tok in ("இணைஞ்சிடுங்க", "இணைந்திடுங்கள்", "வரவேற்கிறேன்")):
+                    intro_spoken_end = max(intro_spoken_end, float(_et) + speech_delay + 0.35)
+                if "இணைஞ்சிடுங்க" in str(_w or "") or "இணைந்திடுங்கள்" in str(_w or ""):
+                    intro_spoken_end = float(_et) + speech_delay + 0.35
+                    break
+        intro_end = round(min(26.0, max(disc_end + 8.0, intro_spoken_end)), 2)
 
         outro_total = 8.0
         outro_start = max(intro_end + 12.0, total_dur - outro_total)
@@ -4480,27 +4491,35 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             itv_tag,
         )
         intro_stamp = intro_stamp_m or (raw_scenes[0].get("stamp", itv_tag) if raw_scenes else itv_tag)
-        intro_bullets = [intro_stamp, intro_stat, str(fact_callouts[1]) if len(fact_callouts) > 1 else itv_tag]
+        intro_bullets = [itv_tag, intro_stat, str(fact_callouts[1]) if len(fact_callouts) > 1 else itv_tag]
         scene_entries = [
             {
                 "start": 0.0,
                 "kind": "disclaimer_video",
                 "video": disc_vid_rel,
             },
-            _make_host_entry(
-                disc_end,
-                cam_num=1,
-                crop_mode="studio_wide",
-                in_this_video=itv_tag,
-                host_graphic=_build_host_graphic("big_stat", intro_stat, itv_tag),
-            ),
-            _make_host_entry(
-                intro_mid,
-                cam_num=2,
-                crop_mode="studio_wide",
-                host_graphic={**_build_host_graphic("key_bullets", intro_stamp, intro_stat), "bullets": intro_bullets},
-            ),
         ]
+        # Fill disc_end .. intro_end with alternating <=4.0s Mask Man cuts so Flow 1 waits for the full intro
+        cur_intro_t = disc_end
+        intro_cut_idx = 0
+        while cur_intro_t < intro_end - 0.8:
+            cam_i = 1 if (intro_cut_idx % 2 == 0) else 2
+            hg_i = (
+                _build_host_graphic("big_stat", intro_stat, itv_tag)
+                if (intro_cut_idx % 2 == 0)
+                else {**_build_host_graphic("key_bullets", itv_tag, intro_stat), "bullets": intro_bullets}
+            )
+            scene_entries.append(
+                _make_host_entry(
+                    cur_intro_t,
+                    cam_num=cam_i,
+                    crop_mode="studio_wide" if (intro_cut_idx == 0) else "studio_closeup",
+                    in_this_video=itv_tag if (intro_cut_idx == 0) else "",
+                    host_graphic=hg_i,
+                )
+            )
+            cur_intro_t = round(cur_intro_t + 4.0, 2)
+            intro_cut_idx += 1
 
         motion_clips_dir = os.path.join(OUT_DIR, "cloud_motion_clips")
         os.makedirs(motion_clips_dir, exist_ok=True)
