@@ -67,7 +67,7 @@ jobs:
           echo '$nrconf{restart} = "l";' | sudo tee /etc/needrestart/conf.d/99-disable.conf 2>/dev/null || true
           sudo apt-get update -y || true
           command -v ffmpeg >/dev/null 2>&1 || sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends ffmpeg || true
-          sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends fonts-noto-core fonts-noto-extra fonts-noto-ui-core fonts-dejavu-core fontconfig || true
+          sudo timeout 180 DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=2 install -y --no-install-recommends fonts-noto-core fonts-noto-ui-core fonts-dejavu-core fontconfig || true
           fc-cache -fv || true
 
       - name: Set up Python
@@ -163,7 +163,7 @@ jobs:
           echo '$nrconf{restart} = "l";' | sudo tee /etc/needrestart/conf.d/99-disable.conf 2>/dev/null || true
           sudo apt-get update -y || true
           command -v ffmpeg >/dev/null 2>&1 || sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends ffmpeg || true
-          sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends fonts-noto-core fonts-noto-extra fonts-noto-ui-core fonts-dejavu-core fontconfig || true
+          sudo timeout 180 DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=2 install -y --no-install-recommends fonts-noto-core fonts-noto-ui-core fonts-dejavu-core fontconfig || true
           fc-cache -fv || true
 
       - name: Set up Python
