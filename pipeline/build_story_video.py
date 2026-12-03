@@ -347,15 +347,28 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
             cw, ch = w / z, h / z
             x0 = (w - cw) * (0.50 + 0.08 * e)
             y0 = (h - ch) * 0.44
-            return base_frame.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
-        # Subtle 1.00x -> 1.045x documentary lens push keeps slow-motion B-roll fluid
-        z = 1.0 + 0.045 * (0.5 - 0.5 * math.cos(math.pi * prog))
-        if z > 1.002:
-            cw, ch = w / z, h / z
-            x0, y0 = (w - cw) * 0.5, (h - ch) * 0.5
-            return base_frame.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
-        return base_frame
-    return camera_frame(scene_media["img"], motion, prog, w, h, crop_mode=crop_mode)
+            bg_out = base_frame.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
+        else:
+            # Subtle 1.00x -> 1.045x documentary lens push keeps slow-motion B-roll fluid
+            z = 1.0 + 0.045 * (0.5 - 0.5 * math.cos(math.pi * prog))
+            if z > 1.002:
+                cw, ch = w / z, h / z
+                x0, y0 = (w - cw) * 0.5, (h - ch) * 0.5
+                bg_out = base_frame.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
+            else:
+                bg_out = base_frame
+    else:
+        bg_out = camera_frame(scene_media["img"], motion, prog, w, h, crop_mode=crop_mode)
+
+    if kind == "documentary_card":
+        # Full-screen Neon Box / Chart / Stat / Cutout over darkened moving B-roll (no silent host loop)
+        dark_bg = ImageEnhance.Brightness(bg_out).enhance(0.32)
+        hg = scene_cfg.get("host_graphic")
+        if hg:
+            return render_behind_host_layer(dark_bg, hg, elapsed, seg_dur, host_cam=1, w=w, h=h)
+        return dark_bg
+
+    return bg_out
 
 
 def apply_bottom_scrim_rgb(frame_rgb: Image.Image, w: int, h: int, scrim_mask: Image.Image, dark_bar: Image.Image) -> Image.Image:
@@ -967,7 +980,7 @@ def main():
                         break
 
             if not in_bumper and cur_kind not in ("disclaimer", "disclaimer_video"):
-                if cur_kind in ("scene_video", "host_studio"):
+                if cur_kind in ("scene_video", "host_studio", "documentary_card"):
                     frame = apply_bottom_scrim_rgb(frame, w, h, scrim_mask, dark_bar)
                 frame = draw_overlays_rgb(
                     frame, cur_cfg, t, total_dur, args.channel, elapsed, w, h, mid_sub_t=args.mid_sub_time
@@ -976,7 +989,7 @@ def main():
                 # Upcoming chapter mini-tease pill (2.6s before each major scene_video chapter)
                 for ch_t, ch_lbl in chapter_marks:
                     dt_next = ch_t - t
-                    if ch_lbl and 0.4 <= dt_next <= 3.0 and cur_kind == "host_studio":
+                    if ch_lbl and 0.4 <= dt_next <= 3.0 and cur_kind in ("host_studio", "documentary_card"):
                         f_nxt = _get_overlay_font(17, bold=True)
                         nxt_txt = f"NEXT  •  {ch_lbl.upper()}"
                         ntw = d_bar.textbbox((0, 0), nxt_txt, font=f_nxt)[2]

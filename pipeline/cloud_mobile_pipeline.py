@@ -2858,7 +2858,7 @@ def _attach_keyword_cutouts_to_scenes(
     attached = 0
     side_toggle = 0
     for idx, ent in enumerate(scene_entries):
-        if ent.get("kind") != "host_studio":
+        if ent.get("kind") not in ("host_studio", "documentary_card"):
             continue
         st = float(ent["start"])
         en = float(scene_entries[idx + 1]["start"]) if idx + 1 < len(scene_entries) else float(total_dur)
@@ -4214,17 +4214,13 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 ent["host_graphic"] = host_graphic
             return ent
 
-        # Choreograph clean timeline: Disclaimer Video (0..4.03s) -> Masked Host Studio (Cam 1 & Cam 2 Mix) + 6 Uploaded Google Flow Clips
-        if intro_sub_time > disc_end + 4.0 and intro_sub_time < total_dur * 0.28:
-            intro_end = min(total_dur * 0.24, intro_sub_time + 7.5)
-        else:
-            intro_end = min(28.0, max(disc_end + 7.0, total_dur * 0.15))
-        intro_mid = round(disc_end + (intro_end - disc_end) * 0.55, 2)
+        # Option A Choreography: Disclaimer (0..4.03s) -> Punchy Mask Man Intro (~8-11s) -> 6 B-Roll + Documentary Neon Cards -> Mask Man Outro (~8s)
+        intro_end = round(min(disc_end + 11.0, max(disc_end + 7.5, total_dur * 0.08)), 2)
 
-        outro_total = min(22.0, max(9.0, total_dur * 0.10))
+        outro_total = min(9.5, max(7.0, total_dur * 0.06))
         outro_start = max(intro_end + 12.0, total_dur - outro_total)
         mid_anchor = mid_sub_time if (intro_end + 8.0 < mid_sub_time < outro_start - 10.0) else ((intro_end + outro_start) * 0.5)
-        mid_host_dur = min(9.5, max(4.5, (outro_start - intro_end) * 0.09))
+        mid_host_dur = min(7.5, max(4.5, (outro_start - intro_end) * 0.07))
         mid_host_end = min(outro_start - 6.0, mid_anchor + mid_host_dur)
 
         def _sc_item(idx_sc, crop_mode="wide", with_callout=False):
@@ -4269,7 +4265,6 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             itv_tag,
         )
         intro_stamp = intro_stamp_m or (raw_scenes[0].get("stamp", itv_tag) if raw_scenes else itv_tag)
-        intro_bullets = [intro_stamp, intro_stat, str(fact_callouts[1]) if len(fact_callouts) > 1 else itv_tag]
         scene_entries = [
             {
                 "start": 0.0,
@@ -4283,15 +4278,21 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 in_this_video=itv_tag,
                 host_graphic=_build_host_graphic("big_stat", intro_stat, itv_tag),
             ),
-            _make_host_entry(
-                intro_mid,
-                cam_num=2,
-                crop_mode="studio_wide",
-                host_graphic={**_build_host_graphic("key_bullets", intro_stamp, intro_stat), "bullets": intro_bullets},
-            ),
         ]
 
-        # Interleave each script-synced Google Flow clip (~13.5s) with alternating Mask Man 1-4 depth-layered studio cuts
+        def _make_doc_card_entry(start_sec: float, idx_scene: int, host_graphic: dict) -> dict:
+            sc_i = min(max(0, idx_scene), max(0, len(base_scene_videos) - 1))
+            return {
+                "start": round(start_sec, 2),
+                "kind": "documentary_card",
+                "image": base_scene_images[sc_i] if sc_i < len(base_scene_images) else "",
+                "video": base_scene_videos[sc_i] if sc_i < len(base_scene_videos) else "",
+                "motion": "zoom_in",
+                "crop_mode": "wide",
+                "host_graphic": host_graphic,
+            }
+
+        # Interleave each script-synced Google Flow clip (~13.5s) with full-screen Neon Boxes, Charts & Cutouts (zero mid-video Mask Man cuts)
         inserted_mid_host = False
         host_beat_counter = 0
         numeric_modes = ("neon_chart", "bar_compare", "big_stat", "key_bullets", "neon_box")
@@ -4304,11 +4305,10 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
             if not inserted_mid_host and sc_st >= mid_anchor - 4.0:
                 scene_entries.append(
-                    _make_host_entry(
+                    _make_doc_card_entry(
                         mid_anchor,
-                        cam_num=2,
-                        crop_mode="studio_closeup",
-                        host_graphic=_build_host_graphic("neon_box", "THE ONE TECHIE", "SUBSCRIBE FOR FULL UPDATES"),
+                        idx_sc,
+                        _build_host_graphic("neon_box", "THE ONE TECHIE", "SUBSCRIBE FOR FULL UPDATES"),
                     )
                 )
                 inserted_mid_host = True
@@ -4379,43 +4379,33 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         hg["bullets"] = hc_beat["bullets"][:3]
 
                     scene_entries.append(
-                        _make_host_entry(
+                        _make_doc_card_entry(
                             host_cut_t,
-                            cam_num=cam_choice,
-                            crop_mode=crop_choice,
-                            host_graphic=hg,
+                            idx_sc,
+                            hg,
                         )
                     )
                 host_beat_counter += n_host_cuts
 
         if not inserted_mid_host:
             scene_entries.append(
-                _make_host_entry(
+                _make_doc_card_entry(
                     mid_anchor,
-                    cam_num=2,
-                    crop_mode="studio_closeup",
-                    host_graphic=_build_host_graphic("neon_box", "THE ONE TECHIE", "SUBSCRIBE FOR FULL UPDATES"),
+                    min(2, max(0, n_scenes - 1)),
+                    _build_host_graphic("neon_box", "THE ONE TECHIE", "SUBSCRIBE FOR FULL UPDATES"),
                 )
             )
             scene_entries.sort(key=lambda x: float(x["start"]))
 
-        # Outro: Mask Man 2 (Key Takeaways Bullet Summary) -> Mask Man 1 (Glowing CTA Box Sign-Off)
-        hw_dur = outro_total * 0.50
-        outro_bullets = [str(x) for x in fact_callouts[:3]] if fact_callouts else [itv_tag, "VERIFIED FACTS", "SHARE & SUBSCRIBE"]
-        scene_entries.extend([
+        # Outro: Single crisp Mask Man 2 CTA Sign-Off (~8s)
+        scene_entries.append(
             _make_host_entry(
                 outro_start,
                 cam_num=2,
                 crop_mode="studio_wide",
-                host_graphic={**_build_host_graphic("key_bullets", itv_tag, "FULL KEY TAKEAWAYS"), "bullets": outro_bullets},
-            ),
-            _make_host_entry(
-                outro_start + hw_dur,
-                cam_num=1,
-                crop_mode="studio_closeup",
                 host_graphic=_build_host_graphic("neon_box", "COMMENT BELOW", "SUBSCRIBE  •  THE ONE TECHIE TAMIL"),
-            ),
-        ])
+            )
+        )
 
         # Enforce strictly monotonic timestamps
         cleaned_entries = []
