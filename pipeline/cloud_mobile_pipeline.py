@@ -4532,22 +4532,32 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         used_hf_styles = set()
 
         def _extract_spoken_sync_context(w_start: float, w_end: float, fallback_callout: str) -> str:
-            """Extract the exact English keyword/number spoken in [w_start, w_end] so HyperFrames & BG text stay locked to script."""
+            """Extract a meaningful spoken number+unit (e.g. '10 YEARS', '£50,271', '26%') or keep fallback_callout."""
             if not aligned_story_words:
                 return fallback_callout
             lo = max(0.0, w_start - speech_delay - 2.0)
             hi = max(lo + 1.0, w_end - speech_delay + 2.0)
             toks = [str(w or "").strip(".,!?") for st, _et, w in aligned_story_words if lo <= float(st) <= hi]
             spoken_line = " ".join(toks)
-            # Prefer exact currency/percentage/key numbers spoken in this window (e.g. 50,271, 26%, B2, 443)
-            nums = re.findall(r"(?:£|\$|€|₹)?\d[\d,\.]*%?", spoken_line)
-            if nums:
-                num_str = nums[0]
-                if num_str.replace(",", "").lstrip("£$€₹%") not in fallback_callout.replace(",", ""):
-                    # Keep fallback if it already shares the number, else surface the spoken number + topic
-                    eng_words = [t for t in toks if re.match(r"^[A-Za-z][A-Za-z0-9]{1,}$", t) and t.lower() not in _ENGLISH_STOP_CUTOUTS]
-                    if eng_words:
-                        return f"{num_str} {eng_words[0].upper()}"[:26]
+            # Match explicit Tamil/English units next to numbers so bare numbers never pair with random words
+            m_yr = re.search(r"\b(\d+)\s*(?:வருஷ|ஆண்டு|year|years|yr|yrs)\w*", spoken_line, re.IGNORECASE)
+            if m_yr:
+                num_s = m_yr.group(1)
+                if num_s not in fallback_callout:
+                    return f"{num_s} YEARS"
+                return fallback_callout
+            m_mo = re.search(r"\b(\d+)\s*(?:மாத|மாச|month|months)\w*", spoken_line, re.IGNORECASE)
+            if m_mo and m_mo.group(1) not in fallback_callout:
+                return f"{m_mo.group(1)} MONTHS"
+            m_pct = re.search(r"(\d[\d,\.]*%)", spoken_line)
+            if m_pct and m_pct.group(1).rstrip("%") not in fallback_callout:
+                return m_pct.group(1)
+            m_cur = re.search(r"(?:£|\$|€|₹)\s*(\d[\d,\.]*)", spoken_line)
+            if m_cur and m_cur.group(1).replace(",", "") not in fallback_callout.replace(",", ""):
+                return m_cur.group(0).replace(" ", "")
+            m_pnd = re.search(r"\b(\d[\d,\.]*)\s*(?:பவுண்|pound|pounds)", spoken_line, re.IGNORECASE)
+            if m_pnd and m_pnd.group(1).replace(",", "") not in fallback_callout.replace(",", ""):
+                return f"£{m_pnd.group(1)}"
             return fallback_callout
 
         def _find_portrait_for_window(w_start: float, w_end: float) -> tuple:
