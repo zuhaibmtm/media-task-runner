@@ -1204,111 +1204,22 @@ def render_behind_host_layer(
     w: int = 1920,
     h: int = 1080,
 ) -> Image.Image:
-    """Dispatch depth-layered infotainment graphic behind Masked Studio Host (plus optional keyword cutouts)."""
-    if not host_graphic:
+    """Composite only spoken-word entity cutouts behind Masked Studio Host (zero background keyword text)."""
+    if not host_graphic or not isinstance(host_graphic, dict):
         return base_rgb
-    mode = host_graphic.get("mode", "big_stat")
-    title = host_graphic.get("title", "")
-    sub = host_graphic.get("sub", "")
-    is_down = bool(host_graphic.get("trend_down", False))
-    if mode == "cutout_pop":
+    out_rgb = base_rgb
+    if host_graphic.get("mode") == "cutout_pop":
         out_rgb = render_behind_host_cutout(
             base_rgb,
             elapsed,
             cutout_path=host_graphic.get("cutout_path", ""),
             duration=float(host_graphic.get("cutout_dur", 3.5)),
             side=host_graphic.get("cutout_side", "left"),
-            label=title,
+            label=host_graphic.get("title", ""),
             host_cam=host_cam,
             w=w,
             h=h,
         )
-    elif mode == "neon_chart":
-        out_rgb = render_behind_host_neon_chart(
-            base_rgb,
-            elapsed,
-            seg_dur,
-            label=title or sub or "TREND DATA",
-            trend_down=is_down,
-            host_cam=host_cam,
-            w=w,
-            h=h,
-        )
-    elif mode == "neon_box":
-        out_rgb = render_behind_host_neon_box(
-            base_rgb,
-            elapsed,
-            headline=title or "KEY TAKEAWAY",
-            sub_text=sub,
-            host_cam=host_cam,
-            w=w,
-            h=h,
-        )
-    elif mode == "bar_compare":
-        out_rgb = render_behind_host_bar_compare(
-            base_rgb,
-            elapsed,
-            title=title or "KEY FINDING",
-            sub_text=sub or "INITIAL",
-            trend_down=is_down,
-            before_pct=float(host_graphic.get("before_pct", 0.48)),
-            after_pct=host_graphic.get("after_pct"),
-            before_header=str(host_graphic.get("before_header") or "BEFORE"),
-            after_header=str(host_graphic.get("after_header") or "AFTER"),
-            host_cam=host_cam,
-            w=w,
-            h=h,
-        )
-    elif mode == "key_bullets":
-        out_rgb = render_behind_host_key_bullets(
-            base_rgb,
-            elapsed,
-            title=title or "KEY POINT",
-            sub_text=sub,
-            bullets=host_graphic.get("bullets"),
-            host_cam=host_cam,
-            w=w,
-            h=h,
-        )
-    elif mode == "myth_vs_fact":
-        out_rgb = render_behind_host_myth_fact(
-            base_rgb,
-            elapsed,
-            myth_text=sub or "UNVERIFIED RUMOR",
-            fact_text=title or "OFFICIAL FACT",
-            host_cam=host_cam,
-            w=w,
-            h=h,
-        )
-    elif mode == "warning_alert":
-        out_rgb = render_behind_host_warning_alert(
-            base_rgb,
-            elapsed,
-            warning_title=title or "AVOID THIS MISTAKE",
-            sub_text=sub or "VERIFY OFFICIAL SOURCE",
-            host_cam=host_cam,
-            w=w,
-            h=h,
-        )
-    else:
-        cutouts_list = host_graphic.get("cutouts") or []
-        if not title:
-            out_rgb = base_rgb
-        else:
-            has_right_cutout = any(
-                co.get("side", "left") == "right" and float(co.get("offset", 0.0)) <= elapsed <= float(co.get("offset", 0.0)) + float(co.get("dur", 3.2))
-                for co in cutouts_list
-            )
-            out_rgb = render_behind_host_big_stat(
-                base_rgb,
-                elapsed,
-                big_text=title,
-                sub_text="__HIDE_RIGHT__" if has_right_cutout else sub,
-                accent_color=tuple(host_graphic.get("color", (239, 68, 68))),
-                host_cam=host_cam,
-                w=w,
-                h=h,
-            )
 
     cutouts = host_graphic.get("cutouts") or []
     if cutouts:
