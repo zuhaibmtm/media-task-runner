@@ -61,16 +61,80 @@ def _strip_non_ascii_clean(txt: str, max_len: int = 80) -> str:
     return cleaned
 
 
+QA_EVENTS = []
+
+
+def reset_qa_events():
+    QA_EVENTS.clear()
+
+
+def get_qa_events() -> list:
+    return list(QA_EVENTS)
+
+
+def _log_qa(kind: str, detail: str):
+    if len(QA_EVENTS) < 500:
+        QA_EVENTS.append({"kind": kind, "detail": detail})
+
+
 def _fit_text(draw: ImageDraw.ImageDraw, txt: str, max_px: int, start_size: int, min_size: int = 16, bold: bool = True):
+    max_px = max(40, int(max_px))
     for sz in range(start_size, min_size - 1, -2):
         f = load_canvas_font(sz, bold=bold)
         w = draw.textbbox((0, 0), txt, font=f)[2]
         if w <= max_px:
             return f, txt
     f = load_canvas_font(min_size, bold=bold)
+    orig = txt
     while len(txt) > 6 and draw.textbbox((0, 0), txt + "…", font=f)[2] > max_px:
         txt = txt[:-2].rstrip()
+    _log_qa("truncated", f"'{orig}' -> '{txt}…' (max_px={max_px})")
     return f, (txt + "…" if txt else "")
+
+
+def _fit_text_wrapped(
+    draw: ImageDraw.ImageDraw,
+    txt: str,
+    max_px: int,
+    start_size: int,
+    min_size: int = 16,
+    max_lines: int = 2,
+    bold: bool = True,
+):
+    """Fit text into max_px by shrinking first, then wrapping up to max_lines on word boundaries before truncating."""
+    max_px = max(40, int(max_px))
+    words = str(txt or "").split()
+    if not words:
+        return load_canvas_font(start_size, bold=bold), [""]
+    # 1) Try single-line down to 65% of start_size
+    mid_sz = max(min_size, int(start_size * 0.65))
+    for sz in range(start_size, mid_sz - 1, -2):
+        f = load_canvas_font(sz, bold=bold)
+        if draw.textbbox((0, 0), txt, font=f)[2] <= max_px:
+            return f, [txt]
+    # 2) Try wrapping up to max_lines from start_size down to min_size
+    if max_lines > 1 and len(words) >= 2:
+        for sz in range(start_size, min_size - 1, -2):
+            f = load_canvas_font(sz, bold=bold)
+            lines, cur = [], ""
+            ok = True
+            for w_tok in words:
+                cand = f"{cur} {w_tok}".strip()
+                if draw.textbbox((0, 0), cand, font=f)[2] <= max_px:
+                    cur = cand
+                else:
+                    if cur:
+                        lines.append(cur)
+                    cur = w_tok
+                    if draw.textbbox((0, 0), cur, font=f)[2] > max_px:
+                        ok = False
+                        break
+            if ok and cur:
+                lines.append(cur)
+            if ok and len(lines) <= max_lines:
+                return f, lines
+    f, s_fit = _fit_text(draw, txt, max_px, mid_sz, min_size=min_size, bold=bold)
+    return f, [s_fit]
 
 
 def _animate_stat_str(raw_val: str, progress: float) -> str:
@@ -681,16 +745,17 @@ def render_behind_host_big_stat(
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    f_left, left_txt = _fit_text(od, left_txt, l_max_w - int(20 * s), int(195 * s), min_size=max(24, int(36 * s)), bold=True)
-    f_right, right_txt = _fit_text(od, right_txt, r_max_w - int(20 * s), int(118 * s), min_size=max(20, int(28 * s)), bold=True)
+    f_left, left_lines = _fit_text_wrapped(od, left_txt, l_max_w - int(20 * s), int(195 * s), min_size=max(24, int(36 * s)), max_lines=2, bold=True)
+    f_right, right_lines = _fit_text_wrapped(od, right_txt, r_max_w - int(20 * s), int(118 * s), min_size=max(20, int(28 * s)), max_lines=2, bold=True)
+    left_txt_draw = "\n".join(left_lines)
+    right_txt_draw = "\n".join(right_lines)
 
-    bl = od.textbbox((0, 0), left_txt, font=f_left)
+    bl = od.multiline_textbbox((0, 0), left_txt_draw, font=f_left, spacing=int(8 * s))
     lw = bl[2] - bl[0]
     lx = lx0 + max(0, (l_max_w - lw) // 2)
     ly = int(h * 0.25)
 
-    br = od.textbbox((0, 0), right_txt, font=f_right)
-    rw = br[2] - br[0]
+    br = od.multiline_textbbox((0, 0), right_txt_draw, font=f_right, spacing=int(8 * s))
     rx = rx0
     ry = int(h * 0.27)
 
@@ -699,17 +764,17 @@ def render_behind_host_big_stat(
 
     # 3D extruded left stat
     for depth in range(10, 0, -2):
-        od.text((lx + depth, ly + depth), left_txt, font=f_left, fill=(10, 12, 20, a_shad))
-    od.text((lx, ly), left_txt, font=f_left, fill=(*accent_color, a_fill))
+        od.multiline_text((lx + depth, ly + depth), left_txt_draw, font=f_left, fill=(10, 12, 20, a_shad), spacing=int(8 * s))
+    od.multiline_text((lx, ly), left_txt_draw, font=f_left, fill=(*accent_color, a_fill), spacing=int(8 * s))
 
     # 3D extruded right headline (skipped when a behind-host cutout occupies the right wing)
     if sub_text != "__HIDE_RIGHT__":
         for depth in range(8, 0, -2):
-            od.text((rx + depth, ry + depth), right_txt, font=f_right, fill=(10, 12, 20, a_shad))
-        od.text((rx, ry), right_txt, font=f_right, fill=(248, 250, 252, a_fill))
+            od.multiline_text((rx + depth, ry + depth), right_txt_draw, font=f_right, fill=(10, 12, 20, a_shad), spacing=int(8 * s))
+        od.multiline_text((rx, ry), right_txt_draw, font=f_right, fill=(248, 250, 252, a_fill), spacing=int(8 * s))
 
-        # Clean frosted pill strictly BELOW right_txt using br[3] + 28px clearance (zero overlap!)
-        pill_label = _strip_non_ascii_clean(sub_text, 26).upper() if (sub_text and len(parts) >= 2) else "VERIFIED UPDATE"
+        # Clean frosted pill strictly BELOW right_txt using br[3] + 28px clearance (only when real sub_text exists)
+        pill_label = _strip_non_ascii_clean(sub_text, 34).upper() if (sub_text and len(parts) >= 2) else ""
         if pill_label:
             f_sub, pill_label = _fit_text(od, pill_label, r_max_w - int(44 * s), max(16, int(30 * s)), min_size=max(14, int(18 * s)), bold=True)
             bs = od.textbbox((0, 0), pill_label, font=f_sub)
@@ -800,6 +865,8 @@ def render_behind_host_bar_compare(
     trend_down: bool = False,
     before_pct: float = 0.48,
     after_pct: float = None,
+    before_header: str = "BEFORE",
+    after_header: str = "AFTER",
     host_cam: int = 1,
     w: int = 1920,
     h: int = 1080,
@@ -810,53 +877,56 @@ def render_behind_host_bar_compare(
     if alpha_in <= 0.01:
         return base_rgb
 
+    s = w / 1920.0
     lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    # Left card: BEFORE / BASELINE (height fitted tightly around header + label + bar)
+    # Left card: BEFORE (height fitted tightly around header + label + bar)
     cy0 = int(h * 0.30)
-    cy1 = cy0 + 194
+    cy1 = cy0 + int(194 * s)
     lw = lx1 - lx0
+    pad = max(14, int(22 * s))
     od.rounded_rectangle(
         [lx0, cy0, lx1, cy1],
-        radius=18,
+        radius=max(10, int(18 * s)),
         fill=(10, 18, 34, int(215 * alpha_in)),
         outline=(56, 189, 248, int(210 * alpha_in)),
         width=2,
     )
-    f_hdr = load_canvas_font(22, bold=True)
-    f_lbl, lbl_l = _fit_text(od, _strip_non_ascii_clean(sub_text or "PREVIOUS BASELINE", 26).upper(), lw - 44, 40, 22, True)
-    od.text((lx0 + 22, cy0 + 20), "BEFORE  •  BASELINE", font=f_hdr, fill=(56, 189, 248, int(240 * alpha_in)))
-    od.text((lx0 + 22, cy0 + 54), lbl_l, font=f_lbl, fill=(248, 250, 252, int(245 * alpha_in)))
+    f_hdr = load_canvas_font(max(14, int(22 * s)), bold=True)
+    f_lbl, lbl_l = _fit_text(od, _strip_non_ascii_clean(sub_text or before_header, 34).upper(), lw - 2 * pad, max(20, int(40 * s)), max(14, int(20 * s)), True)
+    od.text((lx0 + pad, cy0 + int(20 * s)), str(before_header or "BEFORE").upper(), font=f_hdr, fill=(56, 189, 248, int(240 * alpha_in)))
+    od.text((lx0 + pad, cy0 + int(54 * s)), lbl_l, font=f_lbl, fill=(248, 250, 252, int(245 * alpha_in)))
 
-    bar_x0, bar_y0 = lx0 + 22, cy0 + 126
-    bar_w = lw - 44
-    od.rounded_rectangle([bar_x0, bar_y0, bar_x0 + bar_w, bar_y0 + 34], radius=10, fill=(30, 41, 59, int(220 * alpha_in)))
+    bar_x0, bar_y0 = lx0 + pad, cy0 + int(126 * s)
+    bar_w = lw - 2 * pad
+    bar_h = max(20, int(34 * s))
+    od.rounded_rectangle([bar_x0, bar_y0, bar_x0 + bar_w, bar_y0 + bar_h], radius=10, fill=(30, 41, 59, int(220 * alpha_in)))
     b_ratio = max(0.08, min(1.0, float(before_pct or 0.48)))
     fill_l = max(16, int(bar_w * b_ratio * bar_prog))
-    od.rounded_rectangle([bar_x0, bar_y0, bar_x0 + fill_l, bar_y0 + 34], radius=10, fill=(56, 189, 248, int(240 * alpha_in)))
+    od.rounded_rectangle([bar_x0, bar_y0, bar_x0 + fill_l, bar_y0 + bar_h], radius=10, fill=(56, 189, 248, int(240 * alpha_in)))
 
-    # Right card: AFTER / CURRENT IMPACT
+    # Right card: AFTER
     rw = rx1 - rx0
     c_right = (239, 68, 68) if trend_down else (52, 211, 153)
     od.rounded_rectangle(
         [rx0, cy0, rx1, cy1],
-        radius=18,
+        radius=max(10, int(18 * s)),
         fill=(10, 18, 34, int(215 * alpha_in)),
         outline=(*c_right, int(220 * alpha_in)),
         width=2,
     )
-    f_lbl_r, lbl_r = _fit_text(od, _strip_non_ascii_clean(title or "NEW IMPACT", 26).upper(), rw - 44, 40, 22, True)
-    od.text((rx0 + 22, cy0 + 20), "AFTER  •  NEW REALITY", font=f_hdr, fill=(*c_right, int(245 * alpha_in)))
-    od.text((rx0 + 22, cy0 + 56), lbl_r, font=f_lbl_r, fill=(248, 250, 252, int(248 * alpha_in)))
+    f_lbl_r, lbl_r = _fit_text(od, _strip_non_ascii_clean(title or after_header, 34).upper(), rw - 2 * pad, max(20, int(40 * s)), max(14, int(20 * s)), True)
+    od.text((rx0 + pad, cy0 + int(20 * s)), str(after_header or "AFTER").upper(), font=f_hdr, fill=(*c_right, int(245 * alpha_in)))
+    od.text((rx0 + pad, cy0 + int(56 * s)), lbl_r, font=f_lbl_r, fill=(248, 250, 252, int(248 * alpha_in)))
 
-    bar_rx0 = rx0 + 22
-    bar_rw = rw - 44
-    od.rounded_rectangle([bar_rx0, bar_y0, bar_rx0 + bar_rw, bar_y0 + 34], radius=10, fill=(30, 41, 59, int(220 * alpha_in)))
+    bar_rx0 = rx0 + pad
+    bar_rw = rw - 2 * pad
+    od.rounded_rectangle([bar_rx0, bar_y0, bar_rx0 + bar_rw, bar_y0 + bar_h], radius=10, fill=(30, 41, 59, int(220 * alpha_in)))
     pct_r = max(0.08, min(1.0, float(after_pct))) if after_pct is not None else (0.24 if trend_down else 0.88)
     fill_r = max(16, int(bar_rw * pct_r * bar_prog))
-    od.rounded_rectangle([bar_rx0, bar_y0, bar_rx0 + fill_r, bar_y0 + 34], radius=10, fill=(*c_right, int(245 * alpha_in)))
+    od.rounded_rectangle([bar_rx0, bar_y0, bar_rx0 + fill_r, bar_y0 + bar_h], radius=10, fill=(*c_right, int(245 * alpha_in)))
 
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
 
@@ -871,47 +941,58 @@ def render_behind_host_key_bullets(
     w: int = 1920,
     h: int = 1080,
 ) -> Image.Image:
-    """Style 5: Staggered 3-point frosted glass insight cards sliding in beside & behind host."""
+    """Style 5: Staggered frosted glass insight cards for real bullets only (never pads with filler)."""
+    s = w / 1920.0
     lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
     raw_b = [str(x).strip() for x in (bullets or []) if str(x).strip()]
-    b_list = list(dict.fromkeys(raw_b))
-    b1 = _strip_non_ascii_clean(b_list[0] if len(b_list) > 0 else (title or "KEY FACT"), 26).upper()
-    b2 = _strip_non_ascii_clean(b_list[1] if len(b_list) > 1 else (sub_text or "VERIFIED DATA"), 26).upper()
-    b3 = _strip_non_ascii_clean(b_list[2] if len(b_list) > 2 else "CHECK DETAILS BELOW", 26).upper()
+    b_list = [_strip_non_ascii_clean(x, 38).upper() for x in dict.fromkeys(raw_b)][:3]
+    if not b_list and title:
+        b_list = [_strip_non_ascii_clean(title, 38).upper()]
+    if not b_list:
+        return base_rgb
 
+    palette = [(56, 189, 248), (251, 191, 36), (52, 211, 153)]
     if host_cam in (2, 4):
-        cards = [
-            (lx0, int(h * 0.19), lx1 - lx0, "01", b1, (56, 189, 248), 0.0),
-            (lx0, int(h * 0.31), lx1 - lx0, "02", b2, (251, 191, 36), 0.45),
-            (lx0, int(h * 0.43), lx1 - lx0, "03", b3, (52, 211, 153), 0.90),
+        slots = [
+            (lx0, int(h * 0.19), lx1 - lx0),
+            (lx0, int(h * 0.31), lx1 - lx0),
+            (lx0, int(h * 0.43), lx1 - lx0),
         ]
     else:
-        cards = [
-            (lx0, int(h * 0.20), lx1 - lx0, "01", b1, (56, 189, 248), 0.0),
-            (rx0, int(h * 0.26), rx1 - rx0, "02", b2, (251, 191, 36), 0.45),
-            (lx0, int(h * 0.44), lx1 - lx0, "03", b3, (52, 211, 153), 0.90),
+        slots = [
+            (lx0, int(h * 0.20), lx1 - lx0),
+            (rx0, int(h * 0.26), rx1 - rx0),
+            (lx0, int(h * 0.44), lx1 - lx0),
         ]
-    f_num = load_canvas_font(26, bold=True)
-    for cx, cy, cw, num, txt, col, delay in cards:
+    f_num = load_canvas_font(max(16, int(26 * s)), bold=True)
+    card_h = max(56, int(88 * s))
+    badge_d = max(32, int(48 * s))
+    for i, txt in enumerate(b_list):
+        cx, cy, cw = slots[i]
+        col = palette[i % len(palette)]
+        delay = i * 0.45
         p = _ease_out_cubic((elapsed - delay) / 0.40)
         if p <= 0.02:
             continue
         slide_x = int((1.0 - p) * (-40 if cx == lx0 else 40))
-        x_draw = cx + slide_x
+        x_draw = max(16, min(w - cw - 16, cx + slide_x))
         od.rounded_rectangle(
-            [x_draw, cy, x_draw + cw, cy + 88],
-            radius=16,
+            [x_draw, cy, x_draw + cw, cy + card_h],
+            radius=max(10, int(16 * s)),
             fill=(10, 18, 34, int(215 * p)),
             outline=(*col, int(225 * p)),
             width=2,
         )
-        od.ellipse([x_draw + 16, cy + 20, x_draw + 64, cy + 68], fill=(*col, int(235 * p)))
-        od.text((x_draw + 25, cy + 29), num, font=f_num, fill=(10, 14, 24, int(250 * p)))
-        f_txt, txt_fit = _fit_text(od, txt, cw - 96, 28, min_size=18, bold=True)
-        od.text((x_draw + 80, cy + 28), txt_fit, font=f_txt, fill=(248, 250, 252, int(245 * p)))
+        bx = x_draw + max(10, int(16 * s))
+        by = cy + (card_h - badge_d) // 2
+        od.ellipse([bx, by, bx + badge_d, by + badge_d], fill=(*col, int(235 * p)))
+        od.text((bx + max(6, int(9 * s)), by + max(5, int(9 * s))), f"{i + 1:02d}", font=f_num, fill=(10, 14, 24, int(250 * p)))
+        tx0 = bx + badge_d + max(10, int(16 * s))
+        f_txt, txt_fit = _fit_text(od, txt, (x_draw + cw - 14) - tx0, max(18, int(28 * s)), min_size=max(13, int(15 * s)), bold=True)
+        od.text((tx0, cy + max(16, int(28 * s))), txt_fit, font=f_txt, fill=(248, 250, 252, int(245 * p)))
 
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
 
@@ -1167,11 +1248,13 @@ def render_behind_host_layer(
         out_rgb = render_behind_host_bar_compare(
             base_rgb,
             elapsed,
-            title=title or "NEW IMPACT",
-            sub_text=sub or "BASELINE",
+            title=title or "KEY FINDING",
+            sub_text=sub or "INITIAL",
             trend_down=is_down,
             before_pct=float(host_graphic.get("before_pct", 0.48)),
             after_pct=host_graphic.get("after_pct"),
+            before_header=str(host_graphic.get("before_header") or "BEFORE"),
+            after_header=str(host_graphic.get("after_header") or "AFTER"),
             host_cam=host_cam,
             w=w,
             h=h,
@@ -1181,7 +1264,7 @@ def render_behind_host_layer(
             base_rgb,
             elapsed,
             title=title or "KEY POINT",
-            sub_text=sub or "VERIFIED DATA",
+            sub_text=sub,
             bullets=host_graphic.get("bullets"),
             host_cam=host_cam,
             w=w,

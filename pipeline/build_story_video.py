@@ -31,11 +31,13 @@ if HERE not in sys.path:
 
 from infographic_canvas import (
     ensure_infographic_data,
+    get_qa_events,
     load_canvas_font,
     make_dashboard_base,
     render_behind_host_layer,
     render_comparison_split_frame,
     render_data_dashboard_frame,
+    reset_qa_events,
     render_disclaimer_frame,
     render_dossier_highlight_frame,
     render_takeaways_grid_frame,
@@ -447,15 +449,21 @@ def draw_overlays_rgb(
         d.text((x0 + 16, 858), "IN THIS VIDEO", font=f_b, fill=(255, 255, 255))
         d.text((x0 + 170, 858), tag_u, font=f_b, fill=(15, 23, 42))
 
-    # 3. Chapter stamp on uploaded Google Flow scene clips (starts after 0.32s crossfade, slides in/out cleanly)
+    # 3. Chapter stamp on uploaded Google Flow scene clips (clamped inside frame so text never clips off-screen)
     chapter_title = (scene_cfg.get("stamp") or "").strip()
     if kind == "scene_video" and chapter_title and 0.32 <= elapsed <= 4.8:
-        f_loc = _get_overlay_font(22, bold=True)
-        tw = d.textbbox((0, 0), chapter_title.upper(), font=f_loc)[2]
-        sp_ch = _slide_progress(elapsed, 0.32, 4.8, 0.30)
-        sx0 = 40 + int((1.0 - sp_ch) * -(tw + 100))
+        sz_loc = 22
+        ch_u = chapter_title.upper()
+        f_loc = _get_overlay_font(sz_loc, bold=True)
+        tw = d.textbbox((0, 0), ch_u, font=f_loc)[2]
+        max_pill_w = max(240, w - 340)
+        while tw + 44 > max_pill_w and sz_loc > 13:
+            sz_loc -= 2
+            f_loc = _get_overlay_font(sz_loc, bold=True)
+            tw = d.textbbox((0, 0), ch_u, font=f_loc)[2]
+        sx0 = 40
         d.rounded_rectangle([sx0, 24, sx0 + tw + 44, 66], radius=10, fill=(8, 12, 22), outline=AMBER, width=2)
-        d.text((sx0 + 22, 31), chapter_title.upper(), font=f_loc, fill=AMBER)
+        d.text((sx0 + 22, 31), ch_u, font=f_loc, fill=AMBER)
 
     # 4. Key Fact Callout Card on secondary scene_video beats
     callout_text = (scene_cfg.get("callout") or "").strip()
@@ -520,39 +528,22 @@ def draw_overlays_rgb(
         cd.line([(vx + 4, vy + 9), (vx + 8, vy + 13), (vx + 14, vy + 5)], fill=(255, 255, 255, 255), width=2)
         cd.text((80, 47), "TECH  •  AI  •  GLOBAL EXPLAINERS", font=f_tag, fill=(148, 163, 184, 245))
 
-        # Interactive SUBSCRIBE -> SUBSCRIBED button + ringing golden bell icon
-        clicked = t_local >= 1.65
-        btn_x0, btn_y0, btn_x1, btn_y1 = 10 + pw - 196, 10 + 13, 10 + pw - 16, 10 + ph - 13
-        if not clicked:
-            cd.rounded_rectangle([btn_x0, btn_y0, btn_x1, btn_y1], radius=21, fill=(239, 68, 68, 255))
-            # Subtle white highlight pulse right before click
-            if 1.30 <= t_local < 1.65:
-                cd.rounded_rectangle([btn_x0, btn_y0, btn_x1, btn_y1], radius=21, outline=(255, 255, 255, 210), width=2)
-            bw_txt = cd.textbbox((0, 0), "SUBSCRIBE", font=f_btn)[2]
-            cd.text((btn_x0 + ((btn_x1 - btn_x0) - bw_txt) // 2, btn_y0 + 11), "SUBSCRIBE", font=f_btn, fill=(255, 255, 255, 255))
-        else:
-            # Click ripple burst (1.65s..2.05s)
-            if t_local < 2.05:
-                rp = (t_local - 1.65) / 0.40
-                rad = int(8 + 26 * rp)
-                ra = int(200 * (1.0 - rp))
-                cx_r, cy_r = (btn_x0 + btn_x1) // 2, (btn_y0 + btn_y1) // 2
-                cd.ellipse([cx_r - rad, cy_r - rad, cx_r + rad, cy_r + rad], outline=(251, 191, 36, ra), width=3)
-
-            cd.rounded_rectangle([btn_x0, btn_y0, btn_x1, btn_y1], radius=21, fill=(30, 41, 59, 255), outline=(251, 191, 36, 220), width=2)
-            # Vector golden notification bell icon on right side of button
-            ring_ang = 0.0
-            if t_local < 2.85:
-                ring_ang = math.sin((t_local - 1.65) * 24.0) * 3.0
-            bx_c = btn_x0 + 26 + int(ring_ang)
-            by_c = btn_y0 + 21
-            cd.polygon(
-                [(bx_c - 7, by_c + 5), (bx_c + 7, by_c + 5), (bx_c + 5, by_c - 5), (bx_c - 5, by_c - 5)],
-                fill=(251, 191, 36, 255),
-            )
-            cd.pieslice([bx_c - 5, by_c - 9, bx_c + 5, by_c + 1], 180, 360, fill=(251, 191, 36, 255))
-            cd.ellipse([bx_c - 2, by_c + 5, bx_c + 2, by_c + 9], fill=(251, 191, 36, 255))
-            cd.text((btn_x0 + 42, btn_y0 + 11), "SUBSCRIBED", font=f_btn, fill=(248, 250, 252, 255))
+        # SUBSCRIBE call-to-action pill + ringing golden bell icon (stays SUBSCRIBE CTA)
+        btn_x0, btn_y0, btn_x1, btn_y1 = 10 + pw - 214, 10 + 13, 10 + pw - 16, 10 + ph - 13
+        cd.rounded_rectangle([btn_x0, btn_y0, btn_x1, btn_y1], radius=21, fill=(220, 38, 38, 255))
+        if 1.30 <= t_local < 2.20:
+            cd.rounded_rectangle([btn_x0, btn_y0, btn_x1, btn_y1], radius=21, outline=(251, 191, 36, 235), width=2)
+        ring_ang = math.sin((t_local - 1.30) * 24.0) * 3.0 if 1.30 <= t_local < 2.85 else 0.0
+        bx_c = btn_x0 + 22 + int(ring_ang)
+        by_c = btn_y0 + 21
+        cd.polygon(
+            [(bx_c - 6, by_c + 5), (bx_c + 6, by_c + 5), (bx_c + 4, by_c - 5), (bx_c - 4, by_c - 5)],
+            fill=(251, 191, 36, 255),
+        )
+        cd.pieslice([bx_c - 4, by_c - 8, bx_c + 4, by_c + 1], 180, 360, fill=(251, 191, 36, 255))
+        cd.ellipse([bx_c - 2, by_c + 5, bx_c + 2, by_c + 8], fill=(251, 191, 36, 255))
+        bw_txt = cd.textbbox((0, 0), "SUBSCRIBE", font=f_btn)[2]
+        cd.text((btn_x0 + 36 + ((btn_x1 - (btn_x0 + 36)) - bw_txt) // 2, btn_y0 + 11), "SUBSCRIBE", font=f_btn, fill=(255, 255, 255, 255))
 
         rgba_base = frame_rgb.convert("RGBA")
         rgba_base.alpha_composite(card_ov, dest=(px0 - 10, py0 - 10))
@@ -884,8 +875,9 @@ def _render_frame_range(
         proc_stdin.write(frame.tobytes())
 
 
-def _render_chunk_worker(task: dict) -> str:
+def _render_chunk_worker(task: dict) -> tuple:
     """Render a contiguous frame range [f_start, f_end) to a video-only intermediate MP4 chunk."""
+    reset_qa_events()
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     w = task["w"]
     h = task["h"]
@@ -942,7 +934,7 @@ def _render_chunk_worker(task: dict) -> str:
             os.remove(log_path)
         except OSError:
             pass
-    return chunk_out
+    return chunk_out, get_qa_events()
 
 
 def _build_ffmpeg_mix_cmd(
@@ -1142,6 +1134,7 @@ def main():
 
     ff_log_path = os.path.abspath(args.out) + ".ffmpeg.log"
 
+    qa_collected = []
     if use_parallel:
         n_workers = min(int(args.workers), max(1, total_frames // 90))
         chunk_dir = tempfile.mkdtemp(prefix="story_chunks_", dir=os.path.dirname(os.path.abspath(args.out)))
@@ -1171,7 +1164,10 @@ def main():
 
             print(f"Rendering {total_frames} frames across {len(tasks)} parallel worker chunks ({w}x{h})...")
             with ProcessPoolExecutor(max_workers=len(tasks)) as pool:
-                chunk_paths = list(pool.map(_render_chunk_worker, tasks))
+                chunk_results = list(pool.map(_render_chunk_worker, tasks))
+            chunk_paths = [cr[0] for cr in chunk_results]
+            for _, evs in chunk_results:
+                qa_collected.extend(evs)
 
             concat_txt = os.path.join(chunk_dir, "concat.txt")
             with open(concat_txt, "w", encoding="utf-8") as cf:
@@ -1198,6 +1194,7 @@ def main():
         finally:
             shutil.rmtree(chunk_dir, ignore_errors=True)
     else:
+        reset_qa_events()
         cmd = _build_ffmpeg_mix_cmd(
             ffmpeg_exe,
             [
@@ -1256,6 +1253,23 @@ def main():
             os.remove(ff_log_path)
         except OSError:
             pass
+
+    if not use_parallel:
+        qa_collected = get_qa_events()
+    dedup_qa = []
+    seen_qa = set()
+    for ev in qa_collected:
+        k = (ev.get("kind"), ev.get("detail"))
+        if k not in seen_qa:
+            seen_qa.add(k)
+            dedup_qa.append(ev)
+    qa_path = os.path.join(os.path.dirname(os.path.abspath(args.out)), "overlay_qa.json")
+    try:
+        with open(qa_path, "w", encoding="utf-8") as qf:
+            json.dump({"out": args.out, "events": dedup_qa}, qf, ensure_ascii=False, indent=2)
+        print(f"[QA] Overlay QA check: {len(dedup_qa)} event(s) -> {qa_path}")
+    except Exception as e:
+        print(f"[QA] Note: could not write overlay_qa.json ({e})")
 
     print(f"Rendered investigative video {args.out} ({w}x{h}, {total_dur:.1f}s, {len(scenes)} timeline beats)")
 

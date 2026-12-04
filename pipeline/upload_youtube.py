@@ -191,6 +191,7 @@ def main():
         "status": {
             "privacyStatus": meta.get("privacyStatus", "private"),
             "selfDeclaredMadeForKids": False,
+            "containsSyntheticMedia": True,
         },
     }
 

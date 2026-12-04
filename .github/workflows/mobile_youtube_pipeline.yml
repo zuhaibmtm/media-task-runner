@@ -140,6 +140,8 @@ jobs:
             output/cloud_transcript.srt
             output/cloud_aligned_words.json
             output/cloud_story.ass
+            output/overlay_qa.json
+            output/qa_contact_sheet.jpg
           retention-days: 7
           if-no-files-found: error
 

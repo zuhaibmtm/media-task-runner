@@ -449,7 +449,8 @@ Your task is to turn ANY given topic (tech, business, finance, geopolitics, AI, 
 
 STRICT STRUCTURE & PACING RULES:
 1. COLD OPEN HOOK (Paragraph 1 — First 3–4 sentences, ~60–85 words):
-   - Drop the viewer straight into the defining moment, high-stakes number, or dramatic turning point (include exact date, location, company/person, and what is at stake).
+   - Open the VERY FIRST SENTENCE with the most striking fact, outcome, or stakes (put the date AFTER the fact — NEVER open the first sentence with a bare date like "டிசம்பர் 21,").
+   - State legal/official outcomes precisely and consistently with the ending (e.g., if it is a life sentence with a 25-year minimum, say "ஆயுள் தண்டனை — குறைந்தது 25 ஆண்டுகள்" in the hook too; never shorten it in a misleading way).
    - NEVER start with "வணக்கம்", "ஒரு நிமிஷம் யோசிச்சு பாருங்க", "Imagine if...", or a channel introduction.
 
 2. CRISP TRANSITION (Paragraph 2 — 1 punchy line):
@@ -459,7 +460,8 @@ STRICT STRUCTURE & PACING RULES:
    - NEVER ask viewers to subscribe, like, share, or press the bell icon at the start or middle of the script. Maintain uninterrupted narrative momentum from start to finish.
 
 4. SHOW THE STORY, DON'T LECTURE (Paragraphs 3 to 7 — ~160–200 words each):
-   - Present the events chronologically like a fast-paced documentary—focusing on actions, hidden twists, exact numbers (before vs. after), behind-the-scenes decisions, who is affected, and real-world impact.
+   - Present the events chronologically like a fast-paced documentary—focusing on actions, hidden twists, exact numbers, behind-the-scenes decisions, who is affected, and real-world impact.
+   - Only use figures, dates, and names that appear in the provided topic/research dossier — NEVER invent numbers.
    - BANNED FILLER PHRASES: Do NOT use textbook or template phrases like "இதை ஒரு சாதாரண உதாரணத்தோட பார்ப்போம்", "இப்போ நாம என்ன செய்யணும்?", "(a), (b), (c)" bullet-style advice, or "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால்...".
 
 5. VISUAL & AUDIO TRIGGER DENSITY (For Automated Cutouts & Charts):
@@ -502,20 +504,21 @@ Return ONLY valid JSON with keys:
   "video_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Master visual summary of the topic>",
   "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <unique dynamic pose, hand gesture, and body angle matching the topic>, bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" on the left with thick black outline and glowing yellow and red colors, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
-  "fact_callouts": ["FACT 1 (chronological Act 3)", "FACT 2 (Act 4a)", "FACT 3 (Act 4b)", "FACT 4 (Act 5)", "FACT 5 (Act 7)", "FACT 6 (Act 8)"],
+  "content_type": "One of: crime | policy | tech | finance | geopolitics | science",
+  "fact_callouts": ["FACT 1 (chronological beat 1)", "FACT 2 (beat 2)", "FACT 3 (beat 3)", "FACT 4 (beat 4)", "FACT 5 (beat 5)", "FACT 6 (beat 6)"],
   "cutout_entities": [
     { "keyword_ta": "<exact Tamil or English word as spoken in script_tamil, e.g. Shabana Mahmood, ட்ரம்ப், ஆப்பிள்>", "query": "<exact English Wikipedia/Wikimedia title, e.g. Shabana Mahmood, Donald Trump, Apple Inc.>", "kind": "person (for politicians/CEOs/people) or logo (for company/brand logos ONLY — NEVER buildings or ministries)" }
   ],
   "host_beats": [
-    { "before": "OLD STAT (in strict chronological order matching fact_callouts)", "after": "NEW STAT", "before_pct": 0.45, "after_pct": 0.82, "trend": "up", "myth": "SHORT RUMOR CLAIM", "fact": "SHORT OFFICIAL TRUTH", "bullets": ["POINT 1", "POINT 2", "POINT 3"], "warning": "1 CRITICAL MISTAKE" }
+    { "before": "OLD STAT (ONLY if real measurable comparison exists, else empty string '')", "after": "NEW STAT", "before_pct": 0.45, "after_pct": 0.82, "trend": "up", "myth": "SHORT RUMOR CLAIM", "fact": "SHORT OFFICIAL TRUTH", "bullets": ["POINT 1", "POINT 2", "POINT 3"], "warning": "1 CRITICAL MISTAKE" }
   ],
   "scenes": [
-    { "stamp": "ACT 3 • MAIN DATA", "motion": "drama_push", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 1 for the event/data>" },
-    { "stamp": "ACT 4 • RULE CHANGE", "motion": "pan_right", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, authentic human emotion, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 2 for affected people/rule>" },
-    { "stamp": "ACT 4 • IMPACT & METRICS", "motion": "zoom_in", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, warm desk lamp lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 3 for financial/system impact>" },
-    { "stamp": "ACT 5 • THRESHOLD / AFFECTED", "motion": "drama_push", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, dramatic overcast lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 4 for who is affected/threshold>" },
-    { "stamp": "ACT 7 • INVESTIGATION & CRISIS", "motion": "pan_left", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, moody atmosphere, smooth wide tracking shot, 4K realistic film look, no text, no subtitles: <Distinct shot 5 for institutional scrutiny>" },
-    { "stamp": "ACT 8 • ACTION PLAN & ALTERNATIVES", "motion": "zoom_out", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, warm inspiring indoor lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 6 for solutions/alternatives>" }
+    { "stamp": "<SHORT STORY-SPECIFIC STAMP e.g. 'LONDON • THE CRIME' (NEVER prefix with ACT 1..8)>", "motion": "drama_push", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 1>" },
+    { "stamp": "<SHORT STORY-SPECIFIC STAMP e.g. 'FORENSICS • THE EVIDENCE'>", "motion": "pan_right", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, authentic human emotion, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 2>" },
+    { "stamp": "<SHORT STORY-SPECIFIC STAMP e.g. 'TIMELINE • THE TURNING POINT'>", "motion": "zoom_in", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, warm desk lamp lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 3>" },
+    { "stamp": "<SHORT STORY-SPECIFIC STAMP e.g. 'THE INVESTIGATION'>", "motion": "drama_push", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, dramatic overcast lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 4>" },
+    { "stamp": "<SHORT STORY-SPECIFIC STAMP e.g. 'THE TRIAL'>", "motion": "pan_left", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, moody atmosphere, smooth wide tracking shot, 4K realistic film look, no text, no subtitles: <Distinct shot 5>" },
+    { "stamp": "<SHORT STORY-SPECIFIC STAMP e.g. 'THE VERDICT'>", "motion": "zoom_out", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, warm inspiring indoor lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 6>" }
   ],
   "script_tamil": "Full 9-paragraph conversational spoken Tamil script (950-1,300 words)..."
 }"""
@@ -2538,20 +2541,31 @@ def _load_tts_chunks_or_default(script_text: str, total_dur: float, chunks_json:
 def _aligned_words_to_ass_dialogues(
     aligned_words: list,
     style_name: str = "YouTubeSub",
-    max_words_per_group: int = 4,
-    max_chars_per_group: int = 44,
+    max_words_per_group: int = 5,
+    max_chars_per_group: int = 48,
     lead_in_sec: float = 0.05,
+    min_words_per_group: int = 3,
+    min_group_sec: float = 0.9,
 ) -> list:
     """Convert acoustic (start_sec, end_sec, word) tuples into pause-aware ASS word-pop events."""
     if not aligned_words:
         return []
 
+    cleaned_words = []
+    for st, en, w in aligned_words:
+        cw = re.sub(r'["“”\'‘’]', "", str(w or "")).strip()
+        if cw:
+            cleaned_words.append((st, en, cw))
+    if not cleaned_words:
+        return []
+
     groups = []
     cur = []
     cur_chars = 0
-    PAUSE_SPLIT_SEC = 0.28
+    PAUSE_SPLIT_SEC = 0.32
+    HARD_PAUSE_SEC = 0.65
 
-    for st, en, w in aligned_words:
+    for st, en, w in cleaned_words:
         if not cur:
             cur = [(st, en, w)]
             cur_chars = len(w)
@@ -2559,7 +2573,6 @@ def _aligned_words_to_ass_dialogues(
 
         prev_st, prev_en, prev_w = cur[-1]
         gap = st - prev_en
-        # Sentence/clause punctuation check (never split decimal numbers like 5.1)
         ends_punct = bool(
             prev_w.endswith((".", "!", "?", "।", ",", ";", ":"))
             and not re.search(r"\d\.$", prev_w)
@@ -2567,7 +2580,7 @@ def _aligned_words_to_ass_dialogues(
         too_many_words = len(cur) >= max_words_per_group
         too_wide = len(cur) >= 2 and (cur_chars + 1 + len(w)) > max_chars_per_group
 
-        if gap >= PAUSE_SPLIT_SEC or ends_punct or too_many_words or too_wide:
+        if gap >= HARD_PAUSE_SEC or too_many_words or too_wide or ((gap >= PAUSE_SPLIT_SEC or ends_punct) and len(cur) >= min_words_per_group):
             groups.append(cur)
             cur = [(st, en, w)]
             cur_chars = len(w)
@@ -2577,6 +2590,20 @@ def _aligned_words_to_ass_dialogues(
 
     if cur:
         groups.append(cur)
+
+    # Fold any tiny 1-2 word or <0.9s trailing/orphan group into its neighbor when gap <= 0.65s
+    merged = []
+    for grp in groups:
+        grp_dur = grp[-1][1] - grp[0][0]
+        if merged and (len(grp) < min_words_per_group or grp_dur < min_group_sec):
+            prev = merged[-1]
+            gap = grp[0][0] - prev[-1][1]
+            comb_chars = sum(len(x[2]) for x in prev) + sum(len(x[2]) for x in grp) + len(prev) + len(grp) - 1
+            if gap <= HARD_PAUSE_SEC and len(prev) + len(grp) <= max_words_per_group + 1 and comb_chars <= max_chars_per_group + 12:
+                merged[-1] = prev + grp
+                continue
+        merged.append(grp)
+    groups = merged
 
     dialogue_lines = []
     last_emitted_end = 0.0
@@ -3131,9 +3158,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         dialogue_lines = _aligned_words_to_ass_dialogues(
             aligned_words,
             style_name="YouTubeSub",
-            max_words_per_group=4,
-            max_chars_per_group=44,
+            max_words_per_group=6,
+            max_chars_per_group=52,
             lead_in_sec=0.05,
+            min_words_per_group=3,
+            min_group_sec=0.9,
         )
     else:
         dialogue_lines = _fallback_prosody_ass_dialogues(
@@ -3154,6 +3183,102 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if return_aligned_words:
         return out_ass_path, aligned_words
     return out_ass_path
+
+
+STORY_BEATS = {
+    "crime": ["THE CRIME", "THE INVESTIGATION", "THE EVIDENCE", "THE SUSPECT", "THE TRIAL", "THE VERDICT"],
+    "policy": ["THE ANNOUNCEMENT", "THE RULE CHANGE", "THE IMPACT", "WHO IS AFFECTED", "BEHIND THE DECISION", "WHAT'S NEXT"],
+    "tech": ["THE LAUNCH", "HOW IT WORKS", "THE NUMBERS", "WHO IT AFFECTS", "THE HIDDEN CATCH", "WHAT'S NEXT"],
+    "finance": ["THE MOVE", "THE MONEY", "THE NUMBERS", "WINNERS & LOSERS", "BEHIND THE DEAL", "WHAT'S NEXT"],
+    "geopolitics": ["THE FLASHPOINT", "THE BACKGROUND", "THE STAKES", "KEY PLAYERS", "THE FALLOUT", "WHAT'S NEXT"],
+    "science": ["THE DISCOVERY", "HOW IT WORKS", "THE EVIDENCE", "THE IMPACT", "OPEN QUESTIONS", "WHAT'S NEXT"],
+    "general": ["THE STORY", "THE TURNING POINT", "THE EVIDENCE", "WHO IS AFFECTED", "BEHIND THE SCENES", "THE OUTCOME"],
+}
+
+STORY_HEADERS = {
+    "crime": {"before": "THE CLAIM", "after": "THE EVIDENCE", "bullets": "CASE FACTS", "fact": "KEY EVIDENCE"},
+    "policy": {"before": "OLD RULE", "after": "NEW RULE", "bullets": "KEY CHANGES", "fact": "CONFIRMED DETAIL"},
+    "tech": {"before": "BEFORE", "after": "AFTER", "bullets": "KEY SPECS", "fact": "KEY FINDING"},
+    "finance": {"before": "BEFORE", "after": "AFTER", "bullets": "KEY FIGURES", "fact": "KEY FIGURE"},
+    "geopolitics": {"before": "THEN", "after": "NOW", "bullets": "KEY FACTS", "fact": "CONFIRMED FACT"},
+    "science": {"before": "PRIOR VIEW", "after": "NEW FINDING", "bullets": "KEY FINDINGS", "fact": "KEY FINDING"},
+    "general": {"before": "BEFORE", "after": "AFTER", "bullets": "KEY POINTS", "fact": "KEY FINDING"},
+}
+
+
+def _detect_content_type(topic_text: str, meta_payload: dict = None) -> str:
+    """Return content_type from metadata or infer from topic keywords."""
+    if isinstance(meta_payload, dict):
+        ct = str(meta_payload.get("content_type") or "").strip().lower()
+        if ct in STORY_BEATS:
+            return ct
+    low = (topic_text or "").lower()
+    if any(k in low for k in ("murder", "killer", "stab", "court", "verdict", "sentence", "prison", "arrest", "police", "victim", "crime", "trial", "dexter", "forensic", "kill room")):
+        return "crime"
+    if any(k in low for k in ("visa", "asylum", "immigration", "home office", "dwp", "parliament", "government", "legislation", "uk rule", "policy")):
+        return "policy"
+    if any(k in low for k in ("stock", "market", "billion", "bank", "invest", "ipo", "crypto", "tax", "recession", "revenue")):
+        return "finance"
+    if any(k in low for k in ("war", "sanction", "nato", "missile", "border", "treaty", "election", "president")):
+        return "geopolitics"
+    if any(k in low for k in ("space", "nasa", "planet", "vaccine", "climate", "study", "quantum")):
+        return "science"
+    if any(k in low for k in ("ai", "google", "apple", "nvidia", "microsoft", "cyber", "hack", "app", "iphone", "software")):
+        return "tech"
+    return "general"
+
+
+_TEMPLATE_STAMP_RE = re.compile(
+    r"(?:^ACT\s*\d+\b|RULE CHANGE|THRESHOLD\s*/?\s*AFFECTED|ACTION PLAN|IMPACT\s*&\s*METRICS|INVESTIGATION\s*&\s*CRISIS|MAIN DATA|ALTERNATIVES)",
+    re.IGNORECASE,
+)
+
+
+def _clean_stamp(stamp: str, idx: int, content_type: str) -> str:
+    """Strip 'ACT N' / explainer-template labels and map them to story-appropriate beats."""
+    beats = STORY_BEATS.get(content_type, STORY_BEATS["general"])
+    fallback = beats[idx % len(beats)]
+    s = re.sub(r"^ACT\s*\d+\s*[•:\-]?\s*", "", str(stamp or ""), flags=re.IGNORECASE).strip()
+    if not s or _TEMPLATE_STAMP_RE.search(s):
+        return fallback
+    return s
+
+
+def _has_real_comparison(beat: dict, episode_tag: str = "") -> bool:
+    """True only when beat has two distinct numeric before/after values (never decorative or matching episode_tag)."""
+    if not isinstance(beat, dict):
+        return False
+    b = str(beat.get("before") or "").strip()
+    a = str(beat.get("after") or "").strip()
+    if not b or not a:
+        return False
+    bn = re.sub(r"[^A-Z0-9]+", "", b.upper())
+    an = re.sub(r"[^A-Z0-9]+", "", a.upper())
+    en = re.sub(r"[^A-Z0-9]+", "", (episode_tag or "").upper())
+    if not bn or not an or bn == an or (en and (bn == en or an == en)):
+        return False
+    return bool(re.search(r"\d", b) and re.search(r"\d", a))
+
+
+class OverlayCooldown:
+    """Prevents the same overlay text, sub-tag, or template style from repeating within `window` seconds."""
+
+    def __init__(self, window: float = 30.0):
+        self.window = float(window)
+        self.seen = {}
+
+    @staticmethod
+    def _key(s: str) -> str:
+        return re.sub(r"[^A-Z0-9]+", "", str(s or "").upper())
+
+    def ok(self, text: str, t: float) -> bool:
+        k = self._key(text)
+        return bool(k) and (t - self.seen.get(k, -1e9)) >= self.window
+
+    def mark(self, text: str, t: float) -> None:
+        k = self._key(text)
+        if k:
+            self.seen[k] = float(t)
 
 
 def _enforce_documentary_script(script_tamil: str) -> str:
@@ -3405,7 +3530,11 @@ def run_draft_stage(issue_number: int):
     order_table_md = "\n".join(order_table_lines)
 
     tamil_hook_val = plan.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?")
+    content_type = _detect_content_type(f"{topic_input}\n{script_tamil}", plan)
+    for idx_s, sc_obj in enumerate(scenes_list):
+        sc_obj["stamp"] = _clean_stamp(sc_obj.get("stamp", ""), idx_s, content_type)
     meta_payload = {
+        "content_type": content_type,
         "title": _ensure_tamil_title_signal(
             plan.get("title", "UK & Tech Update | தமிழில் விளக்கம் | The One Techie Tamil"),
             tamil_hook=tamil_hook_val,
@@ -4437,25 +4566,38 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             ),
         }
         available_cams = [cid for cid, (vp, _, _) in host_cam_rel_map.items() if os.path.exists(os.path.join(ROOT, vp))] or [1]
+        content_type = _detect_content_type(f"{meta_payload.get('title', '')}\n{script_tamil}", meta_payload)
+        story_hdr = STORY_HEADERS.get(content_type, STORY_HEADERS["general"])
+        for _si, _sc_obj in enumerate(raw_scenes):
+            _sc_obj["stamp"] = _clean_stamp(_sc_obj.get("stamp", ""), _si, content_type)
+        cooldown = OverlayCooldown(30.0)
+
         raw_itv = str((meta_payload.get("infographic_data") or {}).get("in_this_video_tag") or "").strip()
-        if not raw_itv or re.match(r"^ACT\s*\d+\b", raw_itv, re.IGNORECASE):
-            # Never show internal 'ACT 3' labels to viewers; use thumbnail topic hook or first fact callout
+        if not raw_itv or _TEMPLATE_STAMP_RE.search(raw_itv):
+            # Never show internal 'ACT 3' labels to viewers; use thumbnail topic hook or first story beat
             raw_itv = (
                 str(meta_payload.get("thumbnail_left_text") or "").strip()
                 or (str(fact_callouts[0]) if fact_callouts else "")
-                or "DEEP DIVE EXPLAINER"
+                or STORY_BEATS.get(content_type, STORY_BEATS["general"])[0]
             )
-        itv_tag = re.sub(r"^ACT\s*\d+\s*[•:\-]?\s*", "", raw_itv, flags=re.IGNORECASE).strip()[:24] or "DEEP DIVE EXPLAINER"
+        itv_tag = _clean_stamp(raw_itv, 0, content_type)[:24] or STORY_BEATS.get(content_type, STORY_BEATS["general"])[0]
 
         def _build_host_graphic(mode: str, title: str, sub: str = "", trend_down: bool = False) -> dict:
-            combined_up = f"{title or ''} {sub or ''}".upper()
+            t_str = str(title or story_hdr["fact"])
+            s_str = str(sub or "")
+            if OverlayCooldown._key(s_str) == OverlayCooldown._key(t_str):
+                s_str = ""
+            combined_up = f"{t_str} {s_str}".upper()
             is_down = trend_down or any(
                 k in combined_up for k in ("DROP", "BAN", "CRASH", "FALL", "CUT", "DOWN", "RISK", "LOSS", "CRISIS", "DECLINE")
             )
             return {
                 "mode": mode,
-                "title": str(title or "KEY UPDATE"),
-                "sub": str(sub or ""),
+                "title": t_str,
+                "sub": s_str,
+                "before_header": story_hdr["before"],
+                "after_header": story_hdr["after"],
+                "bullets_header": story_hdr["bullets"],
                 "trend_down": is_down,
                 "color": [239, 68, 68] if is_down else [56, 189, 248],
             }
@@ -4658,8 +4800,33 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         # Interleave: 6 Flow clips (<=14s) -> HyperFrames Motion-Graphic Explainers -> <=4s Mask Man transitions (ZERO mid-roll subscribe!)
         host_beat_counter = 0
         hf_pending_tasks = []
-        numeric_modes = ("bar_compare", "big_stat", "neon_chart", "key_bullets")
-        editorial_modes = ("big_stat", "key_bullets")
+
+        def _pick_doc_graphic(hc_callout: str, hc_beat: dict, hc_stamp: str, t_sec: float, step_i: int) -> dict:
+            """Gate chart/bar/bullet modes on real data and prevent duplicate/cooldown repeats."""
+            real_cmp = _has_real_comparison(hc_beat, itv_tag)
+            real_bullets = [str(x).strip() for x in (hc_beat.get("bullets") or []) if str(x).strip()][:3]
+            if real_cmp:
+                pool = ("bar_compare", "big_stat") if content_type == "crime" else ("bar_compare", "neon_chart", "big_stat")
+            elif len(real_bullets) >= 2:
+                pool = ("key_bullets", "big_stat")
+            else:
+                pool = ("big_stat",)
+            g_mode = pool[step_i % len(pool)]
+            cand_title = hc_callout if cooldown.ok(hc_callout, t_sec) else hc_stamp
+            cand_sub = hc_beat.get("before") if real_cmp else (hc_stamp if cooldown.ok(hc_stamp, t_sec) else "")
+            if OverlayCooldown._key(cand_sub) == OverlayCooldown._key(cand_title):
+                cand_sub = ""
+            cooldown.mark(cand_title, t_sec)
+            if cand_sub:
+                cooldown.mark(cand_sub, t_sec)
+            hg = _build_host_graphic(g_mode, cand_title, cand_sub, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
+            if g_mode == "bar_compare" and real_cmp:
+                hg["before_pct"] = float(hc_beat.get("before_pct", 0.45))
+                hg["after_pct"] = float(hc_beat.get("after_pct", 0.85))
+            if g_mode == "key_bullets" and len(real_bullets) >= 2:
+                hg["bullets"] = real_bullets
+            return hg
+
         for idx_sc in range(n_scenes):
             sc_st = scene_starts[idx_sc]
             sc_callout = str(fact_callouts[idx_sc]) if idx_sc < len(fact_callouts) else itv_tag
@@ -4675,12 +4842,6 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             flow_show_dur = min(14.0, slot_span * 0.45)
             rem_span = slot_span - flow_show_dur
             if rem_span >= 4.0:
-                has_numeric_data = bool(
-                    beat.get("before")
-                    or beat.get("after")
-                    or re.search(r"[\d%£$€₹]", f"{sc_callout} {sc_stamp}")
-                )
-                mode_pool = numeric_modes if has_numeric_data else editorial_modes
                 cur_t = round(sc_st + flow_show_dur, 2)
                 slot_end = round(sc_st + slot_span, 2)
                 sub_idx = 0
@@ -4706,48 +4867,58 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             por_path, por_name = _find_portrait_for_window(cur_t, cur_t + exp_dur)
                             hf_rel = f"output/cloud_motion_clips/motion_{idx_sc + 1:02d}_{sub_idx + 1:02d}.mp4"
                             hf_abs = os.path.join(ROOT, hf_rel)
-                            scene_preferred = [
-                                "news_clipping_zoom",
-                                "kinetic_compare",
-                                "person_spotlight",
-                                "myth_vs_fact_split",
-                                "live_chart_3d",
-                                "countdown_checklist",
-                                "headline_slam",
-                                "timeline_steps",
-                                "detective_board",
-                                "alert_scanner",
-                            ]
-                            if por_path and "person_spotlight" not in used_hf_styles:
-                                hf_style = "person_spotlight"
-                            elif idx_sc == n_scenes - 1 and "countdown_checklist" not in used_hf_styles:
-                                hf_style = "countdown_checklist"
-                            elif hc_beat.get("myth") and hc_beat.get("fact") and "myth_vs_fact_split" not in used_hf_styles:
-                                hf_style = "myth_vs_fact_split"
-                            elif hc_beat.get("warning") and "alert_scanner" not in used_hf_styles:
-                                hf_style = "alert_scanner"
-                            elif hc_beat.get("before") and hc_beat.get("after") and "kinetic_compare" not in used_hf_styles:
-                                hf_style = "kinetic_compare"
+                            real_cmp = _has_real_comparison(hc_beat, itv_tag)
+                            if content_type == "crime":
+                                scene_preferred = [
+                                    "news_clipping_zoom",
+                                    "person_spotlight",
+                                    "myth_vs_fact_split",
+                                    "detective_board",
+                                    "headline_slam",
+                                    "timeline_steps",
+                                    "alert_scanner",
+                                ]
                             else:
-                                avail = [s for s in scene_preferred if s not in used_hf_styles]
+                                scene_preferred = [
+                                    "news_clipping_zoom",
+                                    "person_spotlight",
+                                    "myth_vs_fact_split",
+                                    "headline_slam",
+                                    "timeline_steps",
+                                    "detective_board",
+                                    "alert_scanner",
+                                ]
+                            if por_path and "person_spotlight" not in used_hf_styles and cooldown.ok("hf:person_spotlight", cur_t):
+                                hf_style = "person_spotlight"
+                            elif hc_beat.get("myth") and hc_beat.get("fact") and "myth_vs_fact_split" not in used_hf_styles and cooldown.ok("hf:myth_vs_fact_split", cur_t):
+                                hf_style = "myth_vs_fact_split"
+                            elif hc_beat.get("warning") and "alert_scanner" not in used_hf_styles and cooldown.ok("hf:alert_scanner", cur_t):
+                                hf_style = "alert_scanner"
+                            elif real_cmp and "kinetic_compare" not in used_hf_styles and cooldown.ok("hf:kinetic_compare", cur_t):
+                                hf_style = "kinetic_compare"
+                            elif idx_sc == n_scenes - 1 and content_type != "crime" and "countdown_checklist" not in used_hf_styles:
+                                hf_style = "countdown_checklist"
+                            else:
+                                avail = [s for s in scene_preferred if s not in used_hf_styles and cooldown.ok(f"hf:{s}", cur_t)]
                                 hf_style = avail[0] if avail else scene_preferred[idx_sc % len(scene_preferred)]
                             used_hf_styles.add(hf_style)
-                            hf_lines = [str(x) for x in (hc_beat.get("bullets") or []) if str(x).strip()][:4]
+                            cooldown.mark(f"hf:{hf_style}", cur_t)
+                            hf_lines = [str(x).strip() for x in (hc_beat.get("bullets") or []) if str(x).strip()][:4]
                             if not hf_lines:
-                                hf_lines = [
-                                    hc_callout,
-                                    hc_beat.get("after") or itv_tag,
-                                    hc_beat.get("fact") or "VERIFIED DATA",
-                                ]
+                                hf_lines = [x for x in (hc_callout, hc_beat.get("after") or hc_stamp, hc_beat.get("fact") or story_hdr["fact"]) if x]
+                            hf_title = hc_callout if cooldown.ok(hc_callout, cur_t) else hc_stamp
+                            cooldown.mark(hf_title, cur_t)
                             hf_cfg = {
-                                "title": hc_callout or itv_tag,
+                                "title": hf_title or hc_stamp,
                                 "lines": hf_lines,
-                                "sticky": hc_callout,
-                                "pola_a_label": hc_beat.get("before") or "KEY EVIDENCE",
-                                "pola_b_label": por_name or hc_callout,
+                                "sticky": hf_title,
+                                "pola_a_label": hc_beat.get("before") or story_hdr["fact"],
+                                "pola_b_label": por_name or hf_title,
                                 "portrait_path": por_path,
-                                "before_label": hc_beat.get("myth") or hc_beat.get("before") or "PREVIOUS RULE",
-                                "after_label": hc_beat.get("fact") or hc_beat.get("after") or hc_callout,
+                                "before_header": story_hdr["before"],
+                                "after_header": story_hdr["after"],
+                                "before_label": hc_beat.get("myth") or hc_beat.get("before") or story_hdr["before"],
+                                "after_label": hc_beat.get("fact") or hc_beat.get("after") or hf_title,
                                 "before_pct": float(hc_beat.get("before_pct", 0.35)),
                                 "after_pct": float(hc_beat.get("after_pct", 0.88)),
                                 "trend_down": str(hc_beat.get("trend", "")).lower() == "down",
@@ -4755,13 +4926,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             if render_hyperframes_clip:
                                 hf_rendered_count += 1
                                 entry_idx = len(scene_entries)
-                                g_mode = mode_pool[(host_beat_counter + sub_idx) % len(mode_pool)]
-                                hg_fb = _build_host_graphic(g_mode, hc_callout, hc_beat.get("before") or itv_tag, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
-                                if g_mode == "bar_compare" and hc_beat:
-                                    hg_fb["before_pct"] = float(hc_beat.get("before_pct", 0.45))
-                                    hg_fb["after_pct"] = float(hc_beat.get("after_pct", 0.85))
-                                if g_mode == "key_bullets" and isinstance(hc_beat.get("bullets"), list) and hc_beat["bullets"]:
-                                    hg_fb["bullets"] = hc_beat["bullets"][:3]
+                                hg_fb = _pick_doc_graphic(hc_callout, hc_beat, hc_stamp, cur_t, host_beat_counter + sub_idx)
                                 scene_entries.append(_make_doc_card_entry(cur_t, hc_idx, hg_fb))
                                 hf_pending_tasks.append({
                                     "entry_idx": entry_idx,
@@ -4779,13 +4944,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             hf_queued = False
 
                         if not hf_queued:
-                            g_mode = mode_pool[(host_beat_counter + sub_idx) % len(mode_pool)]
-                            hg = _build_host_graphic(g_mode, hc_callout, hc_beat.get("before") or itv_tag, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
-                            if g_mode == "bar_compare" and hc_beat:
-                                hg["before_pct"] = float(hc_beat.get("before_pct", 0.45))
-                                hg["after_pct"] = float(hc_beat.get("after_pct", 0.85))
-                            if g_mode == "key_bullets" and isinstance(hc_beat.get("bullets"), list) and hc_beat["bullets"]:
-                                hg["bullets"] = hc_beat["bullets"][:3]
+                            hg = _pick_doc_graphic(hc_callout, hc_beat, hc_stamp, cur_t, host_beat_counter + sub_idx)
                             scene_entries.append(_make_doc_card_entry(cur_t, hc_idx, hg))
                         cur_t = round(cur_t + exp_dur, 2)
 
@@ -4805,12 +4964,22 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         )
                         cam_choice = available_cams[(host_beat_counter + 1) % len(available_cams)]
                         crop_choice = "studio_wide" if ((idx_sc + sub_idx) % 2 == 0) else "studio_closeup"
-                        if idx_sc == 3 and sub_idx == 0 and hc_beat.get("myth") and hc_beat.get("fact"):
+                        hg_h = None
+                        if idx_sc == 3 and sub_idx == 0 and hc_beat.get("myth") and hc_beat.get("fact") and cooldown.ok(hc_beat["fact"], cur_t):
+                            cooldown.mark(hc_beat["fact"], cur_t)
                             hg_h = _build_host_graphic("myth_vs_fact", hc_beat["fact"], hc_beat["myth"])
-                        elif idx_sc == 5 and sub_idx == 0 and hc_beat.get("warning"):
-                            hg_h = _build_host_graphic("warning_alert", hc_beat["warning"], "VERIFY OFFICIAL SOURCE")
-                        else:
-                            hg_h = _build_host_graphic("big_stat", hc_callout, itv_tag, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
+                        elif idx_sc == 5 and sub_idx == 0 and hc_beat.get("warning") and cooldown.ok(hc_beat["warning"], cur_t):
+                            cooldown.mark(hc_beat["warning"], cur_t)
+                            hg_h = _build_host_graphic("warning_alert", hc_beat["warning"], hc_stamp)
+                        elif cooldown.ok(hc_callout, cur_t):
+                            cooldown.mark(hc_callout, cur_t)
+                            sub_lbl = itv_tag if cooldown.ok(itv_tag, cur_t) else hc_stamp
+                            if sub_lbl:
+                                cooldown.mark(sub_lbl, cur_t)
+                            hg_h = _build_host_graphic("big_stat", hc_callout, sub_lbl, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
+                        elif cooldown.ok(hc_stamp, cur_t):
+                            cooldown.mark(hc_stamp, cur_t)
+                            hg_h = _build_host_graphic("big_stat", hc_stamp, "", trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
                         scene_entries.append(
                             _make_host_entry(
                                 cur_t,
@@ -5000,6 +5169,12 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             print(f"Warning: Single-encode render with --ass failed ({e}); retrying without subtitles...")
             subprocess.run(story_cmd_base, cwd=ROOT, check=True)
             print(f"[✓] Rendered 1080p Full Story Video (uncaptioned fallback) -> {final_mp4}")
+
+        try:
+            from qa_contact_sheet import generate_contact_sheet
+            generate_contact_sheet(final_mp4, os.path.join(OUT_DIR, "qa_contact_sheet.jpg"))
+        except Exception as e:
+            print(f"[QA] Note: contact sheet skipped ({e})")
 
         full_platform_data = {
             "issue_number": issue_number,
