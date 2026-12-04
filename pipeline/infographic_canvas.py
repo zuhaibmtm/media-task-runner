@@ -673,6 +673,7 @@ def render_behind_host_big_stat(
         if m_num:
             left_txt = _animate_stat_str(left_txt, _ease_out_cubic(elapsed / 1.0))
 
+    s = w / 1920.0
     lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
     l_max_w = lx1 - lx0
     r_max_w = rx1 - rx0
@@ -680,8 +681,8 @@ def render_behind_host_big_stat(
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    f_left, left_txt = _fit_text(od, left_txt, l_max_w - 20, 195, min_size=76, bold=True)
-    f_right, right_txt = _fit_text(od, right_txt, r_max_w - 20, 118, min_size=52, bold=True)
+    f_left, left_txt = _fit_text(od, left_txt, l_max_w - int(20 * s), int(195 * s), min_size=max(24, int(36 * s)), bold=True)
+    f_right, right_txt = _fit_text(od, right_txt, r_max_w - int(20 * s), int(118 * s), min_size=max(20, int(28 * s)), bold=True)
 
     bl = od.textbbox((0, 0), left_txt, font=f_left)
     lw = bl[2] - bl[0]
@@ -710,19 +711,20 @@ def render_behind_host_big_stat(
         # Clean frosted pill strictly BELOW right_txt using br[3] + 28px clearance (zero overlap!)
         pill_label = _strip_non_ascii_clean(sub_text, 26).upper() if (sub_text and len(parts) >= 2) else "VERIFIED UPDATE"
         if pill_label:
-            f_sub, pill_label = _fit_text(od, pill_label, r_max_w - 44, 30, min_size=20, bold=True)
+            f_sub, pill_label = _fit_text(od, pill_label, r_max_w - int(44 * s), max(16, int(30 * s)), min_size=max(14, int(18 * s)), bold=True)
             bs = od.textbbox((0, 0), pill_label, font=f_sub)
             sw = bs[2] - bs[0]
-            py0 = ry + br[3] + 28
-            pw = min(r_max_w, sw + 40)
+            py0 = ry + br[3] + int(28 * s)
+            pw = min(r_max_w, sw + int(40 * s))
+            pill_h = max(34, int(52 * s))
             od.rounded_rectangle(
-                [rx, py0, rx + pw, py0 + 52],
-                radius=12,
+                [rx, py0, rx + pw, py0 + pill_h],
+                radius=max(8, int(12 * s)),
                 fill=(10, 16, 30, int(215 * alpha_in)),
                 outline=(251, 191, 36, int(225 * alpha_in)),
                 width=2,
             )
-            od.text((rx + 20, py0 + 11), pill_label, font=f_sub, fill=(251, 191, 36, int(245 * alpha_in)))
+            od.text((rx + int(20 * s), py0 + max(6, int(11 * s))), pill_label, font=f_sub, fill=(251, 191, 36, int(245 * alpha_in)))
 
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
 
