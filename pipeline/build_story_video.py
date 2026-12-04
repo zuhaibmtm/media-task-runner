@@ -750,7 +750,7 @@ def _build_scene_context(scenes, meta_for_info, ffmpeg_exe, w, h, load_first_bg_
     scrim_mask = Image.new("L", (w, grad_h), 0)
     sd = ImageDraw.Draw(scrim_mask)
     for i in range(grad_h):
-        sd.line([(0, i), (w, i)], fill=int(180 * ((i / float(grad_h)) ** 1.5)))
+        sd.line([(0, i), (w, i)], fill=int(135 * ((i / float(grad_h)) ** 1.5)))
     dark_bar = Image.new("RGB", (w, grad_h), (5, 8, 16))
 
     chapter_marks = [

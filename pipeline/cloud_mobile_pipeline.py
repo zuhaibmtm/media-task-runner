@@ -509,6 +509,9 @@ Return ONLY valid JSON with keys:
   "cutout_entities": [
     { "keyword_ta": "<exact Tamil or English word as spoken in script_tamil, e.g. Shabana Mahmood, ட்ரம்ப், ஆப்பிள்>", "query": "<exact English Wikipedia/Wikimedia title, e.g. Shabana Mahmood, Donald Trump, Apple Inc.>", "kind": "person (for politicians/CEOs/people) or logo (for company/brand logos ONLY — NEVER buildings or ministries)" }
   ],
+  "broll_photos": [
+    { "query": "<real-world Wikimedia Commons photo search query matching beat 1, e.g. Harrow Crown Court London>", "spoken_keyword": "<exact word spoken in script_tamil when this photo fits>" }
+  ],
   "host_beats": [
     { "before": "OLD STAT (ONLY if real measurable comparison exists, else empty string '')", "after": "NEW STAT", "before_pct": 0.45, "after_pct": 0.82, "trend": "up", "myth": "SHORT RUMOR CLAIM", "fact": "SHORT OFFICIAL TRUTH", "bullets": ["POINT 1", "POINT 2", "POINT 3"], "warning": "1 CRITICAL MISTAKE" }
   ],
@@ -2836,6 +2839,53 @@ _NON_PERSON_HINTS = (
 )
 
 
+def _fetch_wikimedia_broll_photo(query: str, out_path: str) -> str:
+    """Fetch a real landscape documentary photo (>=800px wide) from Wikimedia Commons for Ken Burns B-roll."""
+    q = str(query or "").strip()
+    if not q:
+        return ""
+    if os.path.exists(out_path) and os.path.getsize(out_path) > 5000:
+        return out_path
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    try:
+        import urllib.parse
+        import urllib.request
+        headers = {"User-Agent": "TheOneTechieTamil/1.0"}
+        api_url = (
+            "https://commons.wikimedia.org/w/api.php?action=query&format=json"
+            "&generator=search&gsrnamespace=6&gsrlimit=8"
+            f"&gsrsearch={urllib.parse.quote(q)}"
+            "&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1600"
+        )
+        req = urllib.request.Request(api_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        pages = (data.get("query") or {}).get("pages") or {}
+        best_url = ""
+        for p in pages.values():
+            ii = (p.get("imageinfo") or [{}])[0]
+            mime = str(ii.get("mime") or "").lower()
+            w_px = int(ii.get("width") or 0)
+            h_px = int(ii.get("height") or 0)
+            url = str(ii.get("thumburl") or ii.get("url") or "")
+            if not url or mime not in ("image/jpeg", "image/png"):
+                continue
+            if w_px >= 800 and w_px > h_px:
+                best_url = url
+                break
+        if not best_url:
+            return ""
+        req_img = urllib.request.Request(best_url, headers=headers)
+        with urllib.request.urlopen(req_img, timeout=10) as r_img:
+            raw = r_img.read()
+        im = Image.open(io.BytesIO(raw)).convert("RGB")
+        im.save(out_path, "JPEG", quality=92, optimize=True)
+        return out_path
+    except Exception as e:
+        print(f"Note: Wikimedia B-roll lookup failed for '{q}': {e}")
+        return ""
+
+
 def _resolve_entity_cutout(slug: str, wiki_query: str, kind: str = "person") -> str:
     """Dynamically fetch a verified human portrait PNG cutout from Wikipedia + rembg (never logos/flags/buildings)."""
     if kind != "person":
@@ -3549,6 +3599,7 @@ def run_draft_stage(issue_number: int):
         "reel_script_tamil": plan.get("reel_script_tamil", ""),
         "fact_callouts": fact_callouts,
         "cutout_entities": plan.get("cutout_entities", []),
+        "broll_photos": plan.get("broll_photos", []),
         "host_beats": plan.get("host_beats", []),
         "infographic_data": plan.get("infographic_data", {}),
         "scenes": scenes_list,
@@ -4713,305 +4764,122 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 return f"£{m_pnd.group(1)}"
             return fallback_callout
 
-        # Fill disc_end .. intro_end with alternating <=4.0s Mask Man Cold Open cuts synced to spoken hook words (no welcome/subscribe!)
+        # Clean Masked Host Cold Open (disc_end .. intro_end): zero synthetic behind-host text, IN THIS VIDEO pill only
         cur_intro_t = disc_end
         intro_cut_idx = 0
         while cur_intro_t < intro_end - 0.8:
-            cam_i = 1 if (intro_cut_idx % 2 == 0) else 2
-            cut_end_t = min(intro_end, cur_intro_t + 4.0)
-            c_stat, c_beat, c_stamp, _ = _match_spoken_callout_and_beat(
-                aligned_story_words or [],
-                speech_delay,
-                cur_intro_t,
-                cut_end_t,
-                fact_callouts,
-                host_beats,
-                raw_scenes,
-                0,
-                itv_tag,
-            )
-            c_stat = _extract_spoken_sync_context(cur_intro_t, cut_end_t, c_stat)
-            hg_i = _build_host_graphic(
-                "big_stat",
-                c_stat,
-                c_stamp or itv_tag,
-                trend_down=(str(c_beat.get("trend", "")).lower() == "down"),
-            )
+            cam_i = available_cams[intro_cut_idx % len(available_cams)]
             scene_entries.append(
                 _make_host_entry(
                     cur_intro_t,
                     cam_num=cam_i,
                     crop_mode="studio_wide" if (intro_cut_idx == 0) else "studio_closeup",
                     in_this_video=itv_tag if (intro_cut_idx == 0) else "",
-                    host_graphic=hg_i,
+                    host_graphic=None,
                 )
             )
             cur_intro_t = round(cur_intro_t + 4.0, 2)
             intro_cut_idx += 1
 
-        motion_clips_dir = os.path.join(OUT_DIR, "cloud_motion_clips")
-        os.makedirs(motion_clips_dir, exist_ok=True)
-        try:
-            from motion_templates.render_motion_clip import render_hyperframes_clip
-        except Exception:
-            render_hyperframes_clip = None
-        hf_rendered_count = 0
-        MAX_HF_CLIPS_PER_VIDEO = 6
-        used_hf_styles = set()
+        # Fetch real documentary photos from Wikimedia Commons (free $0.00 B-roll between Google Flow & Host cuts)
+        broll_dir = os.path.join(OUT_DIR, "cloud_broll_photos")
+        os.makedirs(broll_dir, exist_ok=True)
+        raw_broll_specs = list(meta_payload.get("broll_photos") or [])
+        if len(raw_broll_specs) < n_scenes:
+            for _sc in raw_scenes:
+                _ip = str(_sc.get("image_prompt") or "")
+                _core = _ip.split(":", 1)[-1] if ":" in _ip else _ip
+                _q_words = [w for w in re.findall(r"[A-Za-z0-9]+", _core) if w.lower() not in {"wide", "shot", "close", "cinematic", "photorealistic", "dramatic", "lighting", "camera", "motion", "footage", "realistic", "look", "with", "from", "into", "that", "this", "the", "and"}]
+                if _q_words:
+                    raw_broll_specs.append({"query": " ".join(_q_words[:5])})
 
-        def _find_portrait_for_window(w_start: float, w_end: float) -> tuple:
-            if not aligned_story_words:
-                return "", ""
-            # Only trigger a person portrait AFTER/DURING the window they are spoken (zero lookahead past w_end)
-            for cand_t, phrase in _extract_english_phrase_candidates(aligned_story_words, speech_delay):
-                if (w_start - 1.5) <= cand_t <= w_end:
-                    slug = re.sub(r"[^a-z0-9]+", "_", phrase.lower()).strip("_")[:36]
-                    cp = _resolve_entity_cutout(slug, phrase, kind="person")
-                    if cp and os.path.exists(cp):
-                        return cp, phrase
-            return "", ""
+        doc_photos = []
+        for _bi, _bspec in enumerate(raw_broll_specs[:8]):
+            _bq = str(_bspec.get("query") or "").strip() if isinstance(_bspec, dict) else str(_bspec or "").strip()
+            if not _bq:
+                continue
+            _babs = os.path.join(broll_dir, f"doc_photo_{_bi + 1:02d}.jpg")
+            if _fetch_wikimedia_broll_photo(_bq, _babs):
+                doc_photos.append(f"output/cloud_broll_photos/doc_photo_{_bi + 1:02d}.jpg")
+        print(f"[✓] Prepared {len(doc_photos)} real Wikimedia documentary photo(s) for Ken Burns B-roll")
 
-        def _make_doc_card_entry(start_sec: float, idx_scene: int, host_graphic: dict) -> dict:
-            sc_i = min(max(0, idx_scene), max(0, len(base_scene_videos) - 1))
-            return {
-                "start": round(start_sec, 2),
-                "kind": "documentary_card",
-                "image": base_scene_images[sc_i] if sc_i < len(base_scene_images) else "",
-                "video": base_scene_videos[sc_i] if sc_i < len(base_scene_videos) else "",
-                "motion": "zoom_in",
-                "crop_mode": "wide",
-                "host_graphic": host_graphic,
-            }
-
-        # Interleave: 6 Flow clips (<=14s) -> HyperFrames Motion-Graphic Explainers -> <=4s Mask Man transitions (ZERO mid-roll subscribe!)
+        # Clean 3-Layer Documentary Body (Zero HyperFrames, Zero Repetitive Text Cards):
+        # 1) 6 Google Flow B-roll clips (clean full-frame + brief chapter stamp)
+        # 2) Clean 4-Camera Masked Host cuts (with spoken-word entity cutouts ONLY when named)
+        # 3) Real Wikimedia documentary photo B-roll with smooth Ken Burns motion
         host_beat_counter = 0
-        hf_pending_tasks = []
-
-        def _pick_doc_graphic(hc_callout: str, hc_beat: dict, hc_stamp: str, t_sec: float, step_i: int) -> dict:
-            """Gate chart/bar/bullet modes on real data and prevent duplicate/cooldown repeats."""
-            real_cmp = _has_real_comparison(hc_beat, itv_tag)
-            real_bullets = [str(x).strip() for x in (hc_beat.get("bullets") or []) if str(x).strip()][:3]
-            if real_cmp:
-                pool = ("bar_compare", "big_stat") if content_type == "crime" else ("bar_compare", "neon_chart", "big_stat")
-            elif len(real_bullets) >= 2:
-                pool = ("key_bullets", "big_stat")
-            else:
-                pool = ("big_stat",)
-            g_mode = pool[step_i % len(pool)]
-            cand_title = hc_callout if cooldown.ok(hc_callout, t_sec) else hc_stamp
-            cand_sub = hc_beat.get("before") if real_cmp else (hc_stamp if cooldown.ok(hc_stamp, t_sec) else "")
-            if OverlayCooldown._key(cand_sub) == OverlayCooldown._key(cand_title):
-                cand_sub = ""
-            cooldown.mark(cand_title, t_sec)
-            if cand_sub:
-                cooldown.mark(cand_sub, t_sec)
-            hg = _build_host_graphic(g_mode, cand_title, cand_sub, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
-            if g_mode == "bar_compare" and real_cmp:
-                hg["before_pct"] = float(hc_beat.get("before_pct", 0.45))
-                hg["after_pct"] = float(hc_beat.get("after_pct", 0.85))
-            if g_mode == "key_bullets" and len(real_bullets) >= 2:
-                hg["bullets"] = real_bullets
-            return hg
+        photo_cursor = 0
+        doc_motions = ("zoom_in", "pan_right", "pan_left", "zoom_out")
 
         for idx_sc in range(n_scenes):
             sc_st = scene_starts[idx_sc]
-            sc_callout = str(fact_callouts[idx_sc]) if idx_sc < len(fact_callouts) else itv_tag
-            sc_stamp = raw_scenes[idx_sc].get("stamp", itv_tag) if idx_sc < len(raw_scenes) else itv_tag
-            beat = host_beats[idx_sc] if idx_sc < len(host_beats) and isinstance(host_beats[idx_sc], dict) else {}
-
             next_boundary = outro_start if idx_sc == n_scenes - 1 else scene_starts[idx_sc + 1]
-
             slot_span = max(6.0, next_boundary - sc_st)
-            scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", True)})
 
-            # Keep Google Flow B-roll clip <= 14.0s, then alternate <=9s HyperFrames/documentary beats + <=4.0s Mask Man cuts
-            flow_show_dur = min(14.0, slot_span * 0.45)
-            rem_span = slot_span - flow_show_dur
-            if rem_span >= 4.0:
-                cur_t = round(sc_st + flow_show_dur, 2)
-                slot_end = round(sc_st + slot_span, 2)
-                sub_idx = 0
+            # 1) Uploaded Google Flow B-roll clip (clean full-frame, zero callout card)
+            scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", False)})
 
-                while cur_t < slot_end - 3.0:
-                    rem_left = slot_end - cur_t
-                    # Each HyperFrames / documentary explainer chunk is capped at <= 9.0s so it never lingers!
-                    exp_dur = min(9.0, rem_left) if rem_left <= 11.0 else min(9.0, rem_left - 4.0)
-                    if exp_dur >= 4.5:
-                        hc_callout, hc_beat, hc_stamp, hc_idx = _match_spoken_callout_and_beat(
-                            aligned_story_words or [],
-                            speech_delay,
+            flow_show_dur = min(13.5, slot_span * 0.44)
+            cur_t = round(sc_st + flow_show_dur, 2)
+            slot_end = round(sc_st + slot_span, 2)
+            sub_idx = 0
+
+            while cur_t < slot_end - 3.5:
+                rem_left = slot_end - cur_t
+                # 2) Clean Masked Host cut (rotating cam1..4, zero behind-host text cards)
+                host_dur = min(6.5, rem_left) if rem_left <= 9.0 else min(6.5, rem_left * 0.45)
+                if host_dur >= 3.0:
+                    cam_choice = available_cams[(host_beat_counter + 1) % len(available_cams)]
+                    crop_choice = "studio_wide" if ((idx_sc + sub_idx) % 2 == 0) else "studio_closeup"
+                    scene_entries.append(
+                        _make_host_entry(
                             cur_t,
-                            cur_t + exp_dur,
-                            fact_callouts,
-                            host_beats,
-                            raw_scenes,
-                            idx_sc,
-                            itv_tag,
+                            cam_num=cam_choice,
+                            crop_mode=crop_choice,
+                            host_graphic=None,
                         )
-                        hc_callout = _extract_spoken_sync_context(cur_t, cur_t + exp_dur, hc_callout)
-                        if sub_idx == 0 and hf_rendered_count < MAX_HF_CLIPS_PER_VIDEO:
-                            por_path, por_name = _find_portrait_for_window(cur_t, cur_t + exp_dur)
-                            hf_rel = f"output/cloud_motion_clips/motion_{idx_sc + 1:02d}_{sub_idx + 1:02d}.mp4"
-                            hf_abs = os.path.join(ROOT, hf_rel)
-                            real_cmp = _has_real_comparison(hc_beat, itv_tag)
-                            if content_type == "crime":
-                                scene_preferred = [
-                                    "news_clipping_zoom",
-                                    "person_spotlight",
-                                    "myth_vs_fact_split",
-                                    "detective_board",
-                                    "headline_slam",
-                                    "timeline_steps",
-                                    "alert_scanner",
-                                ]
-                            else:
-                                scene_preferred = [
-                                    "news_clipping_zoom",
-                                    "person_spotlight",
-                                    "myth_vs_fact_split",
-                                    "headline_slam",
-                                    "timeline_steps",
-                                    "detective_board",
-                                    "alert_scanner",
-                                ]
-                            if por_path and "person_spotlight" not in used_hf_styles and cooldown.ok("hf:person_spotlight", cur_t):
-                                hf_style = "person_spotlight"
-                            elif hc_beat.get("myth") and hc_beat.get("fact") and "myth_vs_fact_split" not in used_hf_styles and cooldown.ok("hf:myth_vs_fact_split", cur_t):
-                                hf_style = "myth_vs_fact_split"
-                            elif hc_beat.get("warning") and "alert_scanner" not in used_hf_styles and cooldown.ok("hf:alert_scanner", cur_t):
-                                hf_style = "alert_scanner"
-                            elif real_cmp and "kinetic_compare" not in used_hf_styles and cooldown.ok("hf:kinetic_compare", cur_t):
-                                hf_style = "kinetic_compare"
-                            elif idx_sc == n_scenes - 1 and content_type != "crime" and "countdown_checklist" not in used_hf_styles:
-                                hf_style = "countdown_checklist"
-                            else:
-                                avail = [s for s in scene_preferred if s not in used_hf_styles and cooldown.ok(f"hf:{s}", cur_t)]
-                                hf_style = avail[0] if avail else scene_preferred[idx_sc % len(scene_preferred)]
-                            used_hf_styles.add(hf_style)
-                            cooldown.mark(f"hf:{hf_style}", cur_t)
-                            hf_lines = [str(x).strip() for x in (hc_beat.get("bullets") or []) if str(x).strip()][:4]
-                            if not hf_lines:
-                                hf_lines = [x for x in (hc_callout, hc_beat.get("after") or hc_stamp, hc_beat.get("fact") or story_hdr["fact"]) if x]
-                            hf_title = hc_callout if cooldown.ok(hc_callout, cur_t) else hc_stamp
-                            cooldown.mark(hf_title, cur_t)
-                            hf_cfg = {
-                                "title": hf_title or hc_stamp,
-                                "lines": hf_lines,
-                                "sticky": hf_title,
-                                "pola_a_label": hc_beat.get("before") or story_hdr["fact"],
-                                "pola_b_label": por_name or hf_title,
-                                "portrait_path": por_path,
-                                "before_header": story_hdr["before"],
-                                "after_header": story_hdr["after"],
-                                "before_label": hc_beat.get("myth") or hc_beat.get("before") or story_hdr["before"],
-                                "after_label": hc_beat.get("fact") or hc_beat.get("after") or hf_title,
-                                "before_pct": float(hc_beat.get("before_pct", 0.35)),
-                                "after_pct": float(hc_beat.get("after_pct", 0.88)),
-                                "trend_down": str(hc_beat.get("trend", "")).lower() == "down",
-                            }
-                            if render_hyperframes_clip:
-                                hf_rendered_count += 1
-                                entry_idx = len(scene_entries)
-                                hg_fb = _pick_doc_graphic(hc_callout, hc_beat, hc_stamp, cur_t, host_beat_counter + sub_idx)
-                                scene_entries.append(_make_doc_card_entry(cur_t, hc_idx, hg_fb))
-                                hf_pending_tasks.append({
-                                    "entry_idx": entry_idx,
-                                    "cur_t": cur_t,
-                                    "hc_idx": hc_idx,
-                                    "hf_style": hf_style,
-                                    "hf_cfg": hf_cfg,
-                                    "hf_abs": hf_abs,
-                                    "hf_rel": hf_rel,
-                                })
-                                hf_queued = True
-                            else:
-                                hf_queued = False
-                        else:
-                            hf_queued = False
+                    )
+                    host_beat_counter += 1
+                    cur_t = round(cur_t + host_dur, 2)
 
-                        if not hf_queued:
-                            hg = _pick_doc_graphic(hc_callout, hc_beat, hc_stamp, cur_t, host_beat_counter + sub_idx)
-                            scene_entries.append(_make_doc_card_entry(cur_t, hc_idx, hg))
-                        cur_t = round(cur_t + exp_dur, 2)
-
-                    rem_after_exp = slot_end - cur_t
-                    host_cut_dur = min(4.0, rem_after_exp)
-                    if host_cut_dur >= 2.5:
-                        hc_callout, hc_beat, hc_stamp, hc_idx = _match_spoken_callout_and_beat(
-                            aligned_story_words or [],
-                            speech_delay,
-                            cur_t,
-                            cur_t + host_cut_dur,
-                            fact_callouts,
-                            host_beats,
-                            raw_scenes,
-                            idx_sc,
-                            itv_tag,
-                        )
-                        cam_choice = available_cams[(host_beat_counter + 1) % len(available_cams)]
-                        crop_choice = "studio_wide" if ((idx_sc + sub_idx) % 2 == 0) else "studio_closeup"
-                        hg_h = None
-                        if idx_sc == 3 and sub_idx == 0 and hc_beat.get("myth") and hc_beat.get("fact") and cooldown.ok(hc_beat["fact"], cur_t):
-                            cooldown.mark(hc_beat["fact"], cur_t)
-                            hg_h = _build_host_graphic("myth_vs_fact", hc_beat["fact"], hc_beat["myth"])
-                        elif idx_sc == 5 and sub_idx == 0 and hc_beat.get("warning") and cooldown.ok(hc_beat["warning"], cur_t):
-                            cooldown.mark(hc_beat["warning"], cur_t)
-                            hg_h = _build_host_graphic("warning_alert", hc_beat["warning"], hc_stamp)
-                        elif cooldown.ok(hc_callout, cur_t):
-                            cooldown.mark(hc_callout, cur_t)
-                            sub_lbl = itv_tag if cooldown.ok(itv_tag, cur_t) else hc_stamp
-                            if sub_lbl:
-                                cooldown.mark(sub_lbl, cur_t)
-                            hg_h = _build_host_graphic("big_stat", hc_callout, sub_lbl, trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
-                        elif cooldown.ok(hc_stamp, cur_t):
-                            cooldown.mark(hc_stamp, cur_t)
-                            hg_h = _build_host_graphic("big_stat", hc_stamp, "", trend_down=(str(hc_beat.get("trend", "")).lower() == "down"))
-                        scene_entries.append(
-                            _make_host_entry(
-                                cur_t,
-                                cam_num=cam_choice,
-                                crop_mode=crop_choice,
-                                host_graphic=hg_h,
-                            )
-                        )
-                        host_beat_counter += 1
-                        cur_t = round(cur_t + host_cut_dur, 2)
-                    sub_idx += 1
-
-        if hf_pending_tasks and render_hyperframes_clip:
-            from concurrent.futures import ThreadPoolExecutor as _HFThreadPool
-            print(f"Rendering {len(hf_pending_tasks)} HyperFrames clips in parallel (2 workers)...")
-
-            def _run_hf_task(ht):
-                ok = bool(render_hyperframes_clip(ht["hf_style"], ht["hf_cfg"], ht["hf_abs"], duration=4.5))
-                return ht, ok
-
-            with _HFThreadPool(max_workers=2) as _hf_pool:
-                for ht, ok in _hf_pool.map(_run_hf_task, hf_pending_tasks):
-                    if ok:
-                        print(f"[✓] Rendered HyperFrames {ht['hf_style']} clip -> {ht['hf_rel']}")
-                        scene_entries[ht["entry_idx"]] = {
-                            "start": ht["cur_t"],
+                rem_after_host = slot_end - cur_t
+                if rem_after_host >= 4.0:
+                    broll_dur = min(8.5, rem_after_host)
+                    if doc_photos:
+                        p_rel = doc_photos[photo_cursor % len(doc_photos)]
+                        photo_cursor += 1
+                        scene_entries.append({
+                            "start": cur_t,
                             "kind": "scene_video",
-                            "image": base_scene_images[ht["hc_idx"]] if ht["hc_idx"] < len(base_scene_images) else "",
-                            "video": ht["hf_rel"],
-                            "motion": "zoom_in",
+                            "image": p_rel,
+                            "video": "",
+                            "motion": doc_motions[(idx_sc + sub_idx) % len(doc_motions)],
                             "crop_mode": "wide",
                             "stamp": "",
                             "callout": "",
-                        }
+                        })
                     else:
-                        print(f"Note: HyperFrames {ht['hf_style']} failed; keeping documentary card fallback.")
+                        cam_alt = available_cams[(host_beat_counter + 1) % len(available_cams)]
+                        scene_entries.append(
+                            _make_host_entry(
+                                cur_t,
+                                cam_num=cam_alt,
+                                crop_mode="studio_closeup" if (sub_idx % 2 == 0) else "studio_wide",
+                                host_graphic=None,
+                            )
+                        )
+                        host_beat_counter += 1
+                    cur_t = round(cur_t + broll_dur, 2)
+                sub_idx += 1
 
-        # Outro: Two crisp <=4.0s Mask Man cuts (single outro CTA only)
+        # Outro: Clean Mask Man wrap-up + single SUBSCRIBE CTA
         hw_dur = min(4.0, outro_total * 0.50)
-        outro_bullets = [str(x) for x in fact_callouts[:3]] if fact_callouts else [itv_tag, "VERIFIED FACTS", "SHARE & SUBSCRIBE"]
         scene_entries.extend([
             _make_host_entry(
                 outro_start,
                 cam_num=2,
                 crop_mode="studio_wide",
-                host_graphic={**_build_host_graphic("key_bullets", itv_tag, "KEY TAKEAWAYS"), "bullets": outro_bullets},
+                host_graphic=None,
             ),
             _make_host_entry(
                 outro_start + hw_dur,
