@@ -4666,11 +4666,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             sc_stamp = raw_scenes[idx_sc].get("stamp", itv_tag) if idx_sc < len(raw_scenes) else itv_tag
             beat = host_beats[idx_sc] if idx_sc < len(host_beats) and isinstance(host_beats[idx_sc], dict) else {}
 
-            next_sc_st = outro_start if idx_sc == n_scenes - 1 else scene_starts[idx_sc + 1]
-            if not inserted_mid_host and sc_st < mid_anchor < next_sc_st:
-                next_boundary = mid_anchor
-            else:
-                next_boundary = next_sc_st
+            next_boundary = outro_start if idx_sc == n_scenes - 1 else scene_starts[idx_sc + 1]
 
             slot_span = max(6.0, next_boundary - sc_st)
             scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", True)})
