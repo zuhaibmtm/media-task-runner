@@ -460,12 +460,12 @@ CRITICAL SPOKEN TAMIL STYLE ('பேச்சுத் தமிழ் + TANGLIS
 4. CRITICAL TTS RULE - NO HYPHENS ON NUMBERS OR YEARS: NEVER write '2026-ல்', '2026-ஆம்', '2025-2026', or trailing '2026-'. The text-to-speech engine reads '-' as the word 'minus' (e.g. '2026 minus il')! Instead, write '2026 இல்' or '2026ல்', '2026 ஆம் ஆண்டு', '2025 முதல் 2026 வரை', and use commas for breathing pauses.
 
 CRITICAL 9-ACT HIGH-RETENTION INVESTIGATIVE STRUCTURE FOR 'script_tamil' (950–1,300 WORDS across 9 PARAGRAPHS separated by blank lines):
-- Paragraph 1 (Act 1: Relatable High-Stakes Hook — 80–100 words): Start directly with the real tension/questions people are asking right now, what was just announced, attacked, or broken, and why this video breaks down every detail.
-- Paragraph 2 (Act 2: Conversational Channel Welcome — 25–30 words): "நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil. இந்த மாதிரி முக்கியமான அப்டேட்களை உடனுக்குடன் டீடைலா தெரிஞ்சுக்க நம்ம சேனலை மறக்காம சப்ஸ்கிரைப் பண்ணிக்கோங்க."
+- Paragraph 1 (Act 1: Hook-First Cold Open — 60–85 words): JUMP STRAIGHT INTO THE BIGGEST TAKEAWAY & PERSONAL IMPACT IN THE FIRST 10 SECONDS (exact £/year/rule shock and who is hit). NEVER start with a greeting ("எல்லாருக்கும் வணக்கம்") or a subscribe ask here — hook curiosity immediately!
+- Paragraph 2 (Act 2: Conversational Channel Welcome & Subscribe Hook — 30–40 words): "எல்லாருக்கும் வணக்கம், நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil! நம்ம சேனலைப் பார்க்கிற 80% பேர் இன்னும் சப்ஸ்கிரைப் பண்ணாமலேயே இருக்கீங்க. இந்த மாதிரி முக்கியமான அப்டேட்களை உடனுக்குடன் டீடைலா தெரிஞ்சுக்க இப்போதே சப்ஸ்கிரைப் பண்ணிக்கோங்க."
 - Paragraph 3 (Act 3: The Real Event, Timeline & Open Loop — 150–180 words, 8–10 sentences): Explain the full background — exact dates, which company/ministry/regulator or platform is involved, and official confirmed facts. End this paragraph with a 1-sentence curiosity Open Loop teasing the hidden technical/rule breakdown coming next (e.g., "ஆனா இதுல எல்லாரும் கவனிக்காத ஒரு முக்கியமான ட்விஸ்ட் இருக்கு — அது என்னனு அடுத்ததா பார்க்கலாம்...").
 - Paragraph 4 (Act 4: Deep Question #1 — Mechanism + Relatable Everyday Example + Open Loop — 160–190 words, 8–10 sentences): Walk through what actually happened (before vs. after numbers), then ground it in a quick relatable real-life scenario or mini-calculation ("இதை ஒரு சாதாரண உதாரணத்தோட பார்ப்போம்..."), and close with a 1-sentence Open Loop leading into who is affected.
 - Paragraph 5 (Act 5: Deep Question #2 — Who Is Affected vs. Safe + Social Media Myth vs. Fact — 160–190 words, 8–10 sentences): Break down specific user cohorts affected vs. safe, and include a sharp 1–2 sentence "Social Media வதந்தி vs. உண்மை" (Myth vs. Fact) contrast busting viral WhatsApp/Reels rumors with verified truth.
-- Paragraph 6 (Act 6: Mid-Video Conversational Subscribe Check-In — 25 words): "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணிக்கோங்க."
+- Paragraph 6 (Act 6: Mid-Video Discussion Question & Subscribe Check-In at ~3:00 — 35–45 words): Right after explaining who is affected, ask a SPECIFIC, thought-provoking question for viewers to answer in the comments RIGHT NOW (e.g. "இந்த புதிய விதி உங்களுக்கோ அல்லது உங்க தெரிஞ்சவங்களுக்கோ எப்படி பாதிக்கும்னு நினைக்கிறீங்க? கீழே கமெண்ட்ல சொல்லுங்க!"), plus a quick check-in: "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணிக்கோங்க."
 - Paragraph 7 (Act 7: Deep Question #3 — The Hidden Catch, Behind-the-Scenes Decisions & Investigation — 160–190 words, 8–10 sentences): Reveal the deeper angle or investigation — why did this happen, what warnings were missed, what authorities/companies are doing behind the scenes, and what risks remain.
 - Paragraph 8 (Act 8: Smart Decision Split + 1 Critical Mistake to Avoid + Next Milestone — 150–180 words, 8–10 sentences): Instead of a generic 3-step list, deliver: (a) a tailored "If you are X → do Y" decision split for different viewer groups, (b) 1 critical "இந்தத் தப்பை மட்டும் பண்ணாதீங்க" (mistake/scam trap to avoid), and (c) "அடுத்து என்ன பார்க்கணும்" (the exact upcoming date, deadline, or milestone to watch out for).
 - Paragraph 9 (Act 9: Discussion Question & Warm Sign-Off — 50–65 words): Ask viewers a specific question to answer in the comments, tease the next deep-dive topic, and close warmly: "... மறக்காம The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணுங்க, உங்க நண்பர்களுக்கும் ஷேர் பண்ணுங்க. இன்னொரு முக்கியமான வீடியோவில சந்திக்கலாம், நன்றி வணக்கம்."
@@ -490,7 +490,7 @@ STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER)
 
 Return ONLY valid JSON with keys:
 {
-  "title": "Concise High-CTR Tamil + English Title (MUST be under 92 characters) | The One Techie Tamil",
+  "title": "High-CTR Bilingual Tamil + English Title (MUST include native Tamil script like 'புதிய விதி', 'யாருக்கு பாதிப்பு?', or 'தமிழில் விளக்கம்' within the first 65 chars so Tamil viewers in Suggested feeds immediately spot it; total <= 92 chars) | The One Techie Tamil",
   "description": "YouTube description with Tamil summary, key takeaways, and Tamil/English hashtags",
   "tags": ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "... 12-18 Tamil script + Tanglish + English search tags ..."],
   "thumbnail_left_text": "1-3 uppercase English/Tanglish topic keywords directly matching the topic with trailing space (e.g. 'DWP CYBER ', 'UK ALERT ', 'AI MODEL ', 'PHONE HACK ', 'NEW RULE ')",
@@ -3158,6 +3158,52 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return out_ass_path
 
 
+MANDATORY_WELCOME_LINE = (
+    "எல்லாருக்கும் வணக்கம், The One Techie சேனலுக்கு உங்களை வரவேற்கிறேன்! "
+    "நம்ம சேனலைப் பார்க்கிற 80% பேர் இன்னும் சப்ஸ்கிரைப் பண்ணாமலேயே இருக்கீங்க. "
+    "நீங்க பண்ற ஒவ்வொரு சப்ஸ்கிரைபும் எங்களுக்குப் பெரிய உத்வேகத்தைக் கொடுக்கும். "
+    "சோ, ஒரு சப்ஸ்கிரைப் போட்டு நம்ம குடும்பத்துல இணைஞ்சிடுங்க!"
+)
+
+
+def _insert_welcome_after_hook(script_tamil: str) -> str:
+    """Keep Act 1 as a Hook-First Cold Open and place the channel welcome/subscribe ask right after it."""
+    txt = (script_tamil or "").strip()
+    if not txt or "80% பேர் இன்னும் சப்ஸ்கிரைப்" in txt:
+        return txt
+    paras = [p.strip() for p in re.split(r"\n\s*\n", txt) if p.strip()]
+    if len(paras) >= 2:
+        if "பார்த்துக்கொண்டிருப்பது" in paras[1] or "வரவேற்கிறேன்" in paras[1]:
+            paras[1] = MANDATORY_WELCOME_LINE
+        else:
+            paras.insert(1, MANDATORY_WELCOME_LINE)
+        return "\n\n".join(paras)
+    return f"{txt}\n\n{MANDATORY_WELCOME_LINE}"
+
+
+def _ensure_tamil_title_signal(title: str, tamil_hook: str = "தமிழில் விளக்கம்") -> str:
+    """Ensure every YouTube title visibly includes Tamil script so Suggested-feed viewers recognize it."""
+    t = re.sub(r"\s+", " ", (title or "").strip())
+    if not t:
+        t = "UK & Tech Update | The One Techie Tamil"
+    if re.search(r"[\u0B80-\u0BFF]", t):
+        return t[:95].rstrip(" |:-")
+    hook = (tamil_hook or "").strip()
+    if not re.search(r"[\u0B80-\u0BFF]", hook):
+        hook = "தமிழில் விளக்கம்"
+    suffix = "| The One Techie Tamil"
+    if suffix.lower() in t.lower():
+        head = re.sub(r"\|\s*The One Techie Tamil\s*$", "", t, flags=re.IGNORECASE).strip(" |:-")
+        max_head = max(20, 95 - len(hook) - len(suffix) - 4)
+        if len(head) > max_head:
+            head = head[:max_head].rsplit(" ", 1)[0].rstrip(" |:-")
+        return f"{head} | {hook} {suffix}"
+    max_head = max(20, 95 - len(hook) - 3)
+    if len(t) > max_head:
+        t = t[:max_head].rsplit(" ", 1)[0].rstrip(" |:-")
+    return f"{t} | {hook}"
+
+
 def run_draft_stage(issue_number: int):
     title = os.environ.get("ISSUE_TITLE", "").strip()
     body = os.environ.get("ISSUE_BODY", "").strip()
@@ -3170,14 +3216,7 @@ def run_draft_stage(issue_number: int):
     script_tamil = expand_tamil_script_if_short(script_tamil, topic_input, ref_transcript)
     script_tamil = polish_tamil_literature_for_voiceover(script_tamil)
     script_tamil = clean_script_for_tts(script_tamil)
-    mandatory_intro = (
-        "எல்லாருக்கும் வணக்கம், The One Techie சேனலுக்கு உங்களை வரவேற்கிறேன்! "
-        "நம்ம சேனலைப் பார்க்கிற 80% பேர் இன்னும் சப்ஸ்கிரைப் பண்ணாமலேயே இருக்கீங்க. "
-        "நீங்க பண்ற ஒவ்வொரு சப்ஸ்கிரைபும் எங்களுக்குப் பெரிய உத்வேகத்தைக் கொடுக்கும். "
-        "சோ, ஒரு சப்ஸ்கிரைப் போட்டு நம்ம குடும்பத்துல இணைஞ்சிடுங்க!"
-    )
-    if "80% பேர் இன்னும் சப்ஸ்கிரைப்" not in script_tamil[:350]:
-        script_tamil = f"{mandatory_intro}\n\n{script_tamil}"
+    script_tamil = _insert_welcome_after_hook(script_tamil)
     word_count = len(script_tamil.split())
     est_sec = int(word_count * 0.72)
     est_min, est_rem = divmod(est_sec, 60)
@@ -3365,8 +3404,12 @@ def run_draft_stage(issue_number: int):
     all_prompts_block = "\n\n".join(all_prompt_lines)
     order_table_md = "\n".join(order_table_lines)
 
+    tamil_hook_val = plan.get("thumbnail_tamil_hook", "முழு உண்மை என்ன?")
     meta_payload = {
-        "title": plan.get("title", "UK & Tech Update in Tamil | The One Techie Tamil"),
+        "title": _ensure_tamil_title_signal(
+            plan.get("title", "UK & Tech Update | தமிழில் விளக்கம் | The One Techie Tamil"),
+            tamil_hook=tamil_hook_val,
+        ),
         "description": plan.get("description", ""),
         "tags": plan.get("tags", ["The One Techie Tamil", "Tamil", "UK Tamil"]),
         "thumbnail_left_text": plan.get("thumbnail_left_text", "NEW "),
@@ -4311,15 +4354,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
     # PART A: RENDER FULL 1080p STORY VIDEO (if target is 'all' or 'full')
     # =========================================================================
     if target in ("all", "full"):
-        mandatory_intro = (
-            "எல்லாருக்கும் வணக்கம், The One Techie சேனலுக்கு உங்களை வரவேற்கிறேன்! "
-            "நம்ம சேனலைப் பார்க்கிற 80% பேர் இன்னும் சப்ஸ்கிரைப் பண்ணாமலேயே இருக்கீங்க. "
-            "நீங்க பண்ற ஒவ்வொரு சப்ஸ்கிரைபும் எங்களுக்குப் பெரிய உத்வேகத்தைக் கொடுக்கும். "
-            "சோ, ஒரு சப்ஸ்கிரைப் போட்டு நம்ம குடும்பத்துல இணைஞ்சிடுங்க!"
-        )
         script_tamil = clean_script_for_tts(script_tamil)
-        if "80% பேர் இன்னும் சப்ஸ்கிரைப்" not in script_tamil[:350]:
-            script_tamil = f"{mandatory_intro}\n\n{script_tamil}"
+        script_tamil = _insert_welcome_after_hook(script_tamil)
         with open(script_path, "w", encoding="utf-8") as f:
             f.write(script_tamil)
 
@@ -4916,7 +4952,10 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         )
 
         yt_meta = {
-            "title": meta_payload["title"],
+            "title": _ensure_tamil_title_signal(
+                meta_payload["title"],
+                tamil_hook=meta_payload.get("thumbnail_tamil_hook", "தமிழில் விளக்கம்"),
+            ),
             "description": base_desc,
             "tags": base_tags,
             "categoryId": "25",
