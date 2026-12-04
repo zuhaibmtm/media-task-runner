@@ -4764,11 +4764,12 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 return f"£{m_pnd.group(1)}"
             return fallback_callout
 
-        # Clean Masked Host Cold Open (disc_end .. intro_end): zero synthetic behind-host text, IN THIS VIDEO pill only
+        # Quick-rotating Masked Host Cold Open (disc_end .. intro_end): 2.5s cuts across all 4 cameras, zero behind-host text
         cur_intro_t = disc_end
         intro_cut_idx = 0
-        while cur_intro_t < intro_end - 0.8:
-            cam_i = available_cams[intro_cut_idx % len(available_cams)]
+        host_beat_counter = 0
+        while cur_intro_t < intro_end - 0.6:
+            cam_i = available_cams[host_beat_counter % len(available_cams)]
             scene_entries.append(
                 _make_host_entry(
                     cur_intro_t,
@@ -4778,59 +4779,30 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     host_graphic=None,
                 )
             )
-            cur_intro_t = round(cur_intro_t + 4.0, 2)
+            host_beat_counter += 1
+            cur_intro_t = round(cur_intro_t + 2.5, 2)
             intro_cut_idx += 1
 
-        # Fetch real documentary photos from Wikimedia Commons (free $0.00 B-roll between Google Flow & Host cuts)
-        broll_dir = os.path.join(OUT_DIR, "cloud_broll_photos")
-        os.makedirs(broll_dir, exist_ok=True)
-        raw_broll_specs = list(meta_payload.get("broll_photos") or [])
-        if len(raw_broll_specs) < n_scenes:
-            for _sc in raw_scenes:
-                _ip = str(_sc.get("image_prompt") or "")
-                _core = _ip.split(":", 1)[-1] if ":" in _ip else _ip
-                _q_words = [w for w in re.findall(r"[A-Za-z0-9]+", _core) if w.lower() not in {"wide", "shot", "close", "cinematic", "photorealistic", "dramatic", "lighting", "camera", "motion", "footage", "realistic", "look", "with", "from", "into", "that", "this", "the", "and"}]
-                if _q_words:
-                    raw_broll_specs.append({"query": " ".join(_q_words[:5])})
-
-        doc_photos = []
-        for _bi, _bspec in enumerate(raw_broll_specs[:8]):
-            _bq = str(_bspec.get("query") or "").strip() if isinstance(_bspec, dict) else str(_bspec or "").strip()
-            if not _bq:
-                continue
-            _babs = os.path.join(broll_dir, f"doc_photo_{_bi + 1:02d}.jpg")
-            if _fetch_wikimedia_broll_photo(_bq, _babs):
-                doc_photos.append(f"output/cloud_broll_photos/doc_photo_{_bi + 1:02d}.jpg")
-        print(f"[✓] Prepared {len(doc_photos)} real Wikimedia documentary photo(s) for Ken Burns B-roll")
-
-        # Clean 3-Layer Documentary Body (Zero HyperFrames, Zero Repetitive Text Cards):
-        # 1) 6 Google Flow B-roll clips (clean full-frame + brief chapter stamp)
-        # 2) Clean 4-Camera Masked Host cuts (with spoken-word entity cutouts ONLY when named)
-        # 3) Real Wikimedia documentary photo B-roll with smooth Ken Burns motion
-        host_beat_counter = 0
-        photo_cursor = 0
-        doc_motions = ("zoom_in", "pan_right", "pan_left", "zoom_out")
-
+        # Flow-First Documentary Body:
+        # Most of the video (~85%) shows the 6 uploaded Google Flow clips (wide -> tight),
+        # punctuated by quick 2.5s (>=2s) rotating cuts across all 4 Masked Host cameras (zero KEY UPDATE text).
         for idx_sc in range(n_scenes):
             sc_st = scene_starts[idx_sc]
             next_boundary = outro_start if idx_sc == n_scenes - 1 else scene_starts[idx_sc + 1]
             slot_span = max(6.0, next_boundary - sc_st)
+            slot_end = round(sc_st + slot_span, 2)
 
-            # 1) Uploaded Google Flow B-roll clip (clean full-frame, zero callout card)
+            # 1) Primary Google Flow B-roll clip (wide + brief story-beat stamp)
             scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", False)})
 
-            flow_show_dur = min(13.5, slot_span * 0.44)
-            cur_t = round(sc_st + flow_show_dur, 2)
-            slot_end = round(sc_st + slot_span, 2)
-            sub_idx = 0
-
-            while cur_t < slot_end - 3.5:
-                rem_left = slot_end - cur_t
-                # 2) Clean Masked Host cut (rotating cam1..4, zero behind-host text cards)
-                host_dur = min(6.5, rem_left) if rem_left <= 9.0 else min(6.5, rem_left * 0.45)
-                if host_dur >= 3.0:
-                    cam_choice = available_cams[(host_beat_counter + 1) % len(available_cams)]
-                    crop_choice = "studio_wide" if ((idx_sc + sub_idx) % 2 == 0) else "studio_closeup"
+            if slot_span >= 14.0:
+                flow_show_dur = min(24.0, slot_span * 0.55)
+                cur_t = round(sc_st + flow_show_dur, 2)
+                sub_idx = 0
+                while cur_t < slot_end - 5.0:
+                    # 2) Quick 2.5s (min 2s) Mask Man cut rotating across all 4 cameras
+                    cam_choice = available_cams[host_beat_counter % len(available_cams)]
+                    crop_choice = "studio_wide" if (host_beat_counter % 2 == 0) else "studio_closeup"
                     scene_entries.append(
                         _make_host_entry(
                             cur_t,
@@ -4840,37 +4812,17 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         )
                     )
                     host_beat_counter += 1
-                    cur_t = round(cur_t + host_dur, 2)
+                    cur_t = round(cur_t + 2.5, 2)
 
-                rem_after_host = slot_end - cur_t
-                if rem_after_host >= 4.0:
-                    broll_dur = min(8.5, rem_after_host)
-                    if doc_photos:
-                        p_rel = doc_photos[photo_cursor % len(doc_photos)]
-                        photo_cursor += 1
-                        scene_entries.append({
-                            "start": cur_t,
-                            "kind": "scene_video",
-                            "image": p_rel,
-                            "video": "",
-                            "motion": doc_motions[(idx_sc + sub_idx) % len(doc_motions)],
-                            "crop_mode": "wide",
-                            "stamp": "",
-                            "callout": "",
-                        })
-                    else:
-                        cam_alt = available_cams[(host_beat_counter + 1) % len(available_cams)]
-                        scene_entries.append(
-                            _make_host_entry(
-                                cur_t,
-                                cam_num=cam_alt,
-                                crop_mode="studio_closeup" if (sub_idx % 2 == 0) else "studio_wide",
-                                host_graphic=None,
-                            )
-                        )
-                        host_beat_counter += 1
-                    cur_t = round(cur_t + broll_dur, 2)
-                sub_idx += 1
+                    rem_left = slot_end - cur_t
+                    if rem_left >= 2.5:
+                        # 3) Back to Google Flow clip (tight / alternate motion)
+                        scene_entries.append({"start": cur_t, **_sc_item(idx_sc, "tight", False)})
+                        if rem_left > 24.0:
+                            cur_t = round(cur_t + min(20.0, rem_left - 5.0), 2)
+                        else:
+                            break
+                    sub_idx += 1
 
         # Outro: Clean Mask Man wrap-up + single SUBSCRIBE CTA
         hw_dur = min(4.0, outro_total * 0.50)

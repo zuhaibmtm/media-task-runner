@@ -1292,20 +1292,23 @@ def render_behind_host_layer(
         )
     else:
         cutouts_list = host_graphic.get("cutouts") or []
-        has_right_cutout = any(
-            co.get("side", "left") == "right" and float(co.get("offset", 0.0)) <= elapsed <= float(co.get("offset", 0.0)) + float(co.get("dur", 3.2))
-            for co in cutouts_list
-        )
-        out_rgb = render_behind_host_big_stat(
-            base_rgb,
-            elapsed,
-            big_text=title or "KEY UPDATE",
-            sub_text="__HIDE_RIGHT__" if has_right_cutout else sub,
-            accent_color=tuple(host_graphic.get("color", (239, 68, 68))),
-            host_cam=host_cam,
-            w=w,
-            h=h,
-        )
+        if not title:
+            out_rgb = base_rgb
+        else:
+            has_right_cutout = any(
+                co.get("side", "left") == "right" and float(co.get("offset", 0.0)) <= elapsed <= float(co.get("offset", 0.0)) + float(co.get("dur", 3.2))
+                for co in cutouts_list
+            )
+            out_rgb = render_behind_host_big_stat(
+                base_rgb,
+                elapsed,
+                big_text=title,
+                sub_text="__HIDE_RIGHT__" if has_right_cutout else sub,
+                accent_color=tuple(host_graphic.get("color", (239, 68, 68))),
+                host_cam=host_cam,
+                w=w,
+                h=h,
+            )
 
     cutouts = host_graphic.get("cutouts") or []
     if cutouts:
