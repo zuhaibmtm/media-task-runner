@@ -3076,12 +3076,12 @@ def _match_spoken_callout_and_beat(
             best_score = score
             best_idx = k
 
-    # If even the best candidate has a conflicting number (best_score < 0), avoid mismatched callout text
-    if best_score < 0:
-        safe_label = def_stamp.split("•")[-1].strip() if "•" in def_stamp else itv_tag
-        if safe_label.upper() in ("MAIN DATA", "RULE CHANGE", "IMPACT & METRICS", "THRESHOLD / AFFECTED", "INVESTIGATION & CRISIS", "ACTION PLAN & ALTERNATIVES"):
+    # If best_score <= 2 (zero spoken word/number overlap, only default +2), avoid forcing an unrelated callout
+    if best_score <= 2:
+        safe_label = def_stamp.split("•")[-1].strip() if "•" in def_stamp else def_stamp
+        if not safe_label or _TEMPLATE_STAMP_RE.search(safe_label):
             safe_label = itv_tag
-        return safe_label, {}, def_stamp, default_idx
+        return safe_label, def_beat, def_stamp, default_idx
 
     matched_fc = str(fact_callouts[best_idx]) if best_idx < len(fact_callouts) else def_callout
     matched_beat = host_beats[best_idx] if (best_idx < len(host_beats) and isinstance(host_beats[best_idx], dict)) else def_beat
@@ -4152,19 +4152,11 @@ def _find_script_synced_scene_starts(
     mid_host_end: float,
     outro_start: float,
 ) -> list:
-    """Anchor each of the 6 Google Flow scene videos to the exact spoken timestamp where its topic is discussed."""
+    """Anchor each of the 6 Google Flow scene videos evenly & chronologically to spoken script timestamps."""
     n_scenes = len(raw_scenes)
-    # Default evenly-spaced fallback anchors across Part 1 (Scenes 1..3) and Part 2 (Scenes 4..6)
-    p1_span = max(12.0, mid_anchor - intro_end)
-    p2_span = max(12.0, outro_start - mid_host_end)
-    default_starts = [
-        intro_end,
-        intro_end + p1_span * 0.34,
-        intro_end + p1_span * 0.68,
-        mid_host_end,
-        mid_host_end + p2_span * 0.34,
-        mid_host_end + p2_span * 0.68,
-    ][:n_scenes]
+    total_span = max(24.0, outro_start - intro_end)
+    step = total_span / max(1, n_scenes)
+    default_starts = [intro_end + i * step for i in range(n_scenes)]
 
     if not aligned_words and not tts_chunks:
         return [round(t, 2) for t in default_starts]
@@ -4257,9 +4249,9 @@ def _find_script_synced_scene_starts(
             continue
 
         rem_scenes = n_scenes - i
-        min_t = last_t + 18.0
-        # Reserve enough room for all remaining scenes before outro_start
-        max_t = min(default_starts[i] + 42.0, outro_start - rem_scenes * 24.0)
+        min_step = max(16.0, step * 0.55)
+        min_t = max(last_t + min_step, default_starts[i] - step * 0.40)
+        max_t = min(default_starts[i] + step * 0.40, outro_start - rem_scenes * min_step)
         if min_t >= max_t:
             anchored[i] = round(max(last_t + 14.0, default_starts[i]), 2)
             last_t = anchored[i]
@@ -4269,9 +4261,6 @@ def _find_script_synced_scene_starts(
         best_t = None
         best_score = 0
         for w_t, w_txt in windows:
-            # Skip matching right before or inside the mid-video subscribe bumper window itself
-            if (mid_anchor - 16.0) <= w_t < (mid_host_end - 1.0):
-                continue
             if min_t <= w_t <= max_t:
                 score = sum(2 if (kw.isdigit() or "%" in kw or "£" in kw) else 1 for kw in kws if kw in w_txt)
                 if score > best_score:
@@ -4280,18 +4269,18 @@ def _find_script_synced_scene_starts(
                     if score >= 3:
                         break
 
-        if best_t is not None and best_score >= 1:
-            # Snap to paragraph start if a paragraph begins within 5.5 seconds of the matched sentence
+        if best_t is not None and best_score >= 2:
             for pst in para_starts:
                 if min_t <= pst <= max_t and abs(pst - best_t) <= 5.5:
                     best_t = pst
                     break
             anchored[i] = round(best_t, 2)
         else:
-            # Snap to the nearest paragraph start in [min_t, max_t] if available
-            cand_paras = [pst for pst in para_starts if min_t <= pst <= max_t and not ((mid_anchor - 2.0) <= pst < (mid_host_end - 1.0))]
+            # Snap to the paragraph start closest to the proportional beat default_starts[i]
+            cand_paras = [pst for pst in para_starts if min_t <= pst <= max_t]
             if cand_paras:
-                anchored[i] = round(cand_paras[0], 2)
+                nearest_p = min(cand_paras, key=lambda p: abs(p - default_starts[i]))
+                anchored[i] = round(nearest_p, 2)
             else:
                 anchored[i] = round(max(min_t, min(max_t, default_starts[i])), 2)
         last_t = anchored[i]
@@ -4660,10 +4649,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 "callout": str(fact_callouts[idx_sc])[:38] if with_callout else "",
             }
 
-        # Anchor each of the 6 Google Flow scene videos directly to the spoken script timestamps
-        raw_scenes, base_scene_videos, base_scene_images = _reorder_scenes_by_spoken_time(
-            raw_scenes, base_scene_videos, base_scene_images, aligned_story_words or [], speech_delay, fact_callouts=fact_callouts
-        )
+        # Keep the 6 Google Flow scene videos in exact chronological upload order (1..6) matching fact_callouts & host_beats
         tts_chunks_for_sync = _load_tts_chunks_or_default(script_tamil, voice_dur, mp3_path + ".chunks.json")
         scene_starts = _find_script_synced_scene_starts(
             raw_scenes,
