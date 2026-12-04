@@ -4783,9 +4783,24 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             cur_intro_t = round(cur_intro_t + 2.5, 2)
             intro_cut_idx += 1
 
-        # Flow-First Documentary Body:
-        # Most of the video (~85%) shows the 6 uploaded Google Flow clips (wide -> tight),
-        # punctuated by quick 2.5s (>=2s) rotating cuts across all 4 Masked Host cameras (zero KEY UPDATE text).
+        motion_clips_dir = os.path.join(OUT_DIR, "cloud_motion_clips")
+        os.makedirs(motion_clips_dir, exist_ok=True)
+        try:
+            from motion_templates.render_motion_clip import render_hyperframes_clip
+        except Exception:
+            render_hyperframes_clip = None
+        visual_hf_styles = [
+            "visual_orbit_3d",
+            "visual_red_string_board",
+            "visual_radar_network",
+            "visual_filmstrip_3d",
+            "visual_magnify_sweep",
+        ]
+        hf_pending_tasks = []
+
+        # Flow-First + Zero-Text Visual HyperFrames Documentary Body:
+        # 6 uploaded Google Flow clips + quick 2.5s rotating cuts across all 4 Masked Host cameras
+        # + 3.8s pure-visual 3D HyperFrames (zero text, zero repeating words).
         for idx_sc in range(n_scenes):
             sc_st = scene_starts[idx_sc]
             next_boundary = outro_start if idx_sc == n_scenes - 1 else scene_starts[idx_sc + 1]
@@ -4796,7 +4811,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", False)})
 
             if slot_span >= 14.0:
-                flow_show_dur = min(24.0, slot_span * 0.55)
+                flow_show_dur = min(22.0, slot_span * 0.48)
                 cur_t = round(sc_st + flow_show_dur, 2)
                 sub_idx = 0
                 while cur_t < slot_end - 5.0:
@@ -4814,15 +4829,62 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     host_beat_counter += 1
                     cur_t = round(cur_t + 2.5, 2)
 
+                    # 3) Zero-Text Visual HyperFrame (3.8s) on the first break of each scene
+                    if sub_idx == 0 and render_hyperframes_clip and (slot_end - cur_t) >= 7.5:
+                        hf_style = visual_hf_styles[idx_sc % len(visual_hf_styles)]
+                        hf_rel = f"output/cloud_motion_clips/visual_{idx_sc + 1:02d}.mp4"
+                        hf_abs = os.path.join(ROOT, hf_rel)
+                        img_pool = [
+                            os.path.join(ROOT, base_scene_images[(idx_sc + off) % len(base_scene_images)])
+                            for off in range(min(4, len(base_scene_images)))
+                        ]
+                        entry_idx = len(scene_entries)
+                        scene_entries.append({"start": cur_t, **_sc_item(idx_sc, "tight", False)})
+                        hf_pending_tasks.append({
+                            "entry_idx": entry_idx,
+                            "cur_t": cur_t,
+                            "hc_idx": idx_sc,
+                            "hf_style": hf_style,
+                            "hf_cfg": {"images": img_pool},
+                            "hf_abs": hf_abs,
+                            "hf_rel": hf_rel,
+                        })
+                        cur_t = round(cur_t + 3.8, 2)
+
                     rem_left = slot_end - cur_t
                     if rem_left >= 2.5:
-                        # 3) Back to Google Flow clip (tight / alternate motion)
+                        # 4) Back to Google Flow clip (tight / alternate motion)
                         scene_entries.append({"start": cur_t, **_sc_item(idx_sc, "tight", False)})
-                        if rem_left > 24.0:
-                            cur_t = round(cur_t + min(20.0, rem_left - 5.0), 2)
+                        if rem_left > 22.0:
+                            cur_t = round(cur_t + min(18.0, rem_left - 5.0), 2)
                         else:
                             break
                     sub_idx += 1
+
+        if hf_pending_tasks and render_hyperframes_clip:
+            from concurrent.futures import ThreadPoolExecutor as _HFThreadPool
+            print(f"Rendering {len(hf_pending_tasks)} Zero-Text Visual HyperFrames in parallel (2 workers)...")
+
+            def _run_hf_task(ht):
+                ok = bool(render_hyperframes_clip(ht["hf_style"], ht["hf_cfg"], ht["hf_abs"], duration=3.8))
+                return ht, ok
+
+            with _HFThreadPool(max_workers=2) as _hf_pool:
+                for ht, ok in _hf_pool.map(_run_hf_task, hf_pending_tasks):
+                    if ok:
+                        print(f"[✓] Rendered Zero-Text HyperFrame {ht['hf_style']} -> {ht['hf_rel']}")
+                        scene_entries[ht["entry_idx"]] = {
+                            "start": ht["cur_t"],
+                            "kind": "scene_video",
+                            "image": base_scene_images[ht["hc_idx"]] if ht["hc_idx"] < len(base_scene_images) else "",
+                            "video": ht["hf_rel"],
+                            "motion": "zoom_in",
+                            "crop_mode": "wide",
+                            "stamp": "",
+                            "callout": "",
+                        }
+                    else:
+                        print(f"Note: Visual HyperFrame {ht['hf_style']} skipped; keeping tight Google Flow B-roll.")
 
         # Outro: Clean Mask Man wrap-up + single SUBSCRIBE CTA
         hw_dur = min(4.0, outro_total * 0.50)

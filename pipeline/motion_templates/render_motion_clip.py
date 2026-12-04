@@ -697,6 +697,242 @@ def _build_countdown_checklist_html(cfg: dict, dur: float, w: int = 1920, h: int
     return _wrap_index_html(dur, w, h), scene
 
 
+def _gather_visual_uris(cfg: dict, count: int = 4) -> list:
+    """Return `count` image data URIs from cfg['images'] / portrait_path (zero text)."""
+    uris = []
+    for p in (cfg.get("images") or []):
+        u = _img_to_data_uri(str(p or ""))
+        if u:
+            uris.append(u)
+    if not uris and cfg.get("portrait_path"):
+        u = _img_to_data_uri(str(cfg["portrait_path"]))
+        if u:
+            uris.append(u)
+    if not uris:
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0f172a"/><stop offset="100%" stop-color="#1e293b"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/></svg>'
+        uris.append("data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode("ascii"))
+    while len(uris) < count:
+        uris.append(uris[len(uris) % len(uris)])
+    return uris[:count]
+
+
+def _build_visual_orbit_3d_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Zero-Text Visual 1: 3D rotating floating glassmorphic photo frames with cyan/amber rim glow."""
+    imgs = _gather_visual_uris(cfg, 3)
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 42%, #0f1f3d 0%, #060a14 70%, #02040a 100%); }}
+#grid {{ position: absolute; inset: -100px; background-image: linear-gradient(rgba(56,189,248,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(56,189,248,0.08) 1px, transparent 1px); background-size: 72px 72px; transform: perspective(900px) rotateX(62deg) translateY(260px); opacity: 0.65; }}
+#stage {{ position: absolute; inset: 0; perspective: 1500px; transform-style: preserve-3d; display: flex; align-items: center; justify-content: center; gap: 48px; }}
+.card {{ width: 520px; height: 340px; border-radius: 20px; overflow: hidden; position: relative; background: #0f172a; border: 3px solid rgba(56,189,248,0.75); box-shadow: 0 32px 70px rgba(0,0,0,0.85), 0 0 36px rgba(56,189,248,0.28); transform-style: preserve-3d; }}
+.card.mid {{ width: 620px; height: 400px; border-color: rgba(251,191,36,0.88); box-shadow: 0 38px 90px rgba(0,0,0,0.92), 0 0 46px rgba(251,191,36,0.32); }}
+.card img {{ width: 100%; height: 100%; object-fit: cover; }}
+.sheen {{ position: absolute; inset: 0; background: linear-gradient(125deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 45%); pointer-events: none; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="grid"></div>
+    <div id="stage">
+      <div class="card" id="c1"><img src="{imgs[0]}" /><div class="sheen"></div></div>
+      <div class="card mid" id="c2"><img src="{imgs[1]}" /><div class="sheen"></div></div>
+      <div class="card" id="c3"><img src="{imgs[2]}" /><div class="sheen"></div></div>
+    </div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#c1", {{ rotationY: -45, x: -160, z: -180, opacity: 0 }}, {{ rotationY: 22, x: 0, z: -60, opacity: 1, duration: 0.9, ease: "power3.out" }}, 0);
+      tl.fromTo("#c2", {{ rotationY: 25, scale: 0.78, y: 70, opacity: 0 }}, {{ rotationY: -6, scale: 1.0, y: 0, opacity: 1, duration: 0.95, ease: "power3.out" }}, 0.1);
+      tl.fromTo("#c3", {{ rotationY: 48, x: 160, z: -180, opacity: 0 }}, {{ rotationY: -24, x: 0, z: -60, opacity: 1, duration: 0.9, ease: "power3.out" }}, 0.15);
+      tl.to("#c1", {{ rotationY: 8, y: -18, duration: DUR - 1.0, ease: "sine.inOut" }}, 0.95);
+      tl.to("#c2", {{ rotationY: 10, scale: 1.07, duration: DUR - 1.0, ease: "sine.inOut" }}, 0.95);
+      tl.to("#c3", {{ rotationY: -10, y: 18, duration: DUR - 1.0, ease: "sine.inOut" }}, 0.95);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_visual_filmstrip_3d_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Zero-Text Visual 2: Angled 3D cinema filmstrip of real scene frames gliding across the screen."""
+    imgs = _gather_visual_uris(cfg, 4)
+    frames_html = "\n".join(f'<div class="cell"><img src="{u}" /></div>' for u in imgs)
+    holes_html = "".join('<span class="hole"></span>' for _ in range(28))
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 50%, #172554 0%, #050811 75%); perspective: 1400px; }}
+#strip {{ position: absolute; left: -120px; top: 240px; display: flex; gap: 28px; padding: 48px 36px; background: rgba(15,23,42,0.95); border-top: 4px solid #38bdf8; border-bottom: 4px solid #fbbf24; box-shadow: 0 40px 100px rgba(0,0,0,0.9); transform: rotateY(-12deg) rotateZ(-4deg); transform-style: preserve-3d; }}
+.cell {{ width: 580px; height: 420px; border-radius: 12px; overflow: hidden; border: 2px solid rgba(248,250,252,0.22); flex-shrink: 0; }}
+.cell img {{ width: 100%; height: 100%; object-fit: cover; }}
+.perf {{ position: absolute; left: 0; right: 0; height: 18px; display: flex; justify-content: space-around; pointer-events: none; }}
+.perf.top {{ top: 14px; }}
+.perf.bot {{ bottom: 14px; }}
+.hole {{ width: 26px; height: 14px; border-radius: 4px; background: #020617; border: 1px solid rgba(148,163,184,0.35); }}
+#beam {{ position: absolute; inset: 0; background: linear-gradient(110deg, rgba(56,189,248,0) 35%, rgba(251,191,36,0.16) 50%, rgba(56,189,248,0) 65%); pointer-events: none; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="strip">
+      <div class="perf top">{holes_html}</div>
+      {frames_html}
+      <div class="perf bot">{holes_html}</div>
+    </div>
+    <div id="beam"></div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#strip", {{ x: 180, rotationY: -18, rotationZ: -6, scale: 0.92 }}, {{ x: -720, rotationY: 12, rotationZ: -2, scale: 1.04, duration: DUR, ease: "sine.inOut" }}, 0);
+      tl.fromTo("#beam", {{ x: -600 }}, {{ x: 700, duration: DUR, ease: "none" }}, 0);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_visual_red_string_board_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Zero-Text Visual 3: Pure-visual detective corkboard with brass-pinned photos & animated red threads."""
+    imgs = _gather_visual_uris(cfg, 4)
+    k = dur / 4.0
+    pins = [[330, 175], [960, 165], [1480, 260], [640, 620], [1220, 660]]
+    strings = [[0, 1, 0.3], [1, 2, 0.7], [0, 3, 1.1], [3, 4, 1.5], [1, 4, 1.9], [2, 4, 2.2]]
+    strings_svg = "\n".join(
+        f'<path id="rs{i}" class="rstr" pathLength="1" d="M{pins[a][0]} {pins[a][1]} Q{(pins[a][0]+pins[b][0])//2} {(pins[a][1]+pins[b][1])//2 + 36} {pins[b][0]} {pins[b][1]}"/>'
+        for i, (a, b, _) in enumerate(strings)
+    )
+    pins_html = "\n".join(f'<div class="bpin" style="left:{px-12}px;top:{py-12}px"></div>' for px, py in pins)
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: #0c0907; perspective: 1300px; }}
+#board {{ position: absolute; inset: -40px; background: radial-gradient(circle at 50% 45%, #5c432c 0%, #2a1d13 65%, #0c0806 100%); transform-style: preserve-3d; }}
+.pframe {{ position: absolute; width: 410px; height: 290px; padding: 14px 14px 34px; background: #f3efe6; box-shadow: 0 22px 45px rgba(0,0,0,0.65); }}
+.pframe img {{ width: 100%; height: 100%; object-fit: cover; }}
+#p1 {{ left: 160px; top: 150px; transform: rotate(-4deg); }}
+#p2 {{ left: 770px; top: 130px; transform: rotate(3deg); }}
+#p3 {{ left: 1300px; top: 220px; transform: rotate(-3deg); }}
+#p4 {{ left: 460px; top: 550px; transform: rotate(2.5deg); }}
+#rsvg {{ position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }}
+.rstr {{ fill: none; stroke: #dc2626; stroke-width: 5; stroke-linecap: round; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.6)); stroke-dasharray: 1; stroke-dashoffset: 1; }}
+.bpin {{ position: absolute; width: 24px; height: 24px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fde047, #b45309); box-shadow: 0 4px 10px rgba(0,0,0,0.75); }}
+#spot {{ position: absolute; inset: 0; background: radial-gradient(circle at 50% 45%, rgba(255,230,180,0.12) 0%, rgba(0,0,0,0.62) 85%); pointer-events: none; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="board">
+      <div class="pframe" id="p1"><img src="{imgs[0]}" /></div>
+      <div class="pframe" id="p2"><img src="{imgs[1]}" /></div>
+      <div class="pframe" id="p3"><img src="{imgs[2]}" /></div>
+      <div class="pframe" id="p4"><img src="{imgs[3]}" /></div>
+      <svg id="rsvg" viewBox="0 0 {w} {h}">{strings_svg}</svg>
+      {pins_html}
+    </div>
+    <div id="spot"></div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#board", {{ scale: 1.18, x: -90, y: -40, rotationZ: -2 }}, {{ scale: 1.0, x: 40, y: 15, rotationZ: 1.5, duration: DUR, ease: "sine.inOut" }}, 0);
+      {"".join(f'tl.to("#rs{i}", {{ strokeDashoffset: 0, duration: 0.55, ease: "power2.out" }}, {round(t0 * k, 3)});' for i, (_, _, t0) in enumerate(strings))}
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_visual_radar_network_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Zero-Text Visual 4: Tactical radar sweep, pulsing rings & 3 glowing photo nodes linked by arcs."""
+    imgs = _gather_visual_uris(cfg, 3)
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 50%, #0b1930 0%, #030712 80%); }}
+#mgrid {{ position: absolute; inset: 0; background-image: linear-gradient(rgba(56,189,248,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(56,189,248,0.08) 1px, transparent 1px); background-size: 64px 64px; }}
+.ring {{ position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid rgba(56,189,248,0.32); }}
+#r1 {{ width: 380px; height: 380px; }}
+#r2 {{ width: 680px; height: 680px; border-color: rgba(251,191,36,0.28); }}
+#r3 {{ width: 980px; height: 980px; }}
+#sweep {{ position: absolute; left: 50%; top: 50%; width: 980px; height: 980px; transform: translate(-50%, -50%); border-radius: 50%; background: conic-gradient(from 0deg, rgba(56,189,248,0.28) 0deg, rgba(56,189,248,0) 65deg); }}
+#arcs {{ position: absolute; inset: 0; width: 100%; height: 100%; }}
+.arc {{ fill: none; stroke: #fbbf24; stroke-width: 4; stroke-dasharray: 1; stroke-dashoffset: 1; filter: drop-shadow(0 0 10px #fbbf24); }}
+.node {{ position: absolute; width: 220px; height: 220px; border-radius: 50%; overflow: hidden; border: 4px solid #38bdf8; box-shadow: 0 0 38px rgba(56,189,248,0.55); transform: scale(0.75); opacity: 0; }}
+.node img {{ width: 100%; height: 100%; object-fit: cover; }}
+#n1 {{ left: 320px; top: 240px; }}
+#n2 {{ left: 850px; top: 430px; border-color: #fbbf24; box-shadow: 0 0 42px rgba(251,191,36,0.6); }}
+#n3 {{ left: 1360px; top: 220px; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="mgrid"></div>
+    <div class="ring" id="r1"></div><div class="ring" id="r2"></div><div class="ring" id="r3"></div>
+    <div id="sweep"></div>
+    <svg id="arcs" viewBox="0 0 {w} {h}">
+      <path id="a1" class="arc" pathLength="1" d="M 430 350 Q 680 180 960 540" />
+      <path id="a2" class="arc" pathLength="1" d="M 960 540 Q 1220 220 1470 330" />
+    </svg>
+    <div class="node" id="n1"><img src="{imgs[0]}" /></div>
+    <div class="node" id="n2"><img src="{imgs[1]}" /></div>
+    <div class="node" id="n3"><img src="{imgs[2]}" /></div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.to("#sweep", {{ rotation: 360, duration: DUR, ease: "none" }}, 0);
+      tl.fromTo(["#r1", "#r2", "#r3"], {{ scale: 0.85, opacity: 0.35 }}, {{ scale: 1.08, opacity: 0.85, stagger: 0.15, duration: DUR, ease: "sine.inOut" }}, 0);
+      tl.to("#n1", {{ scale: 1.0, opacity: 1, duration: 0.5, ease: "back.out(1.6)" }}, 0.15);
+      tl.to("#a1", {{ strokeDashoffset: 0, duration: 0.75, ease: "power2.out" }}, 0.45);
+      tl.to("#n2", {{ scale: 1.08, opacity: 1, duration: 0.5, ease: "back.out(1.6)" }}, 0.85);
+      tl.to("#a2", {{ strokeDashoffset: 0, duration: 0.75, ease: "power2.out" }}, 1.15);
+      tl.to("#n3", {{ scale: 1.0, opacity: 1, duration: 0.5, ease: "back.out(1.6)" }}, 1.5);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_visual_magnify_sweep_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Zero-Text Visual 5: 3D angled photo frame with sweeping magnifying lens & warm rim light."""
+    imgs = _gather_visual_uris(cfg, 2)
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 45%, #1e293b 0%, #050811 78%); perspective: 1400px; }}
+#frame {{ position: absolute; left: 260px; top: 140px; width: 1400px; height: 800px; border-radius: 22px; overflow: hidden; border: 3px solid rgba(251,191,36,0.55); box-shadow: 0 40px 100px rgba(0,0,0,0.88); }}
+#frame img {{ width: 100%; height: 100%; object-fit: cover; filter: brightness(0.75) contrast(1.08); }}
+#lens {{ position: absolute; left: 420px; top: 280px; width: 340px; height: 340px; border-radius: 50%; overflow: hidden; border: 6px solid #38bdf8; box-shadow: 0 20px 60px rgba(0,0,0,0.85), 0 0 36px rgba(56,189,248,0.5); }}
+#lens img {{ width: 1400px; height: 800px; object-fit: cover; transform: scale(1.22); }}
+#sweep {{ position: absolute; inset: 0; background: linear-gradient(120deg, rgba(255,255,255,0) 35%, rgba(251,191,36,0.18) 50%, rgba(255,255,255,0) 65%); pointer-events: none; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="frame"><img src="{imgs[0]}" /></div>
+    <div id="lens"><img src="{imgs[1]}" /></div>
+    <div id="sweep"></div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#frame", {{ rotationY: -10, scale: 0.94 }}, {{ rotationY: 6, scale: 1.03, duration: DUR, ease: "sine.inOut" }}, 0);
+      tl.fromTo("#lens", {{ x: -80, y: 60, scale: 0.85 }}, {{ x: 680, y: -40, scale: 1.08, duration: DUR, ease: "power1.inOut" }}, 0);
+      tl.fromTo("#sweep", {{ x: -800 }}, {{ x: 800, duration: DUR, ease: "none" }}, 0);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
 def _find_ffmpeg_bin_dir(work_dir: str) -> str:
     bin_dir = os.path.join(work_dir, "_bin")
     os.makedirs(bin_dir, exist_ok=True)
@@ -744,7 +980,17 @@ def render_hyperframes_clip(
         with open(os.path.join(work_dir, "hyperframes.json"), "w", encoding="utf-8") as f:
             json.dump({"paths": {"blocks": "compositions", "components": "compositions/components", "assets": "assets"}}, f)
 
-        if style == "kinetic_compare":
+        if style == "visual_orbit_3d":
+            index_html, scene_html = _build_visual_orbit_3d_html(cfg, dur, width, height)
+        elif style == "visual_filmstrip_3d":
+            index_html, scene_html = _build_visual_filmstrip_3d_html(cfg, dur, width, height)
+        elif style == "visual_red_string_board":
+            index_html, scene_html = _build_visual_red_string_board_html(cfg, dur, width, height)
+        elif style == "visual_radar_network":
+            index_html, scene_html = _build_visual_radar_network_html(cfg, dur, width, height)
+        elif style == "visual_magnify_sweep":
+            index_html, scene_html = _build_visual_magnify_sweep_html(cfg, dur, width, height)
+        elif style == "kinetic_compare":
             index_html, scene_html = _build_kinetic_compare_html(cfg, dur, width, height)
         elif style == "headline_slam":
             index_html, scene_html = _build_headline_slam_html(cfg, dur, width, height)
