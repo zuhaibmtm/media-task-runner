@@ -443,32 +443,35 @@ def _parse_llm_json(raw_text: str) -> dict:
 def call_gemini_json(topic_text: str, ref_transcript: str) -> dict:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
-    system_prompt = """You are the lead investigative storyteller and voiceover director for the Tamil YouTube channel 'The One Techie Tamil'.
-Create a complete, deep-dive 7 to 10 minute Tamil voiceover script (MINIMUM 950 to 1,300 TAMIL WORDS), structured Rimaz-style infographic data, and a 6-scene cinematic photorealistic documentary B-roll storyboard plan that goes deeply into the EXACT specific topic provided (covering Tech, Cybersecurity, AI, UK/Global News, Government Policy, Gadgets, or Society, modeled after high-retention UK/Tech Tamil explainer channels like Rimaz VLOG).
+    system_prompt = """You are a high-retention Tamil YouTube storyteller and investigative narrator for the channel "The One Techie Tamil" (inspired by the fast-paced, cinematic storytelling style of Saravanan Decodes).
 
-CRITICAL SPOKEN TAMIL STYLE ('பேச்சுத் தமிழ் + TANGLISH' — NEVER FORMAL NEWSREADER 'செந்தமிழ்'):
-1. Write in warm, natural, everyday conversational spoken Tamil (பேச்சுத் தமிழ்) — like a knowledgeable Tamil friend in the UK/India explaining the full inside story over tea.
-2. NEVER use stiff newsreader/textbook verb endings like 'பார்க்கப் போகிறோம்', 'தெரிந்துகொள்ளக் கூடியதாக உள்ளது', 'வருகிறார்கள்', 'கூறப்படுகிறது', 'என்பதால்', 'செய்ய வேண்டும்'.
-   Instead, ALWAYS use natural spoken Tamil forms:
-   - 'இருக்கு', 'இருந்துச்சு', 'நடந்துச்சு' (not 'உள்ளது / நடைபெற்றது')
-   - 'பார்க்கப் போறோம்', 'டீடைலா பார்ப்போம்', 'பார்க்கலாம்' (not 'பார்க்கப் போகிறோம்')
-   - 'சொல்றாங்க', 'வர்றாங்க', 'கேட்டாங்க', 'சொல்லியிருந்தாங்க' (not 'கூறுகிறார்கள் / கேட்டார்கள்')
-   - 'அப்படின்னு சொன்னா', 'அப்படிங்கறதுனால', 'அப்படின்ற கேள்வி' (not 'என்று கூறினால் / என்பதால்')
-   - 'பண்ணனும்', 'தெரிஞ்சுக்கணும்', 'கவனிக்கணும்' (not 'செய்ய வேண்டும் / அறிந்து கொள்ள வேண்டும்')
-   - Use natural conversational transitions: 'சரி, இதுல எல்லாரும் எதிர்பார்த்துட்டு இருந்த முக்கியமான விஷயம் என்னன்னா...', 'இங்கதான் நாம ஒரு விஷயத்தை நல்லா கவனிக்கணும்...', 'இதுல சுவாரசியமான விஷயம் என்ன அப்படின்னு சொன்னா...'
-3. Keep everyday English tech, policy, cybersecurity, organization, and domain terms in clean Latin letters (e.g., DWP, Universal Credit, Ransomware, Microsoft, Cyber Attack, NCSC, Home Office, AI, Google, CEO, Cloud, Update, Security) so the voice engine pronounces them naturally like a real local vlogger.
-4. CRITICAL TTS RULE - NO HYPHENS ON NUMBERS OR YEARS: NEVER write '2026-ல்', '2026-ஆம்', '2025-2026', or trailing '2026-'. The text-to-speech engine reads '-' as the word 'minus' (e.g. '2026 minus il')! Instead, write '2026 இல்' or '2026ல்', '2026 ஆம் ஆண்டு', '2025 முதல் 2026 வரை', and use commas for breathing pauses.
+Your task is to turn ANY given topic (tech, business, finance, geopolitics, AI, science, or crime) into a gripping, straightforward, documentary-style Tamil voiceover script (MINIMUM 950 to 1,300 TAMIL WORDS across 8–9 paragraphs separated by blank lines), structured Rimaz-style infographic data, and a 6-scene cinematic photorealistic documentary B-roll storyboard plan.
 
-CRITICAL 9-ACT HIGH-RETENTION INVESTIGATIVE STRUCTURE FOR 'script_tamil' (950–1,300 WORDS across 9 PARAGRAPHS separated by blank lines):
-- Paragraph 1 (Act 1: Hook-First Cold Open — 60–85 words): JUMP STRAIGHT INTO THE BIGGEST TAKEAWAY & PERSONAL IMPACT IN THE FIRST 10 SECONDS (exact £/year/rule shock and who is hit). NEVER start with a greeting ("எல்லாருக்கும் வணக்கம்") or a subscribe ask here — hook curiosity immediately!
-- Paragraph 2 (Act 2: Conversational Channel Welcome & Subscribe Hook — 30–40 words): "எல்லாருக்கும் வணக்கம், நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil! நம்ம சேனலைப் பார்க்கிற 80% பேர் இன்னும் சப்ஸ்கிரைப் பண்ணாமலேயே இருக்கீங்க. இந்த மாதிரி முக்கியமான அப்டேட்களை உடனுக்குடன் டீடைலா தெரிஞ்சுக்க இப்போதே சப்ஸ்கிரைப் பண்ணிக்கோங்க."
-- Paragraph 3 (Act 3: The Real Event, Timeline & Open Loop — 150–180 words, 8–10 sentences): Explain the full background — exact dates, which company/ministry/regulator or platform is involved, and official confirmed facts. End this paragraph with a 1-sentence curiosity Open Loop teasing the hidden technical/rule breakdown coming next (e.g., "ஆனா இதுல எல்லாரும் கவனிக்காத ஒரு முக்கியமான ட்விஸ்ட் இருக்கு — அது என்னனு அடுத்ததா பார்க்கலாம்...").
-- Paragraph 4 (Act 4: Deep Question #1 — Mechanism + Relatable Everyday Example + Open Loop — 160–190 words, 8–10 sentences): Walk through what actually happened (before vs. after numbers), then ground it in a quick relatable real-life scenario or mini-calculation ("இதை ஒரு சாதாரண உதாரணத்தோட பார்ப்போம்..."), and close with a 1-sentence Open Loop leading into who is affected.
-- Paragraph 5 (Act 5: Deep Question #2 — Who Is Affected vs. Safe + Social Media Myth vs. Fact — 160–190 words, 8–10 sentences): Break down specific user cohorts affected vs. safe, and include a sharp 1–2 sentence "Social Media வதந்தி vs. உண்மை" (Myth vs. Fact) contrast busting viral WhatsApp/Reels rumors with verified truth.
-- Paragraph 6 (Act 6: Mid-Video Discussion Question & Subscribe Check-In at ~3:00 — 35–45 words): Right after explaining who is affected, ask a SPECIFIC, thought-provoking question for viewers to answer in the comments RIGHT NOW (e.g. "இந்த புதிய விதி உங்களுக்கோ அல்லது உங்க தெரிஞ்சவங்களுக்கோ எப்படி பாதிக்கும்னு நினைக்கிறீங்க? கீழே கமெண்ட்ல சொல்லுங்க!"), plus a quick check-in: "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணிக்கோங்க."
-- Paragraph 7 (Act 7: Deep Question #3 — The Hidden Catch, Behind-the-Scenes Decisions & Investigation — 160–190 words, 8–10 sentences): Reveal the deeper angle or investigation — why did this happen, what warnings were missed, what authorities/companies are doing behind the scenes, and what risks remain.
-- Paragraph 8 (Act 8: Smart Decision Split + 1 Critical Mistake to Avoid + Next Milestone — 150–180 words, 8–10 sentences): Instead of a generic 3-step list, deliver: (a) a tailored "If you are X → do Y" decision split for different viewer groups, (b) 1 critical "இந்தத் தப்பை மட்டும் பண்ணாதீங்க" (mistake/scam trap to avoid), and (c) "அடுத்து என்ன பார்க்கணும்" (the exact upcoming date, deadline, or milestone to watch out for).
-- Paragraph 9 (Act 9: Discussion Question & Warm Sign-Off — 50–65 words): Ask viewers a specific question to answer in the comments, tease the next deep-dive topic, and close warmly: "... மறக்காம The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணுங்க, உங்க நண்பர்களுக்கும் ஷேர் பண்ணுங்க. இன்னொரு முக்கியமான வீடியோவில சந்திக்கலாம், நன்றி வணக்கம்."
+STRICT STRUCTURE & PACING RULES:
+1. COLD OPEN HOOK (Paragraph 1 — First 3–4 sentences, ~60–85 words):
+   - Drop the viewer straight into the defining moment, high-stakes number, or dramatic turning point (include exact date, location, company/person, and what is at stake).
+   - NEVER start with "வணக்கம்", "ஒரு நிமிஷம் யோசிச்சு பாருங்க", "Imagine if...", or a channel introduction.
+
+2. CRISP TRANSITION (Paragraph 2 — 1 punchy line):
+   - Immediately after the cold open hook, bridge into the story with a punchy 1-line transition such as: "இதற்குப் பின்னால் நடந்தது என்ன? வாருங்கள் டீகோட் செய்வோம்!"
+
+3. ZERO MID-ROLL INTERRUPTIONS:
+   - NEVER ask viewers to subscribe, like, share, or press the bell icon at the start or middle of the script. Maintain uninterrupted narrative momentum from start to finish.
+
+4. SHOW THE STORY, DON'T LECTURE (Paragraphs 3 to 7 — ~160–200 words each):
+   - Present the events chronologically like a fast-paced documentary—focusing on actions, hidden twists, exact numbers (before vs. after), behind-the-scenes decisions, who is affected, and real-world impact.
+   - BANNED FILLER PHRASES: Do NOT use textbook or template phrases like "இதை ஒரு சாதாரண உதாரணத்தோட பார்ப்போம்", "இப்போ நாம என்ன செய்யணும்?", "(a), (b), (c)" bullet-style advice, or "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால்...".
+
+5. VISUAL & AUDIO TRIGGER DENSITY (For Automated Cutouts & Charts):
+   - Naturally weave concrete entities (people, companies, countries), exact figures (money, percentages, timelines), and key dates throughout every paragraph so the video pipeline can trigger background cutouts and charts on key words.
+
+6. CLEAN OUTRO & SINGLE CTA (Final Paragraph — Last 2–3 sentences, ~45–60 words):
+   - End with a sharp concluding insight on what happens next or why this matters, followed by ONE engaging question for the comments and ONE short subscribe line for "The One Techie Tamil".
+
+LANGUAGE & TONE:
+- Write in natural, spoken, engaging Tamil (பேச்சுத் தமிழ் — conversational yet authoritative, NEVER stiff textbook 'செந்தமிழ்' like 'பார்க்கப் போகிறோம்', 'என்பதால்', 'கூறுகிறார்கள்', 'செய்ய வேண்டும்').
+- Keep English technical/brand terms (e.g., Nvidia, AI, CEO, Airbnb, Stock Market, Home Office, DWP, Cyber Attack) in clean, readable Latin letters for natural TTS pronunciation.
+- CRITICAL TTS RULE - NO HYPHENS ON NUMBERS OR YEARS: NEVER write '2026-ல்', '2026-ஆம்', '2025-2026', or trailing '2026-'. The text-to-speech engine reads '-' as 'minus'! Write '2026 இல்' or '2026ல்', '2026 ஆம் ஆண்டு', '2025 முதல் 2026 வரை'.
 
 STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY 6 CALLOUTS):
 1. ZERO AI ANIMATED / CARTOON CHARACTERS: NEVER use '3D animated', 'cartoon', 'illustrated', or 'CGI character'. Every single prompt MUST be 100% photorealistic live-action cinema footage.
@@ -1598,18 +1601,13 @@ def expand_tamil_script_if_short(script_tamil: str, topic_input: str, ref_transc
     if len(words) >= 820:
         return script_tamil
     print(f"Initial script has {len(words)} words (<820); running deep-dive 7-10 min expansion pass...")
-    expand_prompt = f"""Expand the following Tamil voiceover script for 'The One Techie Tamil' into a full 950 to 1,250 word deep-dive investigative script (~7.5 to 10 minutes) in natural everyday spoken Tamil + Tanglish ('பேச்சுத் தமிழ்': இருக்கு, பார்க்கப் போறோம், சொல்றாங்க, வர்றாங்க, பண்ணனும், தெரிஞ்சுக்கணும், அப்படின்னு சொன்னா).
+    expand_prompt = f"""Expand the following Tamil documentary voiceover script for 'The One Techie Tamil' (Saravanan Decodes investigative storytelling style) into a full 950 to 1,250 word fast-paced documentary script (~7.5 to 10 minutes) in natural spoken Tamil + Tanglish ('பேச்சுத் தமிழ்').
 
-Keep the 9-paragraph high-retention structure separated by blank lines:
-1. Relatable Hook (80-100 words)
-2. Channel Welcome ("நீங்கள் பார்த்துக்கொண்டிருப்பது The One Techie Tamil...")
-3. The Real Event, Exact Dates, Timeline & 1-sentence Curiosity Open Loop at the end (160-185 words, 8-10 sentences)
-4. Deep Question #1: Core Rule Change, Before vs. After Numbers, Relatable Everyday Example & 1-sentence Open Loop (170-195 words, 8-10 sentences)
-5. Deep Question #2: Who Is Affected vs. Exempt + Sharp "Social Media வதந்தி vs. உண்மை" (Myth vs. Fact) beat (170-195 words, 8-10 sentences)
-6. Mid-video Subscribe Callout ("இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால், இப்போதே இரண்டு வினாடிகள் ஒதுக்கி The One Techie Tamil சேனலை சப்ஸ்கிரைப் பண்ணிக்கோங்க.")
-7. Deep Question #3: The Hidden Catch, Real Debate Moments & Unanswered Questions (170-195 words, 8-10 sentences)
-8. Smart Decision Split ("If you are X -> do Y") + 1 Critical Mistake/Scam to Avoid + Upcoming Milestone/Date to Watch (160-185 words, 8-10 sentences)
-9. Discussion Question & Warm Sign-Off (50-65 words)
+STRICT DOCUMENTARY RULES:
+1. Keep the Cold Open Hook (Paragraph 1: defining moment, date, company/person, high-stakes numbers — NO 'வணக்கம்' or channel intro) followed by the crisp 1-line transition ("இதற்குப் பின்னால் நடந்தது என்ன? வாருங்கள் டீகோட் செய்வோம்!").
+2. Present the body chronologically like a gripping documentary — actions, hidden twists, exact figures, entities, dates, and real-world impact.
+3. ZERO mid-roll subscribe/like/share interruptions and ZERO banned template fillers ("இதை ஒரு சாதாரண உதாரணத்தோட பார்ப்போம்", "இப்போ நாம என்ன செய்யணும்?", "(a), (b), (c)", "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால்...").
+4. End cleanly with ONE concluding insight, ONE comment question, and ONE short subscribe line for 'The One Techie Tamil'.
 
 TOPIC & RESEARCH DOSSIER:
 {topic_input}
@@ -1618,7 +1616,7 @@ TOPIC & RESEARCH DOSSIER:
 CURRENT DRAFT TO EXPAND DEEPLY:
 {script_tamil}
 
-Return ONLY valid JSON: {{"script_tamil": "expanded 9-paragraph spoken Tamil script (950-1,250 words)..."}}"""
+Return ONLY valid JSON: {{"script_tamil": "expanded documentary spoken Tamil script (950-1,250 words)..."}}"""
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if api_key:
@@ -1669,7 +1667,7 @@ STRICT COLLOQUIAL SPOKEN TAMIL ('பேச்சுத் தமிழ்') RULE
    - 'சப்ஸ்கிரைப் செய்யுங்கள்' -> 'சப்ஸ்கிரைப் பண்ணுங்க' or 'சப்ஸ்கிரைப் பண்ணிக்கோங்க'
 2. Keep everyday English policy, tech, cyber, company, and domain terms in clean Latin letters (e.g., Home Office, DWP, Universal Credit, Cyber Attack, Ransomware, Microsoft, Google, Apple, AI, Cloud, Update, Salary, The One Techie Tamil). Remove hyphenated suffixes like 'UK-வில்' -> 'UK-ல' or 'UK நாட்டுல', 'AI-ஐ' -> 'AI தொழில்நுட்பத்தை'.
 3. Place commas and full stops at natural conversational breathing points.
-4. Preserve all 9 paragraphs (separated by blank lines), keep the 'The One Techie Tamil' welcome and mid-video Subscribe callout intact, and DO NOT shorten or summarize any paragraph.
+4. Preserve all paragraphs (separated by blank lines), keep the cold-open hook, crisp 1-line transition, and single outro CTA intact, and DO NOT add any opening greeting, mid-roll subscribe callout, or filler phrases.
 
 SCRIPT TO MAKE CONVERSATIONAL ('பேச்சுத் தமிழ்'):
 {script_tamil}
@@ -3158,27 +3156,29 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return out_ass_path
 
 
-MANDATORY_WELCOME_LINE = (
-    "எல்லாருக்கும் வணக்கம், The One Techie சேனலுக்கு உங்களை வரவேற்கிறேன்! "
-    "நம்ம சேனலைப் பார்க்கிற 80% பேர் இன்னும் சப்ஸ்கிரைப் பண்ணாமலேயே இருக்கீங்க. "
-    "நீங்க பண்ற ஒவ்வொரு சப்ஸ்கிரைபும் எங்களுக்குப் பெரிய உத்வேகத்தைக் கொடுக்கும். "
-    "சோ, ஒரு சப்ஸ்கிரைப் போட்டு நம்ம குடும்பத்துல இணைஞ்சிடுங்க!"
-)
-
-
-def _insert_welcome_after_hook(script_tamil: str) -> str:
-    """Keep Act 1 as a Hook-First Cold Open and place the channel welcome/subscribe ask right after it."""
+def _enforce_documentary_script(script_tamil: str) -> str:
+    """Ensure clean documentary pacing: strip accidental opening 'வணக்கம்' greeting and mid-roll subscribe interruptions."""
     txt = (script_tamil or "").strip()
-    if not txt or "80% பேர் இன்னும் சப்ஸ்கிரைப்" in txt:
+    if not txt:
         return txt
     paras = [p.strip() for p in re.split(r"\n\s*\n", txt) if p.strip()]
-    if len(paras) >= 2:
-        if "பார்த்துக்கொண்டிருப்பது" in paras[1] or "வரவேற்கிறேன்" in paras[1]:
-            paras[1] = MANDATORY_WELCOME_LINE
-        else:
-            paras.insert(1, MANDATORY_WELCOME_LINE)
-        return "\n\n".join(paras)
-    return f"{txt}\n\n{MANDATORY_WELCOME_LINE}"
+    if not paras:
+        return txt
+    # Strip accidental opening greeting ("எல்லாருக்கும் வணக்கம்..." / "வணக்கம்...") from Cold Open Paragraph 1
+    paras[0] = re.sub(r"^(?:எல்லாருக்கும்\s+|அனைவருக்கும்\s+)?வணக்கம்[!,.\s]*", "", paras[0]).strip()
+    # Remove any accidental mid-roll subscribe/welcome-only paragraph (keep final paragraph intact)
+    cleaned = [paras[0]]
+    for p in paras[1:-1]:
+        if (
+            "80% பேர் இன்னும் சப்ஸ்கிரைப்" in p
+            or "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால்" in p
+            or ("சப்ஸ்கிரைப்" in p and len(p.split()) <= 45)
+        ):
+            continue
+        cleaned.append(p)
+    if len(paras) > 1:
+        cleaned.append(paras[-1])
+    return "\n\n".join(p for p in cleaned if p)
 
 
 def _ensure_tamil_title_signal(title: str, tamil_hook: str = "தமிழில் விளக்கம்") -> str:
@@ -3216,7 +3216,7 @@ def run_draft_stage(issue_number: int):
     script_tamil = expand_tamil_script_if_short(script_tamil, topic_input, ref_transcript)
     script_tamil = polish_tamil_literature_for_voiceover(script_tamil)
     script_tamil = clean_script_for_tts(script_tamil)
-    script_tamil = _insert_welcome_after_hook(script_tamil)
+    script_tamil = _enforce_documentary_script(script_tamil)
     word_count = len(script_tamil.split())
     est_sec = int(word_count * 0.72)
     est_min, est_rem = divmod(est_sec, 60)
@@ -4355,7 +4355,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
     # =========================================================================
     if target in ("all", "full"):
         script_tamil = clean_script_for_tts(script_tamil)
-        script_tamil = _insert_welcome_after_hook(script_tamil)
+        script_tamil = _enforce_documentary_script(script_tamil)
         with open(script_path, "w", encoding="utf-8") as f:
             f.write(script_tamil)
 
@@ -4484,25 +4484,25 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 ent["host_graphic"] = host_graphic
             return ent
 
-        # 3-Pillar Choreography:
-        # 1) Mask Man intro waits until the entire welcome + 80% subscribe line finishes (split into <=4.0s cuts!)
+        # 3-Pillar Documentary Choreography (Zero mid-roll interruptions):
+        # 1) Cold Open + 1-line transition (<= 18s): Mask Man with spoken-synced documentary callouts (NO welcome/subscribe)
         # 2) 6 Google Flow B-roll clips (13-14s max each)
-        # 3) HyperFrames (HTML+GSAP) motion-graphic explainers filling majority of body (ZERO neon_box)
-        intro_spoken_end = disc_end + 12.5
+        # 3) HyperFrames (HTML+GSAP) motion-graphic explainers + cutouts filling body
+        intro_spoken_end = disc_end + 11.5
         if aligned_story_words:
-            for _st, _et, _w in aligned_story_words[:65]:
-                if any(tok in str(_w or "") for tok in ("இணைஞ்சிடுங்க", "இணைந்திடுங்கள்", "வரவேற்கிறேன்")):
+            for _st, _et, _w in aligned_story_words[:75]:
+                if any(tok in str(_w or "") for tok in ("டீகோட்", "பின்னால்", "செய்வோம்")):
                     intro_spoken_end = max(intro_spoken_end, float(_et) + speech_delay + 0.35)
-                if "இணைஞ்சிடுங்க" in str(_w or "") or "இணைந்திடுங்கள்" in str(_w or ""):
+                if "டீகோட்" in str(_w or "") or "செய்வோம்" in str(_w or ""):
                     intro_spoken_end = float(_et) + speech_delay + 0.35
                     break
-        intro_end = round(min(26.0, max(disc_end + 8.0, intro_spoken_end)), 2)
+        intro_end = round(min(18.0, max(disc_end + 8.0, intro_spoken_end)), 2)
 
         outro_total = 8.0
         outro_start = max(intro_end + 12.0, total_dur - outro_total)
-        mid_anchor = mid_sub_time if (intro_end + 8.0 < mid_sub_time < outro_start - 10.0) else ((intro_end + outro_start) * 0.5)
-        mid_host_dur = 4.0
-        mid_host_end = min(outro_start - 6.0, mid_anchor + mid_host_dur)
+        mid_anchor = outro_start
+        mid_host_dur = 0.0
+        mid_host_end = outro_start
 
         def _sc_item(idx_sc, crop_mode="wide", with_callout=False):
             sc_obj = raw_scenes[idx_sc]
@@ -4557,15 +4557,29 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 "video": disc_vid_rel,
             },
         ]
-        # Fill disc_end .. intro_end with alternating <=4.0s Mask Man cuts (clean welcome/channel framing; no future stats before spoken!)
+        # Fill disc_end .. intro_end with alternating <=4.0s Mask Man Cold Open cuts synced to spoken hook words (no welcome/subscribe!)
         cur_intro_t = disc_end
         intro_cut_idx = 0
         while cur_intro_t < intro_end - 0.8:
             cam_i = 1 if (intro_cut_idx % 2 == 0) else 2
-            hg_i = (
-                _build_host_graphic("big_stat", "WELCOME", "THE ONE TECHIE TAMIL")
-                if (intro_cut_idx % 2 == 0)
-                else _build_host_graphic("big_stat", "SUBSCRIBE", itv_tag)
+            cut_end_t = min(intro_end, cur_intro_t + 4.0)
+            c_stat, c_beat, c_stamp, _ = _match_spoken_callout_and_beat(
+                aligned_story_words or [],
+                speech_delay,
+                cur_intro_t,
+                cut_end_t,
+                fact_callouts,
+                host_beats,
+                raw_scenes,
+                0,
+                itv_tag,
+            )
+            c_stat = _extract_spoken_sync_context(cur_intro_t, cut_end_t, c_stat)
+            hg_i = _build_host_graphic(
+                "big_stat",
+                c_stat,
+                c_stamp or itv_tag,
+                trend_down=(str(c_beat.get("trend", "")).lower() == "down"),
             )
             scene_entries.append(
                 _make_host_entry(
@@ -4641,8 +4655,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 "host_graphic": host_graphic,
             }
 
-        # Interleave: 6 Flow clips (<=14s) -> HyperFrames Motion-Graphic Explainers -> <=4s Mask Man transitions (ZERO neon_box)
-        inserted_mid_host = False
+        # Interleave: 6 Flow clips (<=14s) -> HyperFrames Motion-Graphic Explainers -> <=4s Mask Man transitions (ZERO mid-roll subscribe!)
         host_beat_counter = 0
         hf_pending_tasks = []
         numeric_modes = ("bar_compare", "big_stat", "neon_chart", "key_bullets")
@@ -4652,18 +4665,6 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             sc_callout = str(fact_callouts[idx_sc]) if idx_sc < len(fact_callouts) else itv_tag
             sc_stamp = raw_scenes[idx_sc].get("stamp", itv_tag) if idx_sc < len(raw_scenes) else itv_tag
             beat = host_beats[idx_sc] if idx_sc < len(host_beats) and isinstance(host_beats[idx_sc], dict) else {}
-
-            if not inserted_mid_host and sc_st >= mid_anchor - 4.0:
-                scene_entries.append(
-                    _make_host_entry(
-                        mid_anchor,
-                        cam_num=2,
-                        crop_mode="studio_closeup",
-                        host_graphic=_build_host_graphic("big_stat", "SUBSCRIBE", "THE ONE TECHIE TAMIL"),
-                    )
-                )
-                inserted_mid_host = True
-                sc_st = max(sc_st, round(mid_host_end, 2))
 
             next_sc_st = outro_start if idx_sc == n_scenes - 1 else scene_starts[idx_sc + 1]
             if not inserted_mid_host and sc_st < mid_anchor < next_sc_st:
@@ -4851,18 +4852,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     else:
                         print(f"Note: HyperFrames {ht['hf_style']} failed; keeping documentary card fallback.")
 
-        if not inserted_mid_host:
-            scene_entries.append(
-                _make_host_entry(
-                    mid_anchor,
-                    cam_num=2,
-                    crop_mode="studio_closeup",
-                    host_graphic=_build_host_graphic("big_stat", "SUBSCRIBE", "THE ONE TECHIE TAMIL"),
-                )
-            )
-            scene_entries.sort(key=lambda x: float(x["start"]))
-
-        # Outro: Two crisp <=4.0s Mask Man cuts (ZERO neon_box)
+        # Outro: Two crisp <=4.0s Mask Man cuts (single outro CTA only)
         hw_dur = min(4.0, outro_total * 0.50)
         outro_bullets = [str(x) for x in fact_callouts[:3]] if fact_callouts else [itv_tag, "VERIFIED FACTS", "SHARE & SUBSCRIBE"]
         scene_entries.extend([
@@ -4967,13 +4957,18 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         with open(meta_json_path, "w", encoding="utf-8") as f:
             json.dump(yt_meta, f, ensure_ascii=False, indent=2)
 
-        # Render full video with Opening Disclaimer Video (speech delayed) + Masked Studio Host + Subscribe Bumper + 6 Google Flow Clips + HarfBuzz ASS
+        # Render full video with Opening Disclaimer Video (speech delayed) + Masked Studio Host + Outro-Only Subscribe Bumper + 6 Google Flow Clips + HarfBuzz ASS
         bumper_path = os.path.join(OUT_DIR, "assets", "subscribe_bumper.mp4")
-        b_times = []
-        if intro_sub_time >= speech_delay:
-            b_times.append(f"{intro_sub_time:.1f}")
-        if mid_sub_time >= speech_delay and (not b_times or abs(mid_sub_time - intro_sub_time) >= 22.0):
-            b_times.append(f"{mid_sub_time:.1f}")
+        outro_sub_t = -1.0
+        if aligned_story_words:
+            for _st, _et, _w in reversed(aligned_story_words):
+                _wt = float(_st) + speech_delay
+                if _wt < outro_start - 18.0:
+                    break
+                if "சப்ஸ்கிரைப்" in str(_w or "") or "subscribe" in str(_w or "").lower():
+                    outro_sub_t = _wt
+                    break
+        b_times = [f"{outro_sub_t:.1f}"] if outro_sub_t >= outro_start - 18.0 else []
 
         import gc
         gc.collect()
@@ -4991,7 +4986,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             "--music", music_path,
             "--music-vol", "0.11",
             "--channel", "The One Techie Tamil",
-            "--mid-sub-time", f"{mid_anchor:.1f}",
+            "--mid-sub-time", "0.0",
             "--workers", str(render_workers),
             "--out", final_mp4,
         ]
