@@ -515,9 +515,10 @@ Return ONLY valid JSON with keys:
   "hyperframe_cues": [
     {
       "trigger_word": "<exact word as written in script_tamil, e.g. லண்டன், TikTok, 78, OpenAI>",
-      "archetype": "One of: threejs_globe_flight | threejs_city_flythrough | map_flight_route | split_versus_duel | evidence_phone_waveform | scale_impact_grid | visual_red_string_board | visual_orbit_3d | visual_radar_network | visual_filmstrip_3d | visual_magnify_sweep",
+      "archetype": "One of: threejs_globe_flight | threejs_city_flythrough | anatomy_iso_system | anatomy_iso_flow | map_flight_route | split_versus_duel | evidence_phone_waveform | scale_impact_grid | visual_red_string_board | visual_orbit_3d | visual_radar_network | visual_filmstrip_3d | visual_magnify_sweep",
       "photo_query_a": "<Wikimedia Commons photo search query for subject A, e.g. London night skyline>",
       "photo_query_b": "<Wikimedia Commons photo search query for subject B, e.g. Harrow Crown Court>",
+      "node_labels": ["<optional 1-3 short spoken terms for anatomy_iso_* only, empty [] otherwise>"],
       "ratio": 0.78
     }
   ],
@@ -3343,6 +3344,8 @@ class OverlayCooldown:
 ALL_VISUAL_HF_STYLES = (
     "threejs_globe_flight",
     "threejs_city_flythrough",
+    "anatomy_iso_system",
+    "anatomy_iso_flow",
     "map_flight_route",
     "split_versus_duel",
     "evidence_phone_waveform",
@@ -3380,6 +3383,14 @@ _HF_CITY_KWS = {
     "airbnb", "flat", "house", "hotel", "building", "office", "hq", "tower", "street", "room",
     "வீடு", "ஹோட்டல்", "அறை", "கட்டிடம்", "தெரு", "அலுவலக",
 }
+_HF_ISO_SYS_KWS = {
+    "nvidia", "openai", "chatgpt", "claude", "cloud", "server", "algorithm", "chip", "gpu", "database", "ransomware",
+    "சர்வர்", "அல்காரிதம்", "டேட்டாபேஸ்", "கிளவுட்", "ரான்சம்வேர்",
+}
+_HF_ISO_FLOW_KWS = {
+    "billion", "million", "budget", "tax", "revenue", "profit", "fund", "investment", "economy",
+    "பில்லியன்", "மில்லியன்", "பட்ஜெட்", "வரி", "வருமானம்", "நிதி", "பொருளாதார",
+}
 
 
 def _find_script_synced_hf_cue(
@@ -3393,6 +3404,7 @@ def _find_script_synced_hf_cue(
     fallback_imgs: list = None,
     broll_dir: str = "",
     allow_network: bool = True,
+    content_type: str = "general",
 ) -> tuple:
     """Lock a Zero-Text HyperFrame to the exact spoken word timestamp + matching visual archetype in [win_lo, win_hi]."""
     fb_imgs = [p for p in (fallback_imgs or []) if p]
@@ -3415,6 +3427,29 @@ def _find_script_synced_hf_cue(
         imgs.extend(fb_imgs)
         return imgs[:4]
 
+    def _extract_spoken_node_labels(center_wt: float, explicit_labels: list = None) -> list:
+        ex = [str(x).strip() for x in (explicit_labels or []) if str(x).strip()]
+        if ex:
+            return ex[:3]
+        picked = []
+        seen_k = set()
+        for st, _en, w in (aligned_words or []):
+            wt_i = float(st) + speech_delay
+            if (center_wt - 2.2) <= wt_i <= (center_wt + 2.8):
+                tok = str(w or "").strip(".,!?\"'()[]")
+                if not tok:
+                    continue
+                is_eng = bool(re.match(r"^[A-Za-z][A-Za-z0-9\-]{1,18}$", tok))
+                is_num = bool(re.match(r"^[£$€₹]?\d[\d,\.]*[%BMK]?$", tok))
+                if (is_eng or is_num) and tok.lower() not in {"the", "and", "for", "with"}:
+                    kl = tok.lower()
+                    if kl not in seen_k:
+                        seen_k.add(kl)
+                        picked.append(tok)
+                        if len(picked) >= 3:
+                            break
+        return picked
+
     # 1. Explicit Gemini hyperframe_cues word-lock
     for ci, cue in enumerate(cues_list or []):
         if not isinstance(cue, dict):
@@ -3435,7 +3470,11 @@ def _find_script_synced_hf_cue(
                     return (
                         _clamp_t(wt),
                         arch,
-                        {"images": _enrich_imgs(cue.get("photo_query_a", ""), cue.get("photo_query_b", "")), "ratio": ratio_v},
+                        {
+                            "images": _enrich_imgs(cue.get("photo_query_a", ""), cue.get("photo_query_b", "")),
+                            "ratio": ratio_v,
+                            "node_labels": _extract_spoken_node_labels(wt, cue.get("node_labels")),
+                        },
                     )
 
     # 2. Automatic acoustic spoken-word scanner (works retroactively on any script!)
@@ -3470,6 +3509,17 @@ def _find_script_synced_hf_cue(
                     cand = (2, wt, "scale_impact_grid", {"ratio": val / 100.0}, "")
                     if best_match is None or cand[0] < best_match[0]:
                         best_match = cand
+
+        # Context-gated Anatomy Isometric diagrams (ONLY when system/AI or money/budget cues are spoken)
+        if content_type != "crime" and "anatomy_iso_system" not in used_styles and any(wl == k or (len(k) >= 4 and k in wl) for k in _HF_ISO_SYS_KWS):
+            cand = (2, wt, "anatomy_iso_system", {"node_labels": _extract_spoken_node_labels(wt)}, "")
+            if best_match is None or cand[0] < best_match[0]:
+                best_match = cand
+
+        if content_type != "crime" and "anatomy_iso_flow" not in used_styles and any(wl == k or (len(k) >= 4 and k in wl) for k in _HF_ISO_FLOW_KWS):
+            cand = (2, wt, "anatomy_iso_flow", {"node_labels": _extract_spoken_node_labels(wt)}, "")
+            if best_match is None or cand[0] < best_match[0]:
+                best_match = cand
 
         # Check place / travel / country -> threejs_globe_flight or map_flight_route
         if any(wl == k or (len(k) >= 4 and k in wl) for k in _HF_MAP_KWS):
@@ -5032,6 +5082,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         idx_sc=idx_sc,
                         fallback_imgs=img_pool,
                         broll_dir=broll_dir,
+                        content_type=content_type,
                     )
                     if render_hyperframes_clip
                     else None
@@ -5089,6 +5140,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             idx_sc=idx_sc,
                             fallback_imgs=img_pool,
                             broll_dir=broll_dir,
+                            content_type=content_type,
                         )
                         if cue2 is not None:
                             hf2_t, hf2_style, hf2_cfg = cue2

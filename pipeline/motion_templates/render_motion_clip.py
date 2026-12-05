@@ -1254,6 +1254,151 @@ def _build_threejs_city_flythrough_html(cfg: dict, dur: float, w: int = 1920, h:
     return _wrap_index_html(dur, w, h), scene
 
 
+def _iso_node_labels(cfg: dict) -> list:
+    """Return up to 3 clean script-synced node labels (empty strings omitted — zero filler text)."""
+    raw = [x for x in (cfg.get("node_labels") or []) if str(x).strip()]
+    return [html.escape(_lbl(x, 24).upper()) for x in raw[:3]]
+
+
+def _build_anatomy_iso_system_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Anatomy-style isometric 3D glass server/processor pipeline with glowing circuit pulses & script-synced labels."""
+    lbls = _iso_node_labels(cfg)
+    p1 = f'<div class="npill" id="np1">{lbls[0]}</div>' if len(lbls) > 0 else ""
+    p2 = f'<div class="npill gold" id="np2">{lbls[1]}</div>' if len(lbls) > 1 else ""
+    p3 = f'<div class="npill" id="np3">{lbls[2]}</div>' if len(lbls) > 2 else ""
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 45%, #0c1d38 0%, #050914 74%, #02040a 100%); font-family: 'Inter', sans-serif; }}
+#igrid {{ position: absolute; inset: -160px; background-image: linear-gradient(rgba(56,189,248,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(56,189,248,0.08) 1px, transparent 1px); background-size: 64px 64px; transform: perspective(1000px) rotateX(58deg) rotateZ(-45deg); opacity: 0.7; }}
+#svgiso {{ position: absolute; inset: 0; width: 100%; height: 100%; }}
+.pipe {{ fill: none; stroke: rgba(56,189,248,0.32); stroke-width: 10; stroke-linecap: round; }}
+.pulse {{ fill: none; stroke: #fbbf24; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 0.18 0.82; stroke-dashoffset: 1; filter: drop-shadow(0 0 12px #fbbf24); }}
+.cube-top {{ fill: rgba(56,189,248,0.22); stroke: #38bdf8; stroke-width: 2.5; }}
+.cube-left {{ fill: rgba(15,23,42,0.86); stroke: #38bdf8; stroke-width: 2; }}
+.cube-right {{ fill: rgba(30,41,59,0.88); stroke: rgba(56,189,248,0.65); stroke-width: 2; }}
+.core {{ fill: rgba(251,191,36,0.32); stroke: #fbbf24; stroke-width: 2.5; }}
+.npill {{ position: absolute; padding: 12px 24px; border-radius: 999px; background: rgba(8,14,28,0.92); border: 2px solid #38bdf8; color: #f8fafc; font-size: 24px; font-weight: 800; letter-spacing: 0.06em; box-shadow: 0 14px 35px rgba(0,0,0,0.75); opacity: 0; transform: translate(-50%, 0); max-width: 340px; white-space: nowrap; overflow: hidden; }}
+.npill.gold {{ border-color: #fbbf24; color: #fde68a; }}
+#np1 {{ left: 460px; top: 690px; }}
+#np2 {{ left: 960px; top: 360px; }}
+#np3 {{ left: 1460px; top: 690px; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="igrid"></div>
+    <svg id="svgiso" viewBox="0 0 {w} {h}">
+      <path class="pipe" d="M 460 540 L 710 395 L 960 540 L 1210 395 L 1460 540" />
+      <path class="pulse" id="pl1" pathLength="1" d="M 460 540 L 710 395 L 960 540 L 1210 395 L 1460 540" />
+      <g id="n1" transform="translate(460,540)">
+        <polygon class="cube-top" points="0,-110 120,-42 0,26 -120,-42" />
+        <polygon class="cube-left" points="-120,-42 0,26 0,136 -120,68" />
+        <polygon class="cube-right" points="120,-42 0,26 0,136 120,68" />
+      </g>
+      <g id="n2" transform="translate(960,540)">
+        <polygon class="core" points="0,-135 145,-52 0,32 -145,-52" />
+        <polygon class="cube-left" points="-145,-52 0,32 0,162 -145,78" />
+        <polygon class="cube-right" points="145,-52 0,32 0,162 145,78" />
+      </g>
+      <g id="n3" transform="translate(1460,540)">
+        <polygon class="cube-top" points="0,-110 120,-42 0,26 -120,-42" />
+        <polygon class="cube-left" points="-120,-42 0,26 0,136 -120,68" />
+        <polygon class="cube-right" points="120,-42 0,26 0,136 120,68" />
+      </g>
+    </svg>
+    {p1}{p2}{p3}
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#n1", {{ y: -40, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.55, ease: "back.out(1.4)" }}, 0.05);
+      tl.fromTo("#n2", {{ y: -50, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.6, ease: "back.out(1.4)" }}, 0.25);
+      tl.fromTo("#n3", {{ y: -40, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.55, ease: "back.out(1.4)" }}, 0.45);
+      tl.to("#pl1", {{ strokeDashoffset: -1.4, duration: DUR - 0.3, ease: "none" }}, 0.2);
+      tl.to("#n2", {{ y: -14, duration: DUR - 0.9, ease: "sine.inOut", yoyo: true, repeat: 1 }}, 0.85);
+      if (document.querySelector("#np1")) tl.to("#np1", {{ opacity: 1, y: -8, duration: 0.4 }}, 0.3);
+      if (document.querySelector("#np2")) tl.to("#np2", {{ opacity: 1, y: -8, duration: 0.4 }}, 0.55);
+      if (document.querySelector("#np3")) tl.to("#np3", {{ opacity: 1, y: -8, duration: 0.4 }}, 0.8);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_anatomy_iso_flow_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Anatomy-style isometric 3D economic/budget flow reservoir splitting glowing streams & script-synced labels."""
+    lbls = _iso_node_labels(cfg)
+    p1 = f'<div class="fpill gold" id="fp1">{lbls[0]}</div>' if len(lbls) > 0 else ""
+    p2 = f'<div class="fpill" id="fp2">{lbls[1]}</div>' if len(lbls) > 1 else ""
+    p3 = f'<div class="fpill green" id="fp3">{lbls[2]}</div>' if len(lbls) > 2 else ""
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 40%, #1a1f36 0%, #050812 75%, #020409 100%); font-family: 'Inter', sans-serif; }}
+#igrid {{ position: absolute; inset: -160px; background-image: linear-gradient(rgba(251,191,36,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(251,191,36,0.07) 1px, transparent 1px); background-size: 68px 68px; transform: perspective(1000px) rotateX(58deg) rotateZ(-45deg); opacity: 0.65; }}
+#svgflow {{ position: absolute; inset: 0; width: 100%; height: 100%; }}
+.stream {{ fill: none; stroke: rgba(56,189,248,0.28); stroke-width: 12; stroke-linecap: round; }}
+.fdot {{ fill: none; stroke: #38bdf8; stroke-width: 7; stroke-linecap: round; stroke-dasharray: 0.22 0.78; stroke-dashoffset: 1; filter: drop-shadow(0 0 12px #38bdf8); }}
+.fdot.amb {{ stroke: #fbbf24; filter: drop-shadow(0 0 12px #fbbf24); }}
+.vault-top {{ fill: rgba(251,191,36,0.28); stroke: #fbbf24; stroke-width: 3; }}
+.vault-l {{ fill: rgba(30,27,18,0.88); stroke: #fbbf24; stroke-width: 2.2; }}
+.vault-r {{ fill: rgba(45,38,22,0.88); stroke: rgba(251,191,36,0.7); stroke-width: 2.2; }}
+.chamber-top {{ fill: rgba(56,189,248,0.22); stroke: #38bdf8; stroke-width: 2.5; }}
+.chamber-l {{ fill: rgba(15,23,42,0.88); stroke: #38bdf8; stroke-width: 2; }}
+.chamber-r {{ fill: rgba(30,41,59,0.88); stroke: rgba(56,189,248,0.65); stroke-width: 2; }}
+.fpill {{ position: absolute; padding: 12px 24px; border-radius: 999px; background: rgba(8,14,28,0.92); border: 2px solid #38bdf8; color: #f8fafc; font-size: 24px; font-weight: 800; letter-spacing: 0.06em; box-shadow: 0 14px 35px rgba(0,0,0,0.75); opacity: 0; transform: translate(-50%, 0); max-width: 340px; white-space: nowrap; overflow: hidden; }}
+.fpill.gold {{ border-color: #fbbf24; color: #fde68a; }}
+.fpill.green {{ border-color: #34d399; color: #a7f3d0; }}
+#fp1 {{ left: 960px; top: 145px; }}
+#fp2 {{ left: 490px; top: 780px; }}
+#fp3 {{ left: 1430px; top: 780px; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="igrid"></div>
+    <svg id="svgflow" viewBox="0 0 {w} {h}">
+      <path class="stream" d="M 960 400 L 720 510 L 490 620" />
+      <path class="stream" d="M 960 400 L 1200 510 L 1430 620" />
+      <path class="fdot amb" id="fd1" pathLength="1" d="M 960 400 L 720 510 L 490 620" />
+      <path class="fdot" id="fd2" pathLength="1" d="M 960 400 L 1200 510 L 1430 620" />
+      <g id="v0" transform="translate(960,340)">
+        <polygon class="vault-top" points="0,-105 140,-28 0,48 -140,-28" />
+        <polygon class="vault-l" points="-140,-28 0,48 0,168 -140,92" />
+        <polygon class="vault-r" points="140,-28 0,48 0,168 140,92" />
+      </g>
+      <g id="v1" transform="translate(490,630)">
+        <polygon class="chamber-top" points="0,-78 105,-22 0,34 -105,-22" />
+        <polygon class="chamber-l" points="-105,-22 0,34 0,118 -105,62" />
+        <polygon class="chamber-r" points="105,-22 0,34 0,118 105,62" />
+      </g>
+      <g id="v2" transform="translate(1430,630)">
+        <polygon class="chamber-top" points="0,-78 105,-22 0,34 -105,-22" />
+        <polygon class="chamber-l" points="-105,-22 0,34 0,118 -105,62" />
+        <polygon class="chamber-r" points="105,-22 0,34 0,118 105,62" />
+      </g>
+    </svg>
+    {p1}{p2}{p3}
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#v0", {{ y: -45, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.55, ease: "back.out(1.4)" }}, 0.05);
+      tl.fromTo("#v1", {{ y: 35, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.55, ease: "back.out(1.4)" }}, 0.3);
+      tl.fromTo("#v2", {{ y: 35, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.55, ease: "back.out(1.4)" }}, 0.45);
+      tl.to(["#fd1", "#fd2"], {{ strokeDashoffset: -1.4, duration: DUR - 0.3, ease: "none" }}, 0.2);
+      if (document.querySelector("#fp1")) tl.to("#fp1", {{ opacity: 1, y: -6, duration: 0.4 }}, 0.25);
+      if (document.querySelector("#fp2")) tl.to("#fp2", {{ opacity: 1, y: -6, duration: 0.4 }}, 0.55);
+      if (document.querySelector("#fp3")) tl.to("#fp3", {{ opacity: 1, y: -6, duration: 0.4 }}, 0.75);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
 def _find_ffmpeg_bin_dir(work_dir: str) -> str:
     bin_dir = os.path.join(work_dir, "_bin")
     os.makedirs(bin_dir, exist_ok=True)
@@ -1323,6 +1468,10 @@ def render_hyperframes_clip(
             index_html, scene_html = _build_threejs_globe_flight_html(cfg, dur, width, height)
         elif style == "threejs_city_flythrough":
             index_html, scene_html = _build_threejs_city_flythrough_html(cfg, dur, width, height)
+        elif style == "anatomy_iso_system":
+            index_html, scene_html = _build_anatomy_iso_system_html(cfg, dur, width, height)
+        elif style == "anatomy_iso_flow":
+            index_html, scene_html = _build_anatomy_iso_flow_html(cfg, dur, width, height)
         elif style == "kinetic_compare":
             index_html, scene_html = _build_kinetic_compare_html(cfg, dur, width, height)
         elif style == "headline_slam":
