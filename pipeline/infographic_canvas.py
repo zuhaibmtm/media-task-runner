@@ -719,7 +719,9 @@ def render_behind_host_big_stat(
     if alpha_in <= 0.01:
         return base_rgb
 
-    txt = _strip_non_ascii_clean(big_text, 28).upper() or "KEY UPDATE"
+    txt = _strip_non_ascii_clean(big_text, 28).upper()
+    if not txt or txt == "KEY UPDATE":
+        return base_rgb
     parts = txt.split()
     if len(parts) >= 2:
         left_txt = parts[0]
@@ -729,7 +731,7 @@ def render_behind_host_big_stat(
             right_txt = " ".join(parts[2:])
     else:
         left_txt = txt
-        right_txt = _strip_non_ascii_clean(sub_text, 20).upper() or "KEY FACT"
+        right_txt = _strip_non_ascii_clean(sub_text, 20).upper()
 
     # Count-up animation on numeric left_txt (e.g. 23% -> 0%..23%)
     if any(ch.isdigit() for ch in left_txt) and elapsed < 1.1:
@@ -767,8 +769,8 @@ def render_behind_host_big_stat(
         od.multiline_text((lx + depth, ly + depth), left_txt_draw, font=f_left, fill=(10, 12, 20, a_shad), spacing=int(8 * s))
     od.multiline_text((lx, ly), left_txt_draw, font=f_left, fill=(*accent_color, a_fill), spacing=int(8 * s))
 
-    # 3D extruded right headline (skipped when a behind-host cutout occupies the right wing)
-    if sub_text != "__HIDE_RIGHT__":
+    # 3D extruded right headline (skipped when a behind-host cutout occupies the right wing or right_txt is empty)
+    if sub_text != "__HIDE_RIGHT__" and right_txt:
         for depth in range(8, 0, -2):
             od.multiline_text((rx + depth, ry + depth), right_txt_draw, font=f_right, fill=(10, 12, 20, a_shad), spacing=int(8 * s))
         od.multiline_text((rx, ry), right_txt_draw, font=f_right, fill=(248, 250, 252, a_fill), spacing=int(8 * s))
@@ -1220,6 +1222,24 @@ def render_behind_host_layer(
             w=w,
             h=h,
         )
+    elif host_graphic.get("mode") == "big_stat":
+        bg_title = str(host_graphic.get("title") or "").strip()
+        if bg_title and bg_title.upper() != "KEY UPDATE":
+            cutouts_list = host_graphic.get("cutouts") or []
+            has_right_cutout = any(
+                co.get("side", "left") == "right" and float(co.get("offset", 0.0)) <= elapsed <= float(co.get("offset", 0.0)) + float(co.get("dur", 3.2))
+                for co in cutouts_list
+            )
+            out_rgb = render_behind_host_big_stat(
+                base_rgb,
+                elapsed,
+                big_text=bg_title,
+                sub_text="__HIDE_RIGHT__" if has_right_cutout else str(host_graphic.get("sub") or "").strip(),
+                accent_color=tuple(host_graphic.get("color", (56, 189, 248))),
+                host_cam=host_cam,
+                w=w,
+                h=h,
+            )
 
     cutouts = host_graphic.get("cutouts") or []
     if cutouts:

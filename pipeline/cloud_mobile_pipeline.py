@@ -3393,6 +3393,77 @@ _HF_ISO_FLOW_KWS = {
 }
 
 
+_STRICT_STOP_WORDS = {
+    "the", "and", "for", "with", "from", "that", "this", "was", "were", "are", "have", "has",
+    "had", "not", "but", "you", "your", "one", "techie", "tamil", "youtube", "shorts", "subscribe",
+    "video", "channel", "update", "news", "story", "part", "act", "will", "what", "how", "why",
+}
+
+
+def _extract_strict_spoken_behind_text(
+    aligned_words: list,
+    speech_delay: float,
+    win_start: float,
+    win_end: float,
+    seen_once: set,
+) -> dict:
+    """Strictly causal & non-duplicate behind-host text extractor.
+
+    Only returns a `big_stat` dict when a concrete number+unit or proper noun is
+    acoustically spoken inside `[win_start, win_end]` AND has never appeared before
+    in the video (`seen_once`). Returns None when nothing unique is spoken.
+    """
+    if not aligned_words:
+        return None
+    lo = max(0.0, win_start - speech_delay - 0.35)
+    hi = max(lo + 0.3, win_end - speech_delay - 0.10)
+    toks = [str(w or "").strip(".,!?\"'()[]") for st, _et, w in aligned_words if lo <= float(st) <= hi]
+    toks = [t for t in toks if t]
+    if not toks:
+        return None
+    spoken_line = " ".join(toks)
+
+    def _try_claim(title_txt: str, sub_txt: str = "", trend_down: bool = False):
+        key = re.sub(r"[^A-Z0-9]+", "", title_txt.upper())
+        if not key or key in seen_once:
+            return None
+        seen_once.add(key)
+        return {
+            "mode": "big_stat",
+            "title": title_txt.upper(),
+            "sub": sub_txt.upper() if (sub_txt and re.sub(r"[^A-Z0-9]+", "", sub_txt.upper()) != key) else "",
+            "trend_down": trend_down,
+            "color": [239, 68, 68] if trend_down else [56, 189, 248],
+        }
+
+    # 1. Exact spoken number + unit patterns inside this window (no trailing \b after Tamil combining marks!)
+    num_patterns = [
+        (r"\b(\d{1,3})\s*(?:வருஷ|ஆண்டு|year|years|yr|yrs)", lambda m: f"{m.group(1)} YEARS"),
+        (r"\b(\d{1,3})\s*(?:மாத|மாச|month|months)", lambda m: f"{m.group(1)} MONTHS"),
+        (r"\b(\d{1,4})\s*(?:கத்திக்குத்து|காயம்|காயங்கள்|wound|wounds|stab|stabs)", lambda m: f"{m.group(1)} WOUNDS"),
+        (r"\b(\d{1,4})\s*(?:எபிசோட்|episode|episodes)", lambda m: f"{m.group(1)} EPISODES"),
+        (r"\b(\d+(?:\.\d+)?)\s*(?:பில்லியன்|billion)", lambda m: f"{m.group(1)} BILLION"),
+        (r"\b(\d+(?:\.\d+)?)\s*(?:மில்லியன்|million)", lambda m: f"{m.group(1)} MILLION"),
+        (r"(?:£|\$|€|₹)\s*(\d[\d,\.]*)", lambda m: m.group(0).replace(" ", "")),
+        (r"\b(\d[\d,\.]*%)", lambda m: m.group(1)),
+    ]
+    for pat, fmt in num_patterns:
+        m = re.search(pat, spoken_line, re.IGNORECASE)
+        if m:
+            res = _try_claim(fmt(m))
+            if res is not None:
+                return res
+
+    # 2. Spoken English proper noun / entity inside this window
+    for tok in toks:
+        if re.match(r"^[A-Za-z][A-Za-z0-9\-]{2,16}$", tok) and tok.lower() not in _STRICT_STOP_WORDS:
+            res = _try_claim(tok)
+            if res is not None:
+                return res
+
+    return None
+
+
 def _find_script_synced_hf_cue(
     aligned_words: list,
     speech_delay: float,
@@ -5006,19 +5077,23 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 return f"£{m_pnd.group(1)}"
             return fallback_callout
 
-        # Quick-rotating Masked Host Cold Open (disc_end .. intro_end): 2.5s cuts across all 4 cameras, zero behind-host text
+        # Quick-rotating Masked Host Cold Open (disc_end .. intro_end): 2.5s cuts with strict-sync non-duplicate spoken text
         cur_intro_t = disc_end
         intro_cut_idx = 0
         host_beat_counter = 0
+        seen_behind_texts = set()
         while cur_intro_t < intro_end - 0.6:
             cam_i = available_cams[host_beat_counter % len(available_cams)]
+            hg_i = _extract_strict_spoken_behind_text(
+                aligned_story_words or [], speech_delay, cur_intro_t, cur_intro_t + 2.5, seen_behind_texts
+            )
             scene_entries.append(
                 _make_host_entry(
                     cur_intro_t,
                     cam_num=cam_i,
                     crop_mode="studio_wide" if (intro_cut_idx == 0) else "studio_closeup",
                     in_this_video=itv_tag if (intro_cut_idx == 0) else "",
-                    host_graphic=None,
+                    host_graphic=hg_i,
                 )
             )
             host_beat_counter += 1
@@ -5094,12 +5169,15 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     if hf_t - sc_st >= 14.0:
                         pre_host_t = round(sc_st + (hf_t - sc_st) * 0.55, 2)
                         cam_pre = available_cams[host_beat_counter % len(available_cams)]
+                        hg_pre = _extract_strict_spoken_behind_text(
+                            aligned_story_words or [], speech_delay, pre_host_t, pre_host_t + 2.5, seen_behind_texts
+                        )
                         scene_entries.append(
                             _make_host_entry(
                                 pre_host_t,
                                 cam_num=cam_pre,
                                 crop_mode="studio_wide" if (host_beat_counter % 2 == 0) else "studio_closeup",
-                                host_graphic=None,
+                                host_graphic=hg_pre,
                             )
                         )
                         host_beat_counter += 1
@@ -5117,12 +5195,15 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 while cur_t < slot_end - 4.5:
                     cam_choice = available_cams[host_beat_counter % len(available_cams)]
                     crop_choice = "studio_wide" if (host_beat_counter % 2 == 0) else "studio_closeup"
+                    hg_cur = _extract_strict_spoken_behind_text(
+                        aligned_story_words or [], speech_delay, cur_t, cur_t + 2.5, seen_behind_texts
+                    )
                     scene_entries.append(
                         _make_host_entry(
                             cur_t,
                             cam_num=cam_choice,
                             crop_mode=crop_choice,
-                            host_graphic=None,
+                            host_graphic=hg_cur,
                         )
                     )
                     host_beat_counter += 1
