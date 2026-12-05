@@ -515,7 +515,7 @@ Return ONLY valid JSON with keys:
   "hyperframe_cues": [
     {
       "trigger_word": "<exact word as written in script_tamil, e.g. லண்டன், TikTok, 78, OpenAI>",
-      "archetype": "One of: map_flight_route | split_versus_duel | evidence_phone_waveform | scale_impact_grid | visual_red_string_board | visual_orbit_3d | visual_radar_network | visual_filmstrip_3d | visual_magnify_sweep",
+      "archetype": "One of: threejs_globe_flight | threejs_city_flythrough | map_flight_route | split_versus_duel | evidence_phone_waveform | scale_impact_grid | visual_red_string_board | visual_orbit_3d | visual_radar_network | visual_filmstrip_3d | visual_magnify_sweep",
       "photo_query_a": "<Wikimedia Commons photo search query for subject A, e.g. London night skyline>",
       "photo_query_b": "<Wikimedia Commons photo search query for subject B, e.g. Harrow Crown Court>",
       "ratio": 0.78
@@ -3341,6 +3341,8 @@ class OverlayCooldown:
 
 
 ALL_VISUAL_HF_STYLES = (
+    "threejs_globe_flight",
+    "threejs_city_flythrough",
     "map_flight_route",
     "split_versus_duel",
     "evidence_phone_waveform",
@@ -3359,7 +3361,7 @@ _HF_PHONE_KWS = {
 }
 _HF_MAP_KWS = {
     "london", "uk", "britain", "england", "india", "chennai", "america", "usa", "china", "russia",
-    "airport", "flight", "border", "visa", "harrow", "airbnb", "city", "country", "travel",
+    "airport", "flight", "border", "visa", "harrow", "city", "country", "travel",
     "லண்டன்", "பிரிட்டன்", "இந்தியா", "அமெரிக்கா", "விமான", "எல்லை", "நாட்டு", "நகர",
 }
 _HF_DUEL_KWS = {
@@ -3373,6 +3375,10 @@ _HF_BOARD_KWS = {
 _HF_RADAR_KWS = {
     "cctv", "camera", "radar", "network", "track", "trace", "signal", "server", "bank", "data", "system",
     "கண்காணிப்பு", "கேமரா", "நெட்வொர்க்", "டேட்டா", "சிக்னல்",
+}
+_HF_CITY_KWS = {
+    "airbnb", "flat", "house", "hotel", "building", "office", "hq", "tower", "street", "room",
+    "வீடு", "ஹோட்டல்", "அறை", "கட்டிடம்", "தெரு", "அலுவலக",
 }
 
 
@@ -3465,9 +3471,18 @@ def _find_script_synced_hf_cue(
                     if best_match is None or cand[0] < best_match[0]:
                         best_match = cand
 
-        # Check place / travel / country -> map_flight_route
-        if "map_flight_route" not in used_styles and any(wl == k or (len(k) >= 4 and k in wl) for k in _HF_MAP_KWS):
-            cand = (3, wt, "map_flight_route", {}, raw_w if raw_w.isascii() else "")
+        # Check place / travel / country -> threejs_globe_flight or map_flight_route
+        if any(wl == k or (len(k) >= 4 and k in wl) for k in _HF_MAP_KWS):
+            for m_style in ("threejs_globe_flight", "map_flight_route"):
+                if m_style not in used_styles:
+                    cand = (3, wt, m_style, {}, raw_w if raw_w.isascii() else "")
+                    if best_match is None or cand[0] < best_match[0]:
+                        best_match = cand
+                    break
+
+        # Check building / room / city block -> threejs_city_flythrough
+        if "threejs_city_flythrough" not in used_styles and any(wl == k or (len(k) >= 4 and k in wl) for k in _HF_CITY_KWS):
+            cand = (3, wt, "threejs_city_flythrough", {}, "")
             if best_match is None or cand[0] < best_match[0]:
                 best_match = cand
 

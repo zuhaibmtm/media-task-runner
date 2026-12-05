@@ -1108,6 +1108,152 @@ def _build_scale_impact_grid_html(cfg: dict, dur: float, w: int = 1920, h: int =
     return _wrap_index_html(dur, w, h), scene
 
 
+def _build_threejs_globe_flight_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Zero-Text Three.js 1: 3D rotating Earth globe with glowing cyan wireframe, beacons & amber 3D arc."""
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 48%, #0a192f 0%, #030712 80%); }}
+#gl {{ position: absolute; inset: 0; width: 100%; height: 100%; display: block; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <canvas id="gl" width="{w}" height="{h}"></canvas>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const canvas = document.getElementById("gl");
+      const renderer = new THREE.WebGLRenderer({{ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }});
+      renderer.setSize({w}, {h}, false);
+      const scene3 = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(42, {w} / {h}, 0.1, 100);
+      camera.position.set(0, 1.1, 4.6);
+
+      const globeGrp = new THREE.Group();
+      scene3.add(globeGrp);
+
+      const sphereGeo = new THREE.SphereGeometry(1.55, 42, 30);
+      const sphereMat = new THREE.MeshBasicMaterial({{ color: 0x071326 }});
+      globeGrp.add(new THREE.Mesh(sphereGeo, sphereMat));
+
+      const wireGeo = new THREE.WireframeGeometry(new THREE.SphereGeometry(1.56, 26, 18));
+      const wireMat = new THREE.LineBasicMaterial({{ color: 0x38bdf8, transparent: true, opacity: 0.35 }});
+      globeGrp.add(new THREE.LineSegments(wireGeo, wireMat));
+
+      const rimGeo = new THREE.RingGeometry(1.62, 1.67, 64);
+      const rimMat = new THREE.MeshBasicMaterial({{ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.35 }});
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      scene3.add(rim);
+
+      function llToVec(lat, lon, r) {{
+        const phi = (90 - lat) * (Math.PI / 180);
+        const theta = (lon + 180) * (Math.PI / 180);
+        return new THREE.Vector3(-r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta));
+      }}
+      const pA = llToVec(51.5, -0.1, 1.58);
+      const pB = llToVec(13.08, 80.27, 1.58);
+      const mid = pA.clone().add(pB).multiplyScalar(0.5).normalize().multiplyScalar(2.35);
+      const curve = new THREE.QuadraticBezierCurve3(pA, mid, pB);
+      const arcGeo = new THREE.TubeGeometry(curve, 48, 0.024, 8, false);
+      const arcMat = new THREE.MeshBasicMaterial({{ color: 0xfbbf24 }});
+      const arcMesh = new THREE.Mesh(arcGeo, arcMat);
+      globeGrp.add(arcMesh);
+
+      const bGeo = new THREE.SphereGeometry(0.06, 16, 16);
+      const bMat = new THREE.MeshBasicMaterial({{ color: 0xfbbf24 }});
+      const b1 = new THREE.Mesh(bGeo, bMat); b1.position.copy(pA); globeGrp.add(b1);
+      const b2 = new THREE.Mesh(bGeo, bMat); b2.position.copy(pB); globeGrp.add(b2);
+
+      const proxy = {{ p: 0 }};
+      function renderFrame() {{
+        const t = proxy.p;
+        globeGrp.rotation.y = -0.85 + t * 1.15;
+        globeGrp.rotation.x = 0.22 - t * 0.12;
+        camera.position.z = 4.6 - t * 0.75;
+        camera.lookAt(0, 0, 0);
+        rim.lookAt(camera.position);
+        arcGeo.setDrawRange(0, Math.max(12, Math.floor(Math.min(1, t * 1.35) * arcGeo.index.count)));
+        renderer.render(scene3, camera);
+      }}
+      renderFrame();
+
+      const tl = gsap.timeline({{ paused: true, onUpdate: renderFrame }});
+      tl.to(proxy, {{ p: 1, duration: DUR, ease: "power1.inOut" }}, 0);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_threejs_city_flythrough_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Zero-Text Three.js 2: Low-angle 3D architectural city wireframe flythrough with glowing amber hero tower."""
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 35%, #0f2442 0%, #030712 78%); }}
+#gl {{ position: absolute; inset: 0; width: 100%; height: 100%; display: block; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <canvas id="gl" width="{w}" height="{h}"></canvas>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const canvas = document.getElementById("gl");
+      const renderer = new THREE.WebGLRenderer({{ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }});
+      renderer.setSize({w}, {h}, false);
+      const scene3 = new THREE.Scene();
+      scene3.fog = new THREE.FogExp2(0x030712, 0.045);
+      const camera = new THREE.PerspectiveCamera(48, {w} / {h}, 0.1, 100);
+
+      const grid = new THREE.GridHelper(40, 40, 0x38bdf8, 0x1e293b);
+      scene3.add(grid);
+
+      const bodyMat = new THREE.MeshBasicMaterial({{ color: 0x0b162c, transparent: true, opacity: 0.85 }});
+      const edgeMat = new THREE.LineBasicMaterial({{ color: 0x38bdf8, transparent: true, opacity: 0.68 }});
+      const heroBodyMat = new THREE.MeshBasicMaterial({{ color: 0x451a03, transparent: true, opacity: 0.92 }});
+      const heroEdgeMat = new THREE.LineBasicMaterial({{ color: 0xfbbf24 }});
+
+      for (let gx = -4; gx <= 4; gx++) {{
+        for (let gz = -4; gz <= 4; gz++) {{
+          const isHero = (gx === 0 && gz === 0);
+          const bh = isHero ? 6.2 : (1.2 + ((Math.abs(gx * 7 + gz * 13) % 7) * 0.55));
+          const bw = isHero ? 1.55 : 1.15;
+          const geo = new THREE.BoxGeometry(bw, bh, bw);
+          const mesh = new THREE.Mesh(geo, isHero ? heroBodyMat : bodyMat);
+          mesh.position.set(gx * 2.1, bh / 2, gz * 2.1);
+          scene3.add(mesh);
+          const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), isHero ? heroEdgeMat : edgeMat);
+          edges.position.copy(mesh.position);
+          scene3.add(edges);
+        }}
+      }}
+
+      const proxy = {{ p: 0 }};
+      function renderFrame() {{
+        const t = proxy.p;
+        const ang = -0.85 + t * 1.25;
+        const rad = 11.5 - t * 4.8;
+        camera.position.set(Math.sin(ang) * rad, 5.8 - t * 2.2, Math.cos(ang) * rad);
+        camera.lookAt(0, 2.4, 0);
+        renderer.render(scene3, camera);
+      }}
+      renderFrame();
+
+      const tl = gsap.timeline({{ paused: true, onUpdate: renderFrame }});
+      tl.to(proxy, {{ p: 1, duration: DUR, ease: "power1.inOut" }}, 0);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
 def _find_ffmpeg_bin_dir(work_dir: str) -> str:
     bin_dir = os.path.join(work_dir, "_bin")
     os.makedirs(bin_dir, exist_ok=True)
@@ -1173,6 +1319,10 @@ def render_hyperframes_clip(
             index_html, scene_html = _build_evidence_phone_waveform_html(cfg, dur, width, height)
         elif style == "scale_impact_grid":
             index_html, scene_html = _build_scale_impact_grid_html(cfg, dur, width, height)
+        elif style == "threejs_globe_flight":
+            index_html, scene_html = _build_threejs_globe_flight_html(cfg, dur, width, height)
+        elif style == "threejs_city_flythrough":
+            index_html, scene_html = _build_threejs_city_flythrough_html(cfg, dur, width, height)
         elif style == "kinetic_compare":
             index_html, scene_html = _build_kinetic_compare_html(cfg, dur, width, height)
         elif style == "headline_slam":
