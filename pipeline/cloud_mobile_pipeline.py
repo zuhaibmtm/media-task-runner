@@ -3454,9 +3454,16 @@ def _extract_strict_spoken_behind_text(
             if res is not None:
                 return res
 
-    # 2. Spoken English proper noun / entity inside this window
-    for tok in toks:
+    # 2. Spoken English proper noun / entity inside this window (prefer 2-word pairs so left & right wings fill)
+    for idx, tok in enumerate(toks):
         if re.match(r"^[A-Za-z][A-Za-z0-9\-]{2,16}$", tok) and tok.lower() not in _STRICT_STOP_WORDS:
+            if idx + 1 < len(toks):
+                tok2 = toks[idx + 1]
+                if re.match(r"^[A-Za-z][A-Za-z0-9\-]{1,16}$", tok2) and tok2.lower() not in _STRICT_STOP_WORDS:
+                    res2 = _try_claim(f"{tok} {tok2}")
+                    if res2 is not None:
+                        seen_once.add(re.sub(r"[^A-Z0-9]", "", tok.upper()))
+                        return res2
             res = _try_claim(tok)
             if res is not None:
                 return res
