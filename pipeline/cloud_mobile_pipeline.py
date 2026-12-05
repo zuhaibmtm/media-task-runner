@@ -4987,9 +4987,26 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         hf_cues_meta = list(meta_payload.get("hyperframe_cues") or [])
         hf_pending_tasks = []
 
+        def _queue_visual_hf(hf_t: float, hf_style: str, hf_cfg: dict, idx_sc: int, suffix: str = "a"):
+            used_hf_styles.add(hf_style)
+            hf_rel = f"output/cloud_motion_clips/visual_{idx_sc + 1:02d}_{suffix}_{hf_style}.mp4"
+            hf_abs = os.path.join(ROOT, hf_rel)
+            entry_idx = len(scene_entries)
+            scene_entries.append({"start": hf_t, **_sc_item(idx_sc, "tight", False)})
+            hf_pending_tasks.append({
+                "entry_idx": entry_idx,
+                "cur_t": hf_t,
+                "hc_idx": idx_sc,
+                "hf_style": hf_style,
+                "hf_cfg": hf_cfg,
+                "hf_abs": hf_abs,
+                "hf_rel": hf_rel,
+            })
+            print(f"[✓] Script-synced HyperFrame '{hf_style}' locked at {hf_t:.2f}s (Scene {idx_sc + 1})")
+
         # Flow-First + Script-Synced Zero-Text Visual HyperFrames Documentary Body:
         # 6 uploaded Google Flow clips + quick 2.5s rotating cuts across all 4 Masked Host cameras
-        # + 3.8s pure-visual 3D HyperFrames locked to exact ForcedAligner spoken cue timestamps.
+        # + 3.8s pure-visual 3D HyperFrames locked to exact ForcedAligner spoken cue timestamps (up to 2 on long >45s scenes).
         for idx_sc in range(n_scenes):
             sc_st = scene_starts[idx_sc]
             next_boundary = outro_start if idx_sc == n_scenes - 1 else scene_starts[idx_sc + 1]
@@ -5022,7 +5039,6 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
                 if synced_cue is not None:
                     hf_t, hf_style, hf_cfg = synced_cue
-                    used_hf_styles.add(hf_style)
                     # Optional quick 2.5s Mask Man cut before hf_t if there is >= 14s of lead-in Flow footage
                     if hf_t - sc_st >= 14.0:
                         pre_host_t = round(sc_st + (hf_t - sc_st) * 0.55, 2)
@@ -5040,25 +5056,13 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             scene_entries.append({"start": round(pre_host_t + 2.5, 2), **_sc_item(idx_sc, "tight", False)})
 
                     # 2) Script-Synced Zero-Text HyperFrame locked directly at spoken hf_t!
-                    hf_rel = f"output/cloud_motion_clips/visual_{idx_sc + 1:02d}_{hf_style}.mp4"
-                    hf_abs = os.path.join(ROOT, hf_rel)
-                    entry_idx = len(scene_entries)
-                    scene_entries.append({"start": hf_t, **_sc_item(idx_sc, "tight", False)})
-                    hf_pending_tasks.append({
-                        "entry_idx": entry_idx,
-                        "cur_t": hf_t,
-                        "hc_idx": idx_sc,
-                        "hf_style": hf_style,
-                        "hf_cfg": hf_cfg,
-                        "hf_abs": hf_abs,
-                        "hf_rel": hf_rel,
-                    })
-                    print(f"[✓] Script-synced HyperFrame '{hf_style}' locked at {hf_t:.2f}s (Scene {idx_sc + 1})")
+                    _queue_visual_hf(hf_t, hf_style, hf_cfg, idx_sc, "a")
                     cur_t = round(hf_t + 3.8, 2)
                 else:
                     cur_t = round(sc_st + min(22.0, slot_span * 0.50), 2)
 
-                # 3) Post-cue rhythm: quick 2.5s 4-Cam Mask Man rotation + tight Google Flow B-roll
+                # 3) Post-cue rhythm: quick 2.5s 4-Cam Mask Man rotation + tight Google Flow B-roll (+ 2nd HyperFrame on long scenes)
+                second_hf_done = False
                 while cur_t < slot_end - 4.5:
                     cam_choice = available_cams[host_beat_counter % len(available_cams)]
                     crop_choice = "studio_wide" if (host_beat_counter % 2 == 0) else "studio_closeup"
@@ -5074,6 +5078,27 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     cur_t = round(cur_t + 2.5, 2)
 
                     rem_left = slot_end - cur_t
+                    if not second_hf_done and slot_span >= 45.0 and rem_left >= 18.0 and len(hf_pending_tasks) < 10 and render_hyperframes_clip:
+                        cue2 = _find_script_synced_hf_cue(
+                            aligned_story_words or [],
+                            speech_delay,
+                            cur_t + 3.0,
+                            slot_end - 3.0,
+                            used_hf_styles,
+                            cues_list=hf_cues_meta,
+                            idx_sc=idx_sc,
+                            fallback_imgs=img_pool,
+                            broll_dir=broll_dir,
+                        )
+                        if cue2 is not None:
+                            hf2_t, hf2_style, hf2_cfg = cue2
+                            if hf2_t - cur_t >= 3.0:
+                                scene_entries.append({"start": cur_t, **_sc_item(idx_sc, "tight", False)})
+                            _queue_visual_hf(hf2_t, hf2_style, hf2_cfg, idx_sc, "b")
+                            second_hf_done = True
+                            cur_t = round(hf2_t + 3.8, 2)
+                            continue
+
                     if rem_left >= 2.5:
                         scene_entries.append({"start": cur_t, **_sc_item(idx_sc, "tight", False)})
                         if rem_left > 22.0:
