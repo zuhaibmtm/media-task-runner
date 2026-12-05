@@ -893,6 +893,7 @@ def _render_chunk_worker(task: dict) -> tuple:
         "-f", "rawvideo", "-vcodec", "rawvideo",
         "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(FPS),
         "-i", "-",
+        "-threads", "2",
         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "15", "-pix_fmt", "yuv420p",
         "-an", chunk_out,
     ]
