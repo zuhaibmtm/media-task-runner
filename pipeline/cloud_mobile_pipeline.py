@@ -512,6 +512,15 @@ Return ONLY valid JSON with keys:
   "broll_photos": [
     { "query": "<real-world Wikimedia Commons photo search query matching beat 1, e.g. Harrow Crown Court London>", "spoken_keyword": "<exact word spoken in script_tamil when this photo fits>" }
   ],
+  "hyperframe_cues": [
+    {
+      "trigger_word": "<exact word as written in script_tamil, e.g. லண்டன், TikTok, 78, OpenAI>",
+      "archetype": "One of: map_flight_route | split_versus_duel | evidence_phone_waveform | scale_impact_grid | visual_red_string_board | visual_orbit_3d | visual_radar_network | visual_filmstrip_3d | visual_magnify_sweep",
+      "photo_query_a": "<Wikimedia Commons photo search query for subject A, e.g. London night skyline>",
+      "photo_query_b": "<Wikimedia Commons photo search query for subject B, e.g. Harrow Crown Court>",
+      "ratio": 0.78
+    }
+  ],
   "host_beats": [
     { "before": "OLD STAT (ONLY if real measurable comparison exists, else empty string '')", "after": "NEW STAT", "before_pct": 0.45, "after_pct": 0.82, "trend": "up", "myth": "SHORT RUMOR CLAIM", "fact": "SHORT OFFICIAL TRUTH", "bullets": ["POINT 1", "POINT 2", "POINT 3"], "warning": "1 CRITICAL MISTAKE" }
   ],
@@ -3331,6 +3340,173 @@ class OverlayCooldown:
             self.seen[k] = float(t)
 
 
+ALL_VISUAL_HF_STYLES = (
+    "map_flight_route",
+    "split_versus_duel",
+    "evidence_phone_waveform",
+    "scale_impact_grid",
+    "visual_red_string_board",
+    "visual_orbit_3d",
+    "visual_radar_network",
+    "visual_filmstrip_3d",
+    "visual_magnify_sweep",
+)
+
+_HF_PHONE_KWS = {
+    "tiktok", "whatsapp", "instagram", "youtube", "telegram", "phone", "mobile", "message",
+    "chat", "email", "video", "audio", "call", "hack", "cyber", "app", "ai", "tweet", "post",
+    "டிக்டாக்", "வாட்ஸ்அப்", "வீடியோ", "மெசேஜ்", "போன்", "கால்", "ஹேக்", "ஆப்", "சோசியல்",
+}
+_HF_MAP_KWS = {
+    "london", "uk", "britain", "england", "india", "chennai", "america", "usa", "china", "russia",
+    "airport", "flight", "border", "visa", "harrow", "airbnb", "city", "country", "travel",
+    "லண்டன்", "பிரிட்டன்", "இந்தியா", "அமெரிக்கா", "விமான", "எல்லை", "நாட்டு", "நகர",
+}
+_HF_DUEL_KWS = {
+    "vs", "versus", "lie", "truth", "myth", "fact", "claim", "against", "rival", "clash",
+    "பொய்", "உண்மை", "வாதம்", "எதிர்", "மறுப்பு", "முரண்", "மோதல்",
+}
+_HF_BOARD_KWS = {
+    "police", "court", "judge", "evidence", "forensic", "murder", "crime", "arrest", "trial", "verdict",
+    "போலீஸ்", "கோர்ட்", "நீதிமன்ற", "ஆதாரம்", "விசாரணை", "தண்டனை", "கைது", "வழக்கு",
+}
+_HF_RADAR_KWS = {
+    "cctv", "camera", "radar", "network", "track", "trace", "signal", "server", "bank", "data", "system",
+    "கண்காணிப்பு", "கேமரா", "நெட்வொர்க்", "டேட்டா", "சிக்னல்",
+}
+
+
+def _find_script_synced_hf_cue(
+    aligned_words: list,
+    speech_delay: float,
+    win_lo: float,
+    win_hi: float,
+    used_styles: set,
+    cues_list: list = None,
+    idx_sc: int = 0,
+    fallback_imgs: list = None,
+    broll_dir: str = "",
+    allow_network: bool = True,
+) -> tuple:
+    """Lock a Zero-Text HyperFrame to the exact spoken word timestamp + matching visual archetype in [win_lo, win_hi]."""
+    fb_imgs = [p for p in (fallback_imgs or []) if p]
+    hf_dur = 3.8
+    if win_hi - win_lo < hf_dur + 1.0:
+        return None
+
+    def _clamp_t(raw_t: float) -> float:
+        return round(max(win_lo, min(win_hi - hf_dur, raw_t - 0.12)), 2)
+
+    def _enrich_imgs(qa: str = "", qb: str = "") -> list:
+        imgs = []
+        if allow_network and broll_dir:
+            for tag, q in (("a", qa), ("b", qb)):
+                if q and len(str(q).strip()) >= 3:
+                    p_out = os.path.join(broll_dir, f"hf_cue_{idx_sc + 1:02d}_{tag}.jpg")
+                    got = _fetch_wikimedia_broll_photo(str(q).strip(), p_out)
+                    if got:
+                        imgs.append(got)
+        imgs.extend(fb_imgs)
+        return imgs[:4]
+
+    # 1. Explicit Gemini hyperframe_cues word-lock
+    for ci, cue in enumerate(cues_list or []):
+        if not isinstance(cue, dict):
+            continue
+        arch = str(cue.get("archetype") or "").strip()
+        trig = str(cue.get("trigger_word") or "").strip().lower().strip(".,!?\"'")
+        if arch not in ALL_VISUAL_HF_STYLES or arch in used_styles or not trig:
+            continue
+        for st, _en, w in (aligned_words or []):
+            wt = float(st) + speech_delay
+            if win_lo <= wt <= win_hi - 1.5:
+                w_clean = str(w or "").lower().strip(".,!?\"'")
+                if w_clean and (trig in w_clean or w_clean in trig):
+                    ratio_v = float(cue.get("ratio", 0.75) or 0.75)
+                    if ratio_v > 1.0:
+                        ratio_v = ratio_v / 100.0
+                    ratio_v = max(0.08, min(0.96, ratio_v))
+                    return (
+                        _clamp_t(wt),
+                        arch,
+                        {"images": _enrich_imgs(cue.get("photo_query_a", ""), cue.get("photo_query_b", "")), "ratio": ratio_v},
+                    )
+
+    # 2. Automatic acoustic spoken-word scanner (works retroactively on any script!)
+    best_match = None  # (priority, wt, style, extra_cfg, query_hint)
+    for st, _en, w in (aligned_words or []):
+        wt = float(st) + speech_delay
+        if not (win_lo <= wt <= win_hi - 1.5):
+            continue
+        raw_w = str(w or "").strip(".,!?\"'()[]")
+        wl = raw_w.lower()
+        if not wl:
+            continue
+
+        # Check digital / phone / social cues -> evidence_phone_waveform
+        if "evidence_phone_waveform" not in used_styles and any(wl == k or (len(k) >= 4 and k in wl) for k in _HF_PHONE_KWS):
+            cand = (1, wt, "evidence_phone_waveform", {}, raw_w if raw_w.isascii() else "")
+            if best_match is None or cand[0] < best_match[0]:
+                best_match = cand
+                break
+
+        # Check spoken number / percentage (10..99 or N%, excluding calendar years 1900..2099) -> scale_impact_grid
+        if "scale_impact_grid" not in used_styles:
+            m_num = re.match(r"^(\d{1,3})(%?)$", wl.replace(",", ""))
+            if m_num:
+                val = int(m_num.group(1))
+                is_pct = bool(m_num.group(2))
+                if is_pct and 5 <= val <= 99:
+                    cand = (2, wt, "scale_impact_grid", {"ratio": val / 100.0}, "")
+                    if best_match is None or cand[0] < best_match[0]:
+                        best_match = cand
+                elif 12 <= val <= 99:
+                    cand = (2, wt, "scale_impact_grid", {"ratio": val / 100.0}, "")
+                    if best_match is None or cand[0] < best_match[0]:
+                        best_match = cand
+
+        # Check place / travel / country -> map_flight_route
+        if "map_flight_route" not in used_styles and any(wl == k or (len(k) >= 4 and k in wl) for k in _HF_MAP_KWS):
+            cand = (3, wt, "map_flight_route", {}, raw_w if raw_w.isascii() else "")
+            if best_match is None or cand[0] < best_match[0]:
+                best_match = cand
+
+        # Check opposing claims / clash -> split_versus_duel
+        if "split_versus_duel" not in used_styles and any(wl == k or (len(k) >= 4 and k in wl) for k in _HF_DUEL_KWS):
+            cand = (4, wt, "split_versus_duel", {}, "")
+            if best_match is None or cand[0] < best_match[0]:
+                best_match = cand
+
+        # Check police / court / forensic clue -> visual_red_string_board or visual_magnify_sweep
+        if any(wl == k or (len(k) >= 4 and k in wl) for k in _HF_BOARD_KWS):
+            for b_style in ("visual_red_string_board", "visual_magnify_sweep"):
+                if b_style not in used_styles:
+                    cand = (5, wt, b_style, {}, raw_w if raw_w.isascii() else "")
+                    if best_match is None or cand[0] < best_match[0]:
+                        best_match = cand
+                    break
+
+        # Check surveillance / data / network -> visual_radar_network
+        if "visual_radar_network" not in used_styles and any(wl == k or (len(k) >= 4 and k in wl) for k in _HF_RADAR_KWS):
+            cand = (6, wt, "visual_radar_network", {}, "")
+            if best_match is None or cand[0] < best_match[0]:
+                best_match = cand
+
+    if best_match is not None:
+        _, wt, chosen_style, extra_cfg, q_hint = best_match
+        cfg = {"images": _enrich_imgs(q_hint, ""), **extra_cfg}
+        return _clamp_t(wt), chosen_style, cfg
+
+    # 3. Clean visual fallback only on longer slots (>= 18s window) using remaining 3D photo styles
+    if (win_hi - win_lo) >= 18.0:
+        for fb_style in ("visual_orbit_3d", "visual_filmstrip_3d", "visual_magnify_sweep"):
+            if fb_style not in used_styles:
+                mid_t = win_lo + (win_hi - win_lo) * 0.42
+                return _clamp_t(mid_t), fb_style, {"images": fb_imgs[:4]}
+
+    return None
+
+
 def _enforce_documentary_script(script_tamil: str) -> str:
     """Ensure clean documentary pacing: strip accidental opening 'வணக்கம்' greeting and mid-roll subscribe interruptions."""
     txt = (script_tamil or "").strip()
@@ -3600,6 +3776,7 @@ def run_draft_stage(issue_number: int):
         "fact_callouts": fact_callouts,
         "cutout_entities": plan.get("cutout_entities", []),
         "broll_photos": plan.get("broll_photos", []),
+        "hyperframe_cues": plan.get("hyperframe_cues", []),
         "host_beats": plan.get("host_beats", []),
         "infographic_data": plan.get("infographic_data", {}),
         "scenes": scenes_list,
@@ -4784,23 +4961,20 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             intro_cut_idx += 1
 
         motion_clips_dir = os.path.join(OUT_DIR, "cloud_motion_clips")
+        broll_dir = os.path.join(OUT_DIR, "cloud_broll_photos")
         os.makedirs(motion_clips_dir, exist_ok=True)
+        os.makedirs(broll_dir, exist_ok=True)
         try:
             from motion_templates.render_motion_clip import render_hyperframes_clip
         except Exception:
             render_hyperframes_clip = None
-        visual_hf_styles = [
-            "visual_orbit_3d",
-            "visual_red_string_board",
-            "visual_radar_network",
-            "visual_filmstrip_3d",
-            "visual_magnify_sweep",
-        ]
+        used_hf_styles = set()
+        hf_cues_meta = list(meta_payload.get("hyperframe_cues") or [])
         hf_pending_tasks = []
 
-        # Flow-First + Zero-Text Visual HyperFrames Documentary Body:
+        # Flow-First + Script-Synced Zero-Text Visual HyperFrames Documentary Body:
         # 6 uploaded Google Flow clips + quick 2.5s rotating cuts across all 4 Masked Host cameras
-        # + 3.8s pure-visual 3D HyperFrames (zero text, zero repeating words).
+        # + 3.8s pure-visual 3D HyperFrames locked to exact ForcedAligner spoken cue timestamps.
         for idx_sc in range(n_scenes):
             sc_st = scene_starts[idx_sc]
             next_boundary = outro_start if idx_sc == n_scenes - 1 else scene_starts[idx_sc + 1]
@@ -4811,11 +4985,66 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             scene_entries.append({"start": round(sc_st, 2), **_sc_item(idx_sc, "wide", False)})
 
             if slot_span >= 14.0:
-                flow_show_dur = min(22.0, slot_span * 0.48)
-                cur_t = round(sc_st + flow_show_dur, 2)
-                sub_idx = 0
-                while cur_t < slot_end - 5.0:
-                    # 2) Quick 2.5s (min 2s) Mask Man cut rotating across all 4 cameras
+                img_pool = [
+                    os.path.join(ROOT, base_scene_images[(idx_sc + off) % len(base_scene_images)])
+                    for off in range(min(4, len(base_scene_images)))
+                ]
+                synced_cue = (
+                    _find_script_synced_hf_cue(
+                        aligned_story_words or [],
+                        speech_delay,
+                        sc_st + 5.5,
+                        slot_end - 2.5,
+                        used_hf_styles,
+                        cues_list=hf_cues_meta,
+                        idx_sc=idx_sc,
+                        fallback_imgs=img_pool,
+                        broll_dir=broll_dir,
+                    )
+                    if render_hyperframes_clip
+                    else None
+                )
+
+                if synced_cue is not None:
+                    hf_t, hf_style, hf_cfg = synced_cue
+                    used_hf_styles.add(hf_style)
+                    # Optional quick 2.5s Mask Man cut before hf_t if there is >= 14s of lead-in Flow footage
+                    if hf_t - sc_st >= 14.0:
+                        pre_host_t = round(sc_st + (hf_t - sc_st) * 0.55, 2)
+                        cam_pre = available_cams[host_beat_counter % len(available_cams)]
+                        scene_entries.append(
+                            _make_host_entry(
+                                pre_host_t,
+                                cam_num=cam_pre,
+                                crop_mode="studio_wide" if (host_beat_counter % 2 == 0) else "studio_closeup",
+                                host_graphic=None,
+                            )
+                        )
+                        host_beat_counter += 1
+                        if hf_t - (pre_host_t + 2.5) >= 3.0:
+                            scene_entries.append({"start": round(pre_host_t + 2.5, 2), **_sc_item(idx_sc, "tight", False)})
+
+                    # 2) Script-Synced Zero-Text HyperFrame locked directly at spoken hf_t!
+                    hf_rel = f"output/cloud_motion_clips/visual_{idx_sc + 1:02d}_{hf_style}.mp4"
+                    hf_abs = os.path.join(ROOT, hf_rel)
+                    entry_idx = len(scene_entries)
+                    scene_entries.append({"start": hf_t, **_sc_item(idx_sc, "tight", False)})
+                    hf_pending_tasks.append({
+                        "entry_idx": entry_idx,
+                        "cur_t": hf_t,
+                        "hc_idx": idx_sc,
+                        "hf_style": hf_style,
+                        "hf_cfg": hf_cfg,
+                        "hf_abs": hf_abs,
+                        "hf_rel": hf_rel,
+                    })
+                    print(f"[✓] Script-synced HyperFrame '{hf_style}' locked at {hf_t:.2f}s (Scene {idx_sc + 1})")
+                    cur_t = round(hf_t + 3.8, 2)
+                else:
+                    cur_t = round(sc_st + min(22.0, slot_span * 0.50), 2)
+
+                # 3) Post-cue rhythm: quick 2.5s 4-Cam Mask Man rotation + tight Google Flow B-roll
+                while cur_t < slot_end - 4.5:
                     cam_choice = available_cams[host_beat_counter % len(available_cams)]
                     crop_choice = "studio_wide" if (host_beat_counter % 2 == 0) else "studio_closeup"
                     scene_entries.append(
@@ -4829,37 +5058,13 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     host_beat_counter += 1
                     cur_t = round(cur_t + 2.5, 2)
 
-                    # 3) Zero-Text Visual HyperFrame (3.8s) on the first break of each scene
-                    if sub_idx == 0 and render_hyperframes_clip and (slot_end - cur_t) >= 7.5:
-                        hf_style = visual_hf_styles[idx_sc % len(visual_hf_styles)]
-                        hf_rel = f"output/cloud_motion_clips/visual_{idx_sc + 1:02d}.mp4"
-                        hf_abs = os.path.join(ROOT, hf_rel)
-                        img_pool = [
-                            os.path.join(ROOT, base_scene_images[(idx_sc + off) % len(base_scene_images)])
-                            for off in range(min(4, len(base_scene_images)))
-                        ]
-                        entry_idx = len(scene_entries)
-                        scene_entries.append({"start": cur_t, **_sc_item(idx_sc, "tight", False)})
-                        hf_pending_tasks.append({
-                            "entry_idx": entry_idx,
-                            "cur_t": cur_t,
-                            "hc_idx": idx_sc,
-                            "hf_style": hf_style,
-                            "hf_cfg": {"images": img_pool},
-                            "hf_abs": hf_abs,
-                            "hf_rel": hf_rel,
-                        })
-                        cur_t = round(cur_t + 3.8, 2)
-
                     rem_left = slot_end - cur_t
                     if rem_left >= 2.5:
-                        # 4) Back to Google Flow clip (tight / alternate motion)
                         scene_entries.append({"start": cur_t, **_sc_item(idx_sc, "tight", False)})
                         if rem_left > 22.0:
                             cur_t = round(cur_t + min(18.0, rem_left - 5.0), 2)
                         else:
                             break
-                    sub_idx += 1
 
         if hf_pending_tasks and render_hyperframes_clip:
             from concurrent.futures import ThreadPoolExecutor as _HFThreadPool

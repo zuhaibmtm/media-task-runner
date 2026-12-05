@@ -933,6 +933,181 @@ def _build_visual_magnify_sweep_html(cfg: dict, dur: float, w: int = 1920, h: in
     return _wrap_index_html(dur, w, h), scene
 
 
+def _build_map_flight_route_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Zero-Text Visual 6: 3D dark map grid, glowing amber route trajectory, pulsing pins & circular landmark insets."""
+    imgs = _gather_visual_uris(cfg, 2)
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 42%, #0c1d36 0%, #050a14 72%, #02040a 100%); perspective: 1500px; }}
+#world {{ position: absolute; inset: -120px; transform: rotateX(46deg) rotateZ(-6deg); transform-style: preserve-3d; background-image: linear-gradient(rgba(56,189,248,0.09) 1px, transparent 1px), linear-gradient(90deg, rgba(56,189,248,0.09) 1px, transparent 1px); background-size: 68px 68px; }}
+#mapsvg {{ position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.72; }}
+.coast {{ fill: rgba(15,35,66,0.65); stroke: rgba(56,189,248,0.48); stroke-width: 2.2; }}
+#routesvg {{ position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }}
+#arc {{ fill: none; stroke: #fbbf24; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; filter: drop-shadow(0 0 18px rgba(251,191,36,0.9)); }}
+.pin {{ position: absolute; width: 28px; height: 28px; border-radius: 50%; background: #fbbf24; box-shadow: 0 0 28px #fbbf24, 0 0 60px rgba(251,191,36,0.6); transform: translate(-50%, -50%) scale(0); }}
+.pulse {{ position: absolute; width: 96px; height: 96px; border-radius: 50%; border: 3px solid #38bdf8; transform: translate(-50%, -50%) scale(0.3); opacity: 0; }}
+#pinA, #puA {{ left: 480px; top: 640px; }}
+#pinB, #puB {{ left: 1440px; top: 470px; }}
+.inset {{ position: absolute; width: 310px; height: 310px; border-radius: 50%; overflow: hidden; border: 4px solid #38bdf8; box-shadow: 0 28px 65px rgba(0,0,0,0.88), 0 0 38px rgba(56,189,248,0.45); opacity: 0; transform: scale(0.7); }}
+.inset.dest {{ border-color: #fbbf24; box-shadow: 0 28px 65px rgba(0,0,0,0.88), 0 0 42px rgba(251,191,36,0.52); }}
+.inset img {{ width: 100%; height: 100%; object-fit: cover; }}
+#inA {{ left: 250px; top: 190px; }}
+#inB {{ left: 1320px; top: 110px; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="world">
+      <svg id="mapsvg" viewBox="0 0 1920 1080">
+        <path class="coast" d="M180,520 Q320,420 520,470 T780,620 Q620,760 360,720 Z" />
+        <path class="coast" d="M880,280 Q1140,210 1480,310 T1740,560 Q1520,690 1180,610 T910,430 Z" />
+        <path class="coast" d="M1120,680 Q1340,650 1510,790 Q1380,930 1160,860 Z" />
+      </svg>
+    </div>
+    <div class="pulse" id="puA"></div><div class="pulse" id="puB"></div>
+    <div class="pin" id="pinA"></div><div class="pin" id="pinB"></div>
+    <svg id="routesvg" viewBox="0 0 {w} {h}">
+      <path id="arc" pathLength="1" d="M 480 640 Q 950 220 1440 470" />
+    </svg>
+    <div class="inset" id="inA"><img src="{imgs[0]}" /></div>
+    <div class="inset dest" id="inB"><img src="{imgs[1]}" /></div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#world", {{ scale: 0.94, rotationZ: -8 }}, {{ scale: 1.08, rotationZ: -3, duration: DUR, ease: "sine.inOut" }}, 0);
+      tl.to("#pinA", {{ scale: 1.0, duration: 0.35, ease: "back.out(2)" }}, 0.1);
+      tl.to("#puA", {{ scale: 1.5, opacity: 0.85, duration: 0.6, ease: "power2.out" }}, 0.15);
+      tl.to("#inA", {{ scale: 1.0, opacity: 1, y: -14, duration: 0.55, ease: "back.out(1.5)" }}, 0.25);
+      tl.to("#arc", {{ strokeDashoffset: 0, duration: 1.35, ease: "power2.inOut" }}, 0.45);
+      tl.to("#pinB", {{ scale: 1.0, duration: 0.35, ease: "back.out(2)" }}, 1.55);
+      tl.to("#puB", {{ scale: 1.6, opacity: 0.9, duration: 0.65, ease: "power2.out" }}, 1.6);
+      tl.to("#inB", {{ scale: 1.0, opacity: 1, y: -14, duration: 0.55, ease: "back.out(1.5)" }}, 1.7);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_split_versus_duel_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Zero-Text Visual 7: Diagonal glowing laser split-screen duel with cyan vs crimson-amber 3D panels."""
+    imgs = _gather_visual_uris(cfg, 2)
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: #04070f; perspective: 1400px; }}
+.half {{ position: absolute; inset: 0; overflow: hidden; }}
+#leftHalf {{ clip-path: polygon(0 0, 56% 0, 44% 100%, 0 100%); background: radial-gradient(circle at 30% 50%, #0c2d48 0%, #040812 80%); }}
+#rightHalf {{ clip-path: polygon(56% 0, 100% 0, 100% 100%, 44% 100%); background: radial-gradient(circle at 70% 50%, #3b1018 0%, #09050a 80%); }}
+.pbox {{ position: absolute; width: 640px; height: 680px; top: 200px; border-radius: 26px; overflow: hidden; box-shadow: 0 36px 85px rgba(0,0,0,0.9); }}
+.pbox img {{ width: 100%; height: 100%; object-fit: cover; }}
+#boxL {{ left: 170px; border: 4px solid #38bdf8; box-shadow: 0 30px 80px rgba(0,0,0,0.88), 0 0 48px rgba(56,189,248,0.45); }}
+#boxR {{ right: 170px; border: 4px solid #f59e0b; box-shadow: 0 30px 80px rgba(0,0,0,0.88), 0 0 48px rgba(239,68,68,0.45); }}
+#slash {{ position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }}
+#beamLine {{ stroke: #fbbf24; stroke-width: 8; stroke-dasharray: 1; stroke-dashoffset: 1; filter: drop-shadow(0 0 22px #fbbf24) drop-shadow(0 0 44px #ef4444); }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div class="half" id="leftHalf"><div class="pbox" id="boxL"><img src="{imgs[0]}" /></div></div>
+    <div class="half" id="rightHalf"><div class="pbox" id="boxR"><img src="{imgs[1]}" /></div></div>
+    <svg id="slash" viewBox="0 0 {w} {h}">
+      <line id="beamLine" pathLength="1" x1="{int(w*0.56)}" y1="0" x2="{int(w*0.44)}" y2="{h}" />
+    </svg>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#boxL", {{ x: -220, rotationY: 22, scale: 0.86, opacity: 0 }}, {{ x: 0, rotationY: 10, scale: 1.0, opacity: 1, duration: 0.75, ease: "power3.out" }}, 0.05);
+      tl.fromTo("#boxR", {{ x: 220, rotationY: -22, scale: 0.86, opacity: 0 }}, {{ x: 0, rotationY: -10, scale: 1.0, opacity: 1, duration: 0.75, ease: "power3.out" }}, 0.15);
+      tl.to("#beamLine", {{ strokeDashoffset: 0, duration: 0.45, ease: "power4.out" }}, 0.35);
+      tl.to("#boxL", {{ scale: 1.05, y: -14, duration: DUR - 0.85, ease: "sine.inOut" }}, 0.8);
+      tl.to("#boxR", {{ scale: 1.05, y: 14, duration: DUR - 0.85, ease: "sine.inOut" }}, 0.8);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_evidence_phone_waveform_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Zero-Text Visual 8: 3D floating glassmorphic smartphone with pulsing waveform & parallax media card."""
+    imgs = _gather_visual_uris(cfg, 2)
+    heights = [34, 62, 95, 48, 118, 84, 140, 66, 112, 152, 92, 58, 128, 146, 76, 108, 60, 124, 86, 44]
+    bars_html = "".join(f'<span class="wbar" id="wb{i}" style="height:{bh}px"></span>' for i, bh in enumerate(heights))
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 48%, #10203b 0%, #050811 74%, #020409 100%); perspective: 1500px; display: flex; align-items: center; justify-content: center; }}
+#phone {{ width: 470px; height: 860px; border-radius: 54px; background: linear-gradient(160deg, rgba(15,23,42,0.95), rgba(7,11,22,0.98)); border: 4px solid rgba(56,189,248,0.72); box-shadow: 0 50px 110px rgba(0,0,0,0.92), 0 0 55px rgba(56,189,248,0.28); transform-style: preserve-3d; position: relative; padding: 36px 28px; display: flex; flex-direction: column; justify-content: space-between; }}
+#notch {{ width: 130px; height: 22px; border-radius: 12px; background: #020617; margin: 0 auto; border: 1px solid rgba(148,163,184,0.25); }}
+#mediaCard {{ width: 520px; height: 340px; border-radius: 24px; overflow: hidden; border: 3px solid #fbbf24; box-shadow: 0 32px 70px rgba(0,0,0,0.85), 0 0 40px rgba(251,191,36,0.42); position: absolute; left: -25px; top: 150px; transform: translateZ(95px); }}
+#mediaCard img {{ width: 100%; height: 100%; object-fit: cover; }}
+#wave {{ display: flex; align-items: center; justify-content: center; gap: 9px; height: 180px; margin-top: 410px; padding: 20px; border-radius: 22px; background: rgba(15,23,42,0.78); border: 2px solid rgba(56,189,248,0.35); transform: translateZ(45px); }}
+.wbar {{ width: 11px; border-radius: 6px; background: linear-gradient(180deg, #fbbf24, #38bdf8); box-shadow: 0 0 12px rgba(56,189,248,0.55); }}
+#pip {{ position: absolute; right: -210px; bottom: 130px; width: 250px; height: 250px; border-radius: 28px; overflow: hidden; border: 3px solid #38bdf8; box-shadow: 0 28px 60px rgba(0,0,0,0.85); transform: translateZ(130px); }}
+#pip img {{ width: 100%; height: 100%; object-fit: cover; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="phone">
+      <div id="notch"></div>
+      <div id="mediaCard"><img src="{imgs[0]}" /></div>
+      <div id="wave">{bars_html}</div>
+      <div id="pip"><img src="{imgs[1]}" /></div>
+    </div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#phone", {{ rotationY: -34, rotationX: 16, scale: 0.82, opacity: 0 }}, {{ rotationY: 16, rotationX: 6, scale: 1.0, opacity: 1, duration: 0.85, ease: "power3.out" }}, 0);
+      tl.to("#phone", {{ rotationY: -12, rotationX: 2, duration: DUR - 0.9, ease: "sine.inOut" }}, 0.85);
+      tl.fromTo("#mediaCard", {{ z: 10, scale: 0.88, opacity: 0 }}, {{ z: 105, scale: 1.04, opacity: 1, duration: 0.7, ease: "back.out(1.6)" }}, 0.25);
+      tl.fromTo("#pip", {{ x: 90, opacity: 0, scale: 0.75 }}, {{ x: 0, opacity: 1, scale: 1.0, duration: 0.65, ease: "back.out(1.5)" }}, 0.55);
+      tl.fromTo(".wbar", {{ scaleY: 0.25 }}, {{ scaleY: 1.25, stagger: {{ each: 0.04, yoyo: true, repeat: 5 }}, duration: 0.32, ease: "sine.inOut" }}, 0.2);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_scale_impact_grid_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Zero-Text Visual 9: Vox-style 10x10 3D micro-cube grid lighting up to the exact spoken ratio."""
+    raw_ratio = float(cfg.get("ratio", 0.78))
+    lit_n = max(8, min(96, int(round(raw_ratio * 100))))
+    cells_html = "".join(
+        f'<div class="cube {"lit" if i < lit_n else "dim"}" id="cb{i}"></div>'
+        for i in range(100)
+    )
+    scene = f"""<template>
+  <style>
+#scene-root {{ position: absolute; inset: 0; overflow: hidden; background: radial-gradient(circle at 50% 45%, #0e1e38 0%, #040812 76%, #010308 100%); perspective: 1400px; display: flex; align-items: center; justify-content: center; }}
+#mat {{ display: grid; grid-template-columns: repeat(10, 88px); grid-template-rows: repeat(10, 62px); gap: 16px; padding: 42px; border-radius: 28px; background: rgba(10,18,34,0.72); border: 2px solid rgba(56,189,248,0.28); box-shadow: 0 45px 110px rgba(0,0,0,0.9); transform-style: preserve-3d; }}
+.cube {{ border-radius: 12px; background: rgba(30,41,59,0.55); border: 2px solid rgba(71,85,105,0.4); }}
+.cube.lit {{ background: linear-gradient(135deg, #38bdf8 0%, #fbbf24 100%); border-color: #fde68a; box-shadow: 0 0 22px rgba(56,189,248,0.65), 0 0 34px rgba(251,191,36,0.35); opacity: 0.18; transform: scale(0.72); }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div id="mat">{cells_html}</div>
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      tl.fromTo("#mat", {{ rotationX: 34, rotationZ: -10, scale: 0.86, opacity: 0 }}, {{ rotationX: 20, rotationZ: 4, scale: 1.02, opacity: 1, duration: DUR, ease: "power2.out" }}, 0);
+      tl.to(".cube.lit", {{ opacity: 1, scale: 1.0, stagger: 0.018, duration: 0.35, ease: "back.out(1.7)" }}, 0.2);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
 def _find_ffmpeg_bin_dir(work_dir: str) -> str:
     bin_dir = os.path.join(work_dir, "_bin")
     os.makedirs(bin_dir, exist_ok=True)
@@ -990,6 +1165,14 @@ def render_hyperframes_clip(
             index_html, scene_html = _build_visual_radar_network_html(cfg, dur, width, height)
         elif style == "visual_magnify_sweep":
             index_html, scene_html = _build_visual_magnify_sweep_html(cfg, dur, width, height)
+        elif style == "map_flight_route":
+            index_html, scene_html = _build_map_flight_route_html(cfg, dur, width, height)
+        elif style == "split_versus_duel":
+            index_html, scene_html = _build_split_versus_duel_html(cfg, dur, width, height)
+        elif style == "evidence_phone_waveform":
+            index_html, scene_html = _build_evidence_phone_waveform_html(cfg, dur, width, height)
+        elif style == "scale_impact_grid":
+            index_html, scene_html = _build_scale_impact_grid_html(cfg, dur, width, height)
         elif style == "kinetic_compare":
             index_html, scene_html = _build_kinetic_compare_html(cfg, dur, width, height)
         elif style == "headline_slam":
