@@ -1,0 +1,28 @@
+name: Cleanup All Artifacts
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup_artifacts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete all GitHub Actions artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IDS=$(gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" --jq '.artifacts[].id')
+          if [ -z "$IDS" ]; then
+            echo "No artifacts found."
+            exit 0
+          fi
+          COUNT=0
+          for AID in $IDS; do
+            echo "Deleting artifact id=$AID..."
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${AID}"
+            COUNT=$((COUNT + 1))
+          done
+          echo "Deleted $COUNT artifact(s)."
