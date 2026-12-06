@@ -474,6 +474,7 @@ LANGUAGE & TONE:
 - Write in natural, spoken, engaging Tamil (பேச்சுத் தமிழ் — conversational yet authoritative, NEVER stiff textbook 'செந்தமிழ்' like 'பார்க்கப் போகிறோம்', 'என்பதால்', 'கூறுகிறார்கள்', 'செய்ய வேண்டும்').
 - Keep English technical/brand terms (e.g., Nvidia, AI, CEO, Airbnb, Stock Market, Home Office, DWP, Cyber Attack) in clean, readable Latin letters for natural TTS pronunciation.
 - CRITICAL TTS RULE - NO HYPHENS ON NUMBERS OR YEARS: NEVER write '2026-ல்', '2026-ஆம்', '2025-2026', or trailing '2026-'. The text-to-speech engine reads '-' as 'minus'! Write '2026 இல்' or '2026ல்', '2026 ஆம் ஆண்டு', '2025 முதல் 2026 வரை'.
+- SUBTLE TTS EXPRESSION TAGS: Sparingly insert 1–2 subtle documentary audio cues per paragraph at hooks, twists, or reveals using ONLY [pause], [curious], [serious], [excited], or [whispering] (e.g. "[serious] ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு."). Never use [sigh], [chuckle], [gasp], or [laughing].
 
 STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY 6 CALLOUTS):
 1. ZERO AI ANIMATED / CARTOON CHARACTERS: NEVER use '3D animated', 'cartoon', 'illustrated', or 'CGI character'. Every single prompt MUST be 100% photorealistic live-action cinema footage.
@@ -968,11 +969,28 @@ def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> t
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-def clean_script_for_tts(text: str) -> str:
+_TTS_EXPR_TAG_RE = re.compile(r"\[[A-Za-z][A-Za-z0-9 _-]{1,24}\]")
+
+
+def strip_tts_expression_tags(text: str) -> str:
+    """Remove Gemini TTS inline expression tags like [pause], [serious], [curious]
+    so they never appear in subtitles, forced alignment, behind-host text, or Edge-TTS."""
+    if not text:
+        return ""
+    cleaned = _TTS_EXPR_TAG_RE.sub("", text)
+    cleaned = re.sub(r"[ \t]+", " ", cleaned)
+    cleaned = re.sub(r" *\n *", "\n", cleaned)
+    cleaned = re.sub(r"\s+([,\.!\?])", r"\1", cleaned)
+    return cleaned.strip()
+
+
+def clean_script_for_tts(text: str, keep_expressions: bool = False) -> str:
     """Sanitize voiceover script to eliminate speech glitches like reading '2026-' as '2026 minus',
     markdown asterisks, bullet points, and raw hyphens that TTS engines mispronounce."""
     if not text:
         return ""
+    if not keep_expressions:
+        text = strip_tts_expression_tags(text)
 
     paras = [p.strip() for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
     cleaned_paras = []
@@ -1074,7 +1092,7 @@ def _apply_pcm_boundary_fades(pcm_bytes: bytes, fade_samples: int = 120) -> byte
 
 def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
     """Gemini Flash Conversational TTS using Google AI Studio voice (default 'Knox' - Friendly)."""
-    script_text = clean_script_for_tts(script_text)
+    script_text = clean_script_for_tts(script_text, keep_expressions=True)
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
@@ -1184,7 +1202,8 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                     p_dur = len(pcm_chunk) / float(bytes_per_sec)
 
                     # Distribute word timestamps proportionally by character weight across this chunk's duration
-                    p_words = para.split()
+                    clean_para = strip_tts_expression_tags(para)
+                    p_words = clean_para.split()
                     total_weight = max(1, sum(len(w) + (2 if w.endswith((".", "?", "!", ",")) else 0) for w in p_words))
                     t_cur = cum_offset
                     for w in p_words:
@@ -1196,7 +1215,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                     all_pcm.extend(pcm_chunk)
                     silence_bytes = int(0.20 * sample_rate) * 2
                     all_pcm.extend(b"\x00" * silence_bytes)
-                    chunk_timings.append({"text": para, "start": round(cum_offset, 3), "dur": round(p_dur, 3)})
+                    chunk_timings.append({"text": clean_para, "start": round(cum_offset, 3), "dur": round(p_dur, 3)})
                     cum_offset += p_dur + 0.20
 
                     active_tts_model = model
@@ -1317,7 +1336,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
     """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Enceladus' primary: Friendly conversational Tamil / 'Puck' fallback) -> ElevenLabs -> Edge-TTS fallback."""
-    script_text = clean_script_for_tts(script_text)
+    script_text = clean_script_for_tts(script_text, keep_expressions=True)
     # Remove stale chunk timings so a fallback engine never reuses timings from an older run
     try:
         os.remove(mp3_path + ".chunks.json")
@@ -1354,7 +1373,7 @@ async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
 
     # Tier 3: Microsoft Edge-TTS ta-SG-AnbuNeural (reliable, clean, native Tamil)
     communicate = edge_tts.Communicate(
-        script_text.strip(),
+        strip_tts_expression_tags(script_text).strip(),
         "ta-SG-AnbuNeural",
         boundary="WordBoundary",
     )
@@ -2015,6 +2034,7 @@ def build_vertical_reel(
     # 1. Synthesize (or reuse cached) Reel Voiceover using Enceladus
     reel_srt = os.path.join(OUT_DIR, "cloud_reel_transcript.srt")
     est_dur, _, _ = _get_or_generate_tts(reel_script.strip(), reel_mp3, reel_srt, ffmpeg_bin)
+    reel_script = strip_tts_expression_tags(reel_script)
 
     # Probe exact MP3 duration via ffmpeg so we never write frames past audio EOF
     probe_mp3 = subprocess.run(
@@ -3709,7 +3729,7 @@ def run_draft_stage(issue_number: int):
     script_tamil = plan["script_tamil"].strip()
     script_tamil = expand_tamil_script_if_short(script_tamil, topic_input, ref_transcript)
     script_tamil = polish_tamil_literature_for_voiceover(script_tamil)
-    script_tamil = clean_script_for_tts(script_tamil)
+    script_tamil = clean_script_for_tts(script_tamil, keep_expressions=True)
     script_tamil = _enforce_documentary_script(script_tamil)
     word_count = len(script_tamil.split())
     est_sec = int(word_count * 0.72)
@@ -4843,12 +4863,14 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
     # PART A: RENDER FULL 1080p STORY VIDEO (if target is 'all' or 'full')
     # =========================================================================
     if target in ("all", "full"):
+        script_tamil_tts = clean_script_for_tts(script_tamil, keep_expressions=True)
+        script_tamil_tts = _enforce_documentary_script(script_tamil_tts)
         script_tamil = clean_script_for_tts(script_tamil)
         script_tamil = _enforce_documentary_script(script_tamil)
         with open(script_path, "w", encoding="utf-8") as f:
             f.write(script_tamil)
 
-        voice_dur, mid_sub_time, intro_sub_time = _get_or_generate_tts(script_tamil, mp3_path, srt_path, ffmpeg_bin)
+        voice_dur, mid_sub_time, intro_sub_time = _get_or_generate_tts(script_tamil_tts, mp3_path, srt_path, ffmpeg_bin)
         print(f"Generated full voiceover ({voice_dur:.1f}s), raw intro-sub at {intro_sub_time:.1f}s, raw mid-sub at {mid_sub_time:.1f}s")
 
         # 4.03s opening Disclaimer Video + 0.27s natural pause before narrator starts speaking (4.30s speech delay)
