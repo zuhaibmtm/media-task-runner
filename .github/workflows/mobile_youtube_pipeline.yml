@@ -9,7 +9,7 @@ on:
 permissions:
   issues: write
   contents: read
-  actions: read
+  actions: write
 
 jobs:
   # STAGE 1: When you create an Issue (or comment "/draft") from GitHub Mobile -> Draft Tamil Script & Reply
@@ -142,7 +142,7 @@ jobs:
             output/cloud_story.ass
             output/overlay_qa.json
             output/qa_contact_sheet.jpg
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
 
   # STAGE 2 - JOB 2: Render 9:16 Companion Reel / Short with Knox Voiceover (Parallel with Job 1)
@@ -229,7 +229,7 @@ jobs:
             output/cloud_reel_voiceover.mp3.chunks.json
             output/cloud_reel_voiceover.mp3.sha256
             output/cloud_reel_transcript.srt
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
 
   # STAGE 2 - PREVIEW READY: Post download instructions on Issue when "/render" completes (waits for "/publish")
@@ -328,3 +328,16 @@ jobs:
           FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID || '1380310265175414' }}
         run: |
           python -u pipeline/cloud_mobile_pipeline.py --mode upload_only --issue ${{ github.event.issue.number }}
+
+      - name: Clean up Issue Artifacts after Publish
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for ART_NAME in "rendered-full-media-${{ github.event.issue.number }}" "rendered-reel-media-${{ github.event.issue.number }}"; do
+            IDS=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=${ART_NAME}&per_page=100" --jq '.artifacts[].id' 2>/dev/null || true)
+            for AID in $IDS; do
+              echo "Deleting artifact $ART_NAME (id=$AID)..."
+              gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${AID}" || true
+            done
+          done
