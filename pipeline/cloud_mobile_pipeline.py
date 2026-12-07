@@ -474,7 +474,7 @@ LANGUAGE & TONE:
 - Write in natural, spoken, engaging Tamil (பேச்சுத் தமிழ் — conversational yet authoritative, NEVER stiff textbook 'செந்தமிழ்' like 'பார்க்கப் போகிறோம்', 'என்பதால்', 'கூறுகிறார்கள்', 'செய்ய வேண்டும்').
 - Keep English technical/brand terms (e.g., Nvidia, AI, CEO, Airbnb, Stock Market, Home Office, DWP, Cyber Attack) in clean, readable Latin letters for natural TTS pronunciation.
 - CRITICAL TTS RULE - NO HYPHENS ON NUMBERS OR YEARS: NEVER write '2026-ல்', '2026-ஆம்', '2025-2026', or trailing '2026-'. The text-to-speech engine reads '-' as 'minus'! Write '2026 இல்' or '2026ல்', '2026 ஆம் ஆண்டு', '2025 முதல் 2026 வரை'.
-- SUBTLE TTS EXPRESSION TAGS: Sparingly insert 1–2 subtle documentary audio cues per paragraph at hooks, twists, or reveals using ONLY [pause], [curious], [serious], [excited], or [whispering] (e.g. "[serious] ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு."). Never use [sigh], [chuckle], [gasp], or [laughing].
+- SUBTLE TTS EXPRESSION TAGS: Sparingly insert 1–2 subtle Gemini TTS pacing cues per paragraph at hooks, twists, or dramatic reveals using ONLY <short pause>, <long pause>, or <breath> (e.g. "இனிமே 10 வருஷம் வெயிட் பண்ணனும். <short pause> ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு."). NEVER use square brackets [...] or tone words like [serious] or <serious>.
 
 STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY 6 CALLOUTS):
 1. ZERO AI ANIMATED / CARTOON CHARACTERS: NEVER use '3D animated', 'cartoon', 'illustrated', or 'CGI character'. Every single prompt MUST be 100% photorealistic live-action cinema footage.
@@ -969,12 +969,12 @@ def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> t
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-_TTS_EXPR_TAG_RE = re.compile(r"\[[A-Za-z][A-Za-z0-9 _-]{1,24}\]")
+_TTS_EXPR_TAG_RE = re.compile(r"(?:<[A-Za-z][A-Za-z0-9 _-]{1,24}>|\[[A-Za-z][A-Za-z0-9 _-]{1,24}\])")
 
 
 def strip_tts_expression_tags(text: str) -> str:
-    """Remove Gemini TTS inline expression tags like [pause], [serious], [curious]
-    so they never appear in subtitles, forced alignment, behind-host text, or Edge-TTS."""
+    """Remove Gemini TTS inline pause/vocal tags like <short pause>, <long pause>, <breath>
+    (and any legacy [tag]) so they never appear in subtitles, forced alignment, behind-host text, or Edge-TTS."""
     if not text:
         return ""
     cleaned = _TTS_EXPR_TAG_RE.sub("", text)
@@ -1643,7 +1643,7 @@ STRICT DOCUMENTARY RULES:
 2. Present the body chronologically like a gripping documentary — actions, hidden twists, exact figures, entities, dates, and real-world impact.
 3. ZERO mid-roll subscribe/like/share interruptions and ZERO banned template fillers ("இதை ஒரு சாதாரண உதாரணத்தோட பார்ப்போம்", "இப்போ நாம என்ன செய்யணும்?", "(a), (b), (c)", "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால்...").
 4. End cleanly with ONE concluding insight, ONE comment question, and ONE short subscribe line for 'The One Techie Tamil'.
-5. Preserve and include 1–2 subtle Gemini TTS documentary expression cues per paragraph ONLY from [pause], [curious], [serious], [excited], or [whispering] (e.g. "[serious] ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு."). Never use [sigh], [chuckle], [gasp], or [laughing].
+5. Preserve and include 1–2 subtle Gemini TTS pacing cues per paragraph ONLY from <short pause>, <long pause>, or <breath> (e.g. "ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு. <short pause>"). NEVER use square brackets [...] or tone words like [serious] or <serious>.
 
 TOPIC & RESEARCH DOSSIER:
 {topic_input}
@@ -1704,7 +1704,7 @@ STRICT COLLOQUIAL SPOKEN TAMIL ('பேச்சுத் தமிழ்') RULE
 2. Keep everyday English policy, tech, cyber, company, and domain terms in clean Latin letters (e.g., Home Office, DWP, Universal Credit, Cyber Attack, Ransomware, Microsoft, Google, Apple, AI, Cloud, Update, Salary, The One Techie Tamil). Remove hyphenated suffixes like 'UK-வில்' -> 'UK-ல' or 'UK நாட்டுல', 'AI-ஐ' -> 'AI தொழில்நுட்பத்தை'.
 3. Place commas and full stops at natural conversational breathing points.
 4. Preserve all paragraphs (separated by blank lines), keep the cold-open hook, crisp 1-line transition, and single outro CTA intact, and DO NOT add any opening greeting, mid-roll subscribe callout, or filler phrases.
-5. PRESERVE & INCLUDE SUBTLE TTS EXPRESSION TAGS: Keep existing [expression] tags and ensure 1–2 subtle documentary cues per paragraph at hooks, twists, or reveals using ONLY [pause], [curious], [serious], [excited], or [whispering] (e.g. "[serious] ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு."). Never use [sigh], [chuckle], [gasp], or [laughing].
+5. PRESERVE & INCLUDE SUBTLE TTS PACING TAGS: Keep existing <...> tags (converting any legacy [pause] to <short pause>) and ensure 1–2 subtle pacing cues per paragraph at hooks, twists, or reveals using ONLY <short pause>, <long pause>, or <breath>. NEVER use square brackets [...] or tone words like [serious] or <serious>.
 
 SCRIPT TO MAKE CONVERSATIONAL ('பேச்சுத் தமிழ்'):
 {script_tamil}
