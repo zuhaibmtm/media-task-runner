@@ -1643,6 +1643,7 @@ STRICT DOCUMENTARY RULES:
 2. Present the body chronologically like a gripping documentary — actions, hidden twists, exact figures, entities, dates, and real-world impact.
 3. ZERO mid-roll subscribe/like/share interruptions and ZERO banned template fillers ("இதை ஒரு சாதாரண உதாரணத்தோட பார்ப்போம்", "இப்போ நாம என்ன செய்யணும்?", "(a), (b), (c)", "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால்...").
 4. End cleanly with ONE concluding insight, ONE comment question, and ONE short subscribe line for 'The One Techie Tamil'.
+5. Preserve and include 1–2 subtle Gemini TTS documentary expression cues per paragraph ONLY from [pause], [curious], [serious], [excited], or [whispering] (e.g. "[serious] ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு."). Never use [sigh], [chuckle], [gasp], or [laughing].
 
 TOPIC & RESEARCH DOSSIER:
 {topic_input}
@@ -1703,6 +1704,7 @@ STRICT COLLOQUIAL SPOKEN TAMIL ('பேச்சுத் தமிழ்') RULE
 2. Keep everyday English policy, tech, cyber, company, and domain terms in clean Latin letters (e.g., Home Office, DWP, Universal Credit, Cyber Attack, Ransomware, Microsoft, Google, Apple, AI, Cloud, Update, Salary, The One Techie Tamil). Remove hyphenated suffixes like 'UK-வில்' -> 'UK-ல' or 'UK நாட்டுல', 'AI-ஐ' -> 'AI தொழில்நுட்பத்தை'.
 3. Place commas and full stops at natural conversational breathing points.
 4. Preserve all paragraphs (separated by blank lines), keep the cold-open hook, crisp 1-line transition, and single outro CTA intact, and DO NOT add any opening greeting, mid-roll subscribe callout, or filler phrases.
+5. PRESERVE & INCLUDE SUBTLE TTS EXPRESSION TAGS: Keep existing [expression] tags and ensure 1–2 subtle documentary cues per paragraph at hooks, twists, or reveals using ONLY [pause], [curious], [serious], [excited], or [whispering] (e.g. "[serious] ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு."). Never use [sigh], [chuckle], [gasp], or [laughing].
 
 SCRIPT TO MAKE CONVERSATIONAL ('பேச்சுத் தமிழ்'):
 {script_tamil}
