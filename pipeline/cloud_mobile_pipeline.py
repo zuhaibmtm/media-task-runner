@@ -1149,18 +1149,12 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
     for idx, para in enumerate(paragraphs):
         para_starts.append(cum_offset)
-        # TTS models require verbatim transcript in contents without developer/system instructions
-        payload = {
-            "contents": [{"parts": [{"text": para}]}],
-            "generationConfig": {
-                "responseModalities": ["AUDIO"],
-                "speechConfig": {
-                    "voiceConfig": {
-                        "prebuiltVoiceConfig": {"voiceName": voice_name}
-                    }
-                },
-            },
-        }
+        if idx == 0:
+            tts_style = "serious, urgent, and gripping Tamil investigative documentary tone"
+        elif idx == len(paragraphs) - 1 and len(paragraphs) > 2:
+            tts_style = "warm, conversational, and engaging Tamil storyteller tone"
+        else:
+            tts_style = "serious, engaging, and clear Tamil investigative documentary tone"
 
         chunk_success = False
         last_chunk_err = None
@@ -1171,6 +1165,21 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
         )
 
         for model in candidate_models:
+            part_obj = {"text": para}
+            if model.startswith("gemini-3.8"):
+                part_obj["speechMetadata"] = {"style": tts_style}
+            # TTS models require verbatim transcript in contents without developer/system instructions
+            payload = {
+                "contents": [{"parts": [part_obj]}],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": {
+                        "voiceConfig": {
+                            "prebuiltVoiceConfig": {"voiceName": voice_name}
+                        }
+                    },
+                },
+            }
             # Retry up to 5 times per model with backoff spanning the full 60s quota reset window
             for attempt in range(5):
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
