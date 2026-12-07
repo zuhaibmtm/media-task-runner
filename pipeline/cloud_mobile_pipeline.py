@@ -3697,6 +3697,40 @@ def _enforce_documentary_script(script_tamil: str) -> str:
     return "\n\n".join(p for p in cleaned if p)
 
 
+def _inject_subtle_tts_pauses(script_tamil: str) -> str:
+    """Guarantee subtle Gemini TTS pacing tags (<short pause>, <long pause>, <breath>)
+    at natural sentence boundaries in body paragraphs if the LLM omitted them."""
+    txt = (script_tamil or "").strip()
+    if not txt:
+        return txt
+    paras = [p.strip() for p in re.split(r"\n\s*\n", txt) if p.strip()]
+    if not paras:
+        return txt
+    mid_idx = len(paras) // 2
+    twist_markers = ("ஆனா", "ட்விஸ்ட்", "அதிர்ச்சி", "காரணம்", "உண்மை", "இப்போ", "அதாவது", "?")
+    out = []
+    for idx, p in enumerate(paras):
+        if re.search(r"<(?:short pause|long pause|breath|sigh)>", p, re.IGNORECASE):
+            out.append(p)
+            continue
+        if len(p.split()) < 30 or (idx == len(paras) - 1 and len(paras) > 2):
+            out.append(p)
+            continue
+        sents = [s.strip() for s in re.split(r"(?<=[.?!])\s+", p) if s.strip()]
+        if len(sents) < 3:
+            out.append(p)
+            continue
+        tag = "<breath>" if idx == mid_idx else ("<long pause>" if idx == 0 else "<short pause>")
+        ins_at = len(sents) // 2
+        for si in range(1, len(sents)):
+            if any(m in sents[si] for m in twist_markers):
+                ins_at = si
+                break
+        sents[ins_at] = f"{tag} {sents[ins_at]}"
+        out.append(" ".join(sents))
+    return "\n\n".join(out)
+
+
 def _ensure_tamil_title_signal(title: str, tamil_hook: str = "தமிழில் விளக்கம்") -> str:
     """Ensure every YouTube title visibly includes Tamil script so Suggested-feed viewers recognize it."""
     t = re.sub(r"\s+", " ", (title or "").strip())
@@ -3733,7 +3767,8 @@ def run_draft_stage(issue_number: int):
     script_tamil = polish_tamil_literature_for_voiceover(script_tamil)
     script_tamil = clean_script_for_tts(script_tamil, keep_expressions=True)
     script_tamil = _enforce_documentary_script(script_tamil)
-    word_count = len(script_tamil.split())
+    script_tamil = _inject_subtle_tts_pauses(script_tamil)
+    word_count = len(strip_tts_expression_tags(script_tamil).split())
     est_sec = int(word_count * 0.72)
     est_min, est_rem = divmod(est_sec, 60)
 
@@ -3982,7 +4017,9 @@ def run_draft_stage(issue_number: int):
 ---
 
 <!-- SCRIPT_START -->
+```text
 {script_tamil}
+```
 <!-- SCRIPT_END -->
 
 <details>
@@ -4691,7 +4728,10 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         sm = re.search(r"<!-- SCRIPT_START -->\s*([\s\S]*?)\s*<!-- SCRIPT_END -->", body)
         mm = re.search(r"<!-- META_JSON_START -->\s*([\s\S]*?)\s*<!-- META_JSON_END -->", body)
         if sm:
-            script_tamil = sm.group(1).strip()
+            raw_script = sm.group(1).strip()
+            raw_script = re.sub(r"^```(?:text)?\s*\n?", "", raw_script)
+            raw_script = re.sub(r"\n?```\s*$", "", raw_script)
+            script_tamil = raw_script.strip()
         if mm:
             meta_payload = json.loads(mm.group(1).strip())
 
@@ -4867,6 +4907,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
     if target in ("all", "full"):
         script_tamil_tts = clean_script_for_tts(script_tamil, keep_expressions=True)
         script_tamil_tts = _enforce_documentary_script(script_tamil_tts)
+        script_tamil_tts = _inject_subtle_tts_pauses(script_tamil_tts)
         script_tamil = clean_script_for_tts(script_tamil)
         script_tamil = _enforce_documentary_script(script_tamil)
         with open(script_path, "w", encoding="utf-8") as f:
