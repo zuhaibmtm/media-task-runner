@@ -276,9 +276,13 @@ def studio_host_frame(
 
     bg_layer = base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
 
-    if host_graphic and matte_frames:
+    if matte_frames:
         m_idx = min(idx, len(matte_frames) - 1)
-        mid_layer = render_behind_host_layer(bg_layer, host_graphic, elapsed, seg_dur, host_cam, w, h)
+        # Subtle dynamic multi-cam studio ambient light shift behind host (zero effect on host skin/mask)
+        ambient_col = (14, 42, 74) if (host_cam in (1, 3)) else (48, 28, 12)
+        pulse_a = 0.08 + 0.04 * (0.5 + 0.5 * math.sin(global_t * 1.6))
+        studio_bg = Image.blend(bg_layer, Image.new("RGB", (w, h), ambient_col), pulse_a)
+        mid_layer = render_behind_host_layer(studio_bg, host_graphic, elapsed, seg_dur, host_cam, w, h) if host_graphic else studio_bg
         matte_crop = matte_frames[m_idx].transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
         return Image.composite(bg_layer, mid_layer, matte_crop)
 

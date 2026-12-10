@@ -5438,10 +5438,10 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         cursor = round(cursor + 5.2, 2)
                     else:
                         break
-            elif kind_e == "host_studio" and cur_st < outro_start - 0.5 and seg_len > 7.0:
-                cursor = round(cur_st + 5.5, 2)
+            elif kind_e == "host_studio" and cur_st < outro_start - 0.5 and seg_len > 3.5:
+                cursor = round(cur_st + 2.5, 2)
                 est_sc = min(n_scenes - 1, max(0, int((cur_st / max(1.0, total_dur)) * n_scenes)))
-                while nxt_st - cursor >= 2.5:
+                while nxt_st - cursor >= 1.8:
                     cam_id = available_cams[cam_rot_idx % len(available_cams)]
                     crop_m = "studio_wide" if (cam_rot_idx % 2 == 0) else "studio_closeup"
                     cam_rot_idx += 1
@@ -5450,10 +5450,10 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             cursor,
                             cam_num=cam_id,
                             crop_mode=crop_m,
-                            host_graphic=_pick_rotating_graphic(cursor, min(nxt_st, cursor + 3.0), est_sc),
+                            host_graphic=_pick_rotating_graphic(cursor, min(nxt_st, cursor + 2.5), est_sc),
                         )
                     )
-                    cursor = round(cursor + 5.5, 2)
+                    cursor = round(cursor + 2.5, 2)
 
         # Final monotonic cleanup after micro-visual pacing
         scene_entries = []
