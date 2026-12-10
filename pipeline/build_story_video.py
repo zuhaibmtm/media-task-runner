@@ -1050,17 +1050,21 @@ def _build_ffmpeg_mix_cmd(
             v_filter = f"[0:v:0]subtitles=filename='{ass_esc}'[vout]"
 
     if len(mix_labels) > 1:
-        filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=2:normalize=0[aout]")
+        filter_parts.append(
+            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[aout]"
+        )
         if v_filter:
             filter_parts.insert(0, v_filter)
             cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "[vout]", "-map", "[aout]"])
         else:
             cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "0:v:0", "-map", "[aout]"])
     else:
+        filter_parts.append(f"{mix_labels[0]}loudnorm=I=-14:TP=-1.5:LRA=11[aout]")
         if v_filter:
-            cmd.extend(["-filter_complex", v_filter, "-map", "[vout]", "-map", "1:a:0"])
+            filter_parts.insert(0, v_filter)
+            cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "[vout]", "-map", "[aout]"])
         else:
-            cmd.extend(["-map", "0:v:0", "-map", "1:a:0"])
+            cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "0:v:0", "-map", "[aout]"])
 
     cmd.extend([
         "-c:v", "libx264", "-preset", args.preset, "-crf", str(args.crf), "-pix_fmt", "yuv420p",
