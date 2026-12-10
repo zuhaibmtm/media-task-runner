@@ -549,6 +549,50 @@ def draw_overlays_rgb(
         rgba_base.alpha_composite(card_ov, dest=(px0 - 10, py0 - 10))
         frame_rgb = rgba_base.convert("RGB")
 
+    # 6. Subtle 1.8s non-intrusive disclaimer pill at t = 4.5s..6.3s (top-left, clear of hook & subtitles)
+    if total_dur > 10.0 and (4.5 <= t <= 6.3):
+        d_alpha = min(1.0, (t - 4.5) / 0.25, (6.3 - t) / 0.25)
+        if d_alpha > 0.05:
+            f_disc = load_canvas_font(16, bold=True)
+            disc_txt = "INFORMATIONAL & EDUCATIONAL ANALYSIS • VERIFY OFFICIAL SOURCES"
+            dw = d.textbbox((0, 0), disc_txt, font=f_disc)[2] + 32
+            ov_d = Image.new("RGBA", (dw + 4, 38), (0, 0, 0, 0))
+            dd = ImageDraw.Draw(ov_d)
+            dd.rounded_rectangle([0, 0, dw, 34], radius=17, fill=(10, 16, 30, int(195 * d_alpha)), outline=(148, 163, 184, int(170 * d_alpha)), width=1)
+            dd.text((16, 8), disc_txt, font=f_disc, fill=(226, 232, 240, int(235 * d_alpha)))
+            rgba_base = frame_rgb.convert("RGBA")
+            rgba_base.alpha_composite(ov_d, dest=(40, 24))
+            frame_rgb = rgba_base.convert("RGB")
+
+    # 7. YouTube End-Screen 'WATCH NEXT' card slots in final 8.5s (right side, clear of host & subtitles)
+    if total_dur > 24.0 and t >= (total_dur - 8.5):
+        es_p = min(1.0, (t - (total_dur - 8.5)) / 0.5)
+        ov_es = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        ed = ImageDraw.Draw(ov_es)
+        f_es_hdr = load_canvas_font(18, bold=True)
+        f_es_sub = load_canvas_font(22, bold=True)
+        for box_idx, (by0, lbl_top, lbl_main) in enumerate((
+            (205, "UP NEXT  •  RECOMMENDED", "WATCH FULL EXPLAINER"),
+            (545, "RELATED DEEP DIVE", "MORE ON THIS TOPIC"),
+        )):
+            bx0, bx1, by1 = 1320, 1860, by0 + 304
+            ed.rounded_rectangle(
+                [bx0, by0, bx1, by1],
+                radius=18,
+                fill=(10, 16, 30, int(155 * es_p)),
+                outline=(56, 189, 248, int(210 * es_p)),
+                width=2,
+            )
+            ed.text((bx0 + 24, by0 + 24), lbl_top, font=f_es_hdr, fill=(251, 191, 36, int(235 * es_p)))
+            ed.text((bx0 + 24, by0 + 56), lbl_main, font=f_es_sub, fill=(248, 250, 252, int(240 * es_p)))
+            # Subtle play icon circle in center of End-Screen placeholder
+            cx_p, cy_p = (bx0 + bx1) // 2, by0 + 185
+            ed.ellipse([cx_p - 28, cy_p - 28, cx_p + 28, cy_p + 28], fill=(56, 189, 248, int(185 * es_p)))
+            ed.polygon([(cx_p - 8, cy_p - 12), (cx_p + 14, cy_p), (cx_p - 8, cy_p + 12)], fill=(255, 255, 255, int(245 * es_p)))
+        rgba_base = frame_rgb.convert("RGBA")
+        rgba_base.alpha_composite(ov_es, dest=(0, 0))
+        frame_rgb = rgba_base.convert("RGB")
+
     return frame_rgb
 
 

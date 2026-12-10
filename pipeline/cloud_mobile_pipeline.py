@@ -467,8 +467,8 @@ STRICT STRUCTURE & PACING RULES:
 5. VISUAL & AUDIO TRIGGER DENSITY (For Automated Cutouts & Charts):
    - Naturally weave concrete entities (people, companies, countries), exact figures (money, percentages, timelines), and key dates throughout every paragraph so the video pipeline can trigger background cutouts and charts on key words.
 
-6. CLEAN OUTRO & SINGLE CTA (Final Paragraph — Last 2–3 sentences, ~45–60 words):
-   - End with a sharp concluding insight on what happens next or why this matters, followed by ONE engaging question for the comments and ONE short subscribe line for "The One Techie Tamil".
+6. CLEAN OUTRO, SESSION BRIDGE & SINGLE CTA (Final Paragraph — Last 2–3 sentences, ~50–65 words):
+   - End with a sharp concluding insight on what happens next, ONE engaging 2-sided debate question for the comments, ONE short subscribe line for "The One Techie Tamil", and a natural Watch-Next bridge ("இதைப் பத்தி இன்னும் டீடைலா தெரிஞ்சுக்க பக்கத்துல இருக்குற வீடியோவ கிளிக் பண்ணி பாருங்க!").
 
 LANGUAGE & TONE:
 - Write in natural, spoken, engaging Tamil (பேச்சுத் தமிழ் — conversational yet authoritative, NEVER stiff textbook 'செந்தமிழ்' like 'பார்க்கப் போகிறோம்', 'என்பதால்', 'கூறுகிறார்கள்', 'செய்ய வேண்டும்').
@@ -505,6 +505,7 @@ Return ONLY valid JSON with keys:
   "video_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Master visual summary of the topic>",
   "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <unique dynamic pose, hand gesture, and body angle matching the topic>, bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" on the left with thick black outline and glowing yellow and red colors, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
+  "pinned_comment": "💬 உங்கள் கருத்து என்ன?\n\nA: <Clear Option A in Tamil + Tanglish>\nB: <Clear Option B in Tamil + Tanglish>\n\nகீழே A அல்லது B என்று கமெண்ட் பண்ணுங்க! 👇🔥",
   "content_type": "One of: crime | policy | tech | finance | geopolitics | science",
   "fact_callouts": ["FACT 1 (chronological beat 1)", "FACT 2 (beat 2)", "FACT 3 (beat 3)", "FACT 4 (beat 4)", "FACT 5 (beat 5)", "FACT 6 (beat 6)"],
   "cutout_entities": [
@@ -3989,10 +3990,12 @@ def run_draft_stage(issue_number: int):
         "host_beats": plan.get("host_beats", []),
         "infographic_data": plan.get("infographic_data", {}),
         "scenes": scenes_list,
-        "pinned_comment": (
-            "💬 இந்த வீடியோ பற்றிய உங்கள் கருத்துக்களை கீழே கமெண்ட்டில் பகிர்ந்து கொள்ளுங்கள்! "
-            "மேலும் முக்கிய டெக் & சர்வதேச செய்தி அப்டேட்டுகளுக்கு The One Techie Tamil சேனலை சப்ஸ்கிரைப் செய்யுங்கள்! 🔥\n\n"
-            "What are your thoughts on this? Share below!"
+        "pinned_comment": (plan.get("pinned_comment") or "").strip()
+        or (
+            "💬 இந்த வீடியோ பற்றிய உங்கள் கருத்து என்ன?\n\n"
+            "A: இது சரியான முடிவு / நல்ல மாற்றம்\n"
+            "B: இதனால் சாதாரண மக்களுக்கு தான் பாதிப்பு\n\n"
+            "கீழே A அல்லது B என்று கமெண்ட் பண்ணுங்க! 👇🔥"
         ),
     }
 
@@ -4925,9 +4928,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         voice_dur, mid_sub_time, intro_sub_time = _get_or_generate_tts(script_tamil_tts, mp3_path, srt_path, ffmpeg_bin)
         print(f"Generated full voiceover ({voice_dur:.1f}s), raw intro-sub at {intro_sub_time:.1f}s, raw mid-sub at {mid_sub_time:.1f}s")
 
-        # 4.03s opening Disclaimer Video + 0.27s natural pause before narrator starts speaking (4.30s speech delay)
-        disc_end = 4.03
-        speech_delay = 4.30
+        # Immediate 00:00 Hook Start (no 4s silent opening disclaimer; subtle 1.8s disclaimer pill appears at 4.5s)
+        disc_end = 0.0
+        speech_delay = 0.20
 
         # Build 16:9 Widescreen Animated Subtitles FIRST (shifted by +speech_delay so zero captions appear during disclaimer)
         import hashlib as _hashlib
@@ -5123,13 +5126,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         )
         intro_stamp = intro_stamp_m or (raw_scenes[0].get("stamp", itv_tag) if raw_scenes else itv_tag)
         intro_bullets = [itv_tag, intro_stat, str(fact_callouts[1]) if len(fact_callouts) > 1 else itv_tag]
-        scene_entries = [
-            {
-                "start": 0.0,
-                "kind": "disclaimer_video",
-                "video": disc_vid_rel,
-            },
-        ]
+        scene_entries = []
         def _extract_spoken_sync_context(w_start: float, w_end: float, fallback_callout: str) -> str:
             """Strict after-script sync: extract spoken number+unit ONLY inside [w_start, w_end] (zero lookahead)."""
             if not aligned_story_words:
@@ -5246,9 +5243,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
                 if synced_cue is not None:
                     hf_t, hf_style, hf_cfg = synced_cue
-                    # Optional quick 2.5s Mask Man cut before hf_t if there is >= 14s of lead-in Flow footage
-                    if hf_t - sc_st >= 14.0:
-                        pre_host_t = round(sc_st + (hf_t - sc_st) * 0.55, 2)
+                    # Hard 7.0s max B-roll cap: insert Mask Man + spoken-number cut before hf_t if lead-in exceeds 7.0s
+                    if hf_t - sc_st > 7.0:
+                        pre_host_t = round(sc_st + min(7.0, (hf_t - sc_st) * 0.55), 2)
                         cam_pre = available_cams[host_beat_counter % len(available_cams)]
                         hg_pre = _extract_strict_spoken_behind_text(
                             aligned_story_words or [], speech_delay, pre_host_t, pre_host_t + 2.5, seen_behind_texts
@@ -5269,7 +5266,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     _queue_visual_hf(hf_t, hf_style, hf_cfg, idx_sc, "a")
                     cur_t = round(hf_t + 3.8, 2)
                 else:
-                    cur_t = round(sc_st + min(22.0, slot_span * 0.50), 2)
+                    cur_t = round(sc_st + min(7.0, slot_span * 0.45), 2)
 
                 # 3) Post-cue rhythm: quick 2.5s 4-Cam Mask Man rotation + tight Google Flow B-roll (+ 2nd HyperFrame on long scenes)
                 second_hf_done = False
@@ -5315,8 +5312,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
                     if rem_left >= 2.5:
                         scene_entries.append({"start": cur_t, **_sc_item(idx_sc, "tight", False)})
-                        if rem_left > 22.0:
-                            cur_t = round(cur_t + min(18.0, rem_left - 5.0), 2)
+                        if rem_left > 10.5:
+                            cur_t = round(cur_t + min(7.0, rem_left - 3.5), 2)
                         else:
                             break
 
