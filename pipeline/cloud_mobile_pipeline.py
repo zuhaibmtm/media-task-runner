@@ -490,8 +490,8 @@ STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER)
    - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
    - "image_prompt": MUST start with this EXACT prefix followed by a colon and the specific photorealistic live-action scene description:
      "16:9 widescreen cinematic live-action footage, photorealistic, <specific lighting e.g. natural daylight / warm desk lamp lighting / dramatic overcast lighting>, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific live-action shot description>"
-4. "thumbnail_prompt": MUST be written for Google Flow using the creator's saved Masked Man character with a DYNAMIC, TOPIC-MATCHED POSE (vary the pose every video — NEVER use a plain static stare; choose from pointing left toward the headline, holding a topic prop like a passport/smartphone/laptop, shocked hands raised near head, skeptical arms-crossed 3/4 angle, warning stop-hand palm forward, or investigative hand-on-chin lean) in this EXACT format:
-   "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <SPECIFIC DYNAMIC POSE, BODY ANGLE, HAND GESTURE & EYE EXPRESSION>, bold giant 3D headline text \"<TAMIL + ENGLISH HEADLINE>\" on the left with thick black outline and glowing yellow and red colors, realistic background featuring <topic-specific photorealistic landmarks/visuals>, high-contrast commercial thumbnail composition."
+4. "thumbnail_prompt": MUST be written for Google Flow using the creator's saved Masked Man character with a DYNAMIC, TOPIC-MATCHED POSE (pointing left toward the headline, holding a topic prop like a passport/smartphone/laptop, shocked hands raised near head, skeptical arms-crossed 3/4 angle, warning stop-hand palm forward, or investigative hand-on-chin lean) in this EXACT Rimaz-style multi-line bilingual layout:
+   "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <SPECIFIC DYNAMIC POSE, BODY ANGLE, HAND GESTURE & EYE EXPRESSION>, multi-line bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" stacked on the left mixing numbers, English and Tamil with thick black outline and glowing white and yellow colors (highlight key number in a bright red badge/calendar icon), plus a bold red torn-paper banner at the bottom-left reading \"{thumbnail_tamil_hook}\" in crisp white/yellow Tamil text, realistic background featuring <topic-specific photorealistic landmarks/visuals and subtle glowing chart/icons>, high-contrast commercial thumbnail composition."
 5. "fact_callouts": Array of 6 short uppercase English data/number highlights (max 34 chars each) matching Scenes 1 to 6 in exact order.
 
 Return ONLY valid JSON with keys:
@@ -499,11 +499,11 @@ Return ONLY valid JSON with keys:
   "title": "High-CTR Bilingual Tamil + English Title (MUST include native Tamil script like 'புதிய விதி', 'யாருக்கு பாதிப்பு?', or 'தமிழில் விளக்கம்' within the first 65 chars so Tamil viewers in Suggested feeds immediately spot it; total <= 92 chars) | The One Techie Tamil",
   "description": "YouTube description with Tamil summary, key takeaways, and Tamil/English hashtags",
   "tags": ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "... 12-18 Tamil script + Tanglish + English search tags ..."],
-  "thumbnail_left_text": "1-3 uppercase English/Tanglish topic keywords directly matching the topic with trailing space (e.g. 'DWP CYBER ', 'UK ALERT ', 'AI MODEL ', 'PHONE HACK ', 'NEW RULE ')",
-  "thumbnail_right_text": "MANDATORY HIGH-CTR WORD IN NATIVE TAMIL SCRIPT (தமிழ் எழுத்துகளில்) ending with '?' or '!': The LAST word of the thumbnail headline MUST be written in Tamil characters directly relevant to the event (e.g. 'முடக்கமா?', 'தாக்குதலா?', 'உண்மையா?', 'சிக்கல்?', 'எச்சரிக்கை!', 'முடிவு?', 'பயமா?', 'ஆபத்தா?'). NEVER use plain English words like 'ATTACK?' or 'UPDATE?'. For example: 'DWP CYBER ' + 'முடக்கமா?' -> 'DWP CYBER முடக்கமா?'",
-  "thumbnail_tamil_hook": "2-3 word catchy Tamil hook in Tamil script (e.g. முழு உண்மை என்ன?, புதிய விதி அமல், யாருக்கு பாதிப்பு?)",
+  "thumbnail_left_text": "3-5 word bilingual mix of NUMBER + TAMIL + ENGLISH with trailing space (e.g. '2027 இல் உங்க Job ', '£38,700 புதிய UK Rule ', '10 வருஷம் PR Rule ')",
+  "thumbnail_right_text": "MANDATORY HIGH-CTR CLOSING WORD IN NATIVE TAMIL (தமிழ் எழுத்துகளில்) ending with '?' or '!' (e.g. 'Safe ஆ?', 'சிக்கலா?', 'மாற்றமா?', 'உண்மையா?', 'எச்சரிக்கை!', 'ஆபத்தா?'). Combined headline example: '2027 இல் உங்க Job Safe ஆ?'",
+  "thumbnail_tamil_hook": "3-4 word punchy Tamil sub-banner for the bottom red torn-paper strip (e.g. 'வெளியிடப்பட்ட அதிர்ச்சி அறிக்கை!', 'புதிய விதி அமல்!', 'யாருக்கு பெரிய பாதிப்பு?')",
   "video_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Master visual summary of the topic>",
-  "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <unique dynamic pose, hand gesture, and body angle matching the topic>, bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" on the left with thick black outline and glowing yellow and red colors, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
+  "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <unique dynamic pose, hand gesture, and body angle matching the topic>, multi-line bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" stacked on the left mixing numbers, English and Tamil with thick black outline and glowing white and yellow colors, plus a bold red torn-paper banner at the bottom-left reading \"{thumbnail_tamil_hook}\" in crisp white/yellow Tamil text, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "pinned_comment": "💬 உங்கள் கருத்து என்ன?\n\nA: <Clear Option A in Tamil + Tanglish>\nB: <Clear Option B in Tamil + Tanglish>\n\nகீழே A அல்லது B என்று கமெண்ட் பண்ணுங்க! 👇🔥",
   "content_type": "One of: crime | policy | tech | finance | geopolitics | science",
@@ -1223,10 +1223,10 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                         t_cur += w_dur
 
                     all_pcm.extend(pcm_chunk)
-                    silence_bytes = int(0.20 * sample_rate) * 2
+                    silence_bytes = int(0.12 * sample_rate) * 2
                     all_pcm.extend(b"\x00" * silence_bytes)
                     chunk_timings.append({"text": clean_para, "start": round(cum_offset, 3), "dur": round(p_dur, 3)})
-                    cum_offset += p_dur + 0.20
+                    cum_offset += p_dur + 0.12
 
                     active_tts_model = model
                     chunk_success = True
@@ -1287,10 +1287,10 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                                     word_events.append((t_cur, t_cur + max(0.05, w_dur - 0.02), w))
                                     t_cur += w_dur
                                 all_pcm.extend(pcm_chunk)
-                                silence_bytes = int(0.20 * sample_rate) * 2
+                                silence_bytes = int(0.12 * sample_rate) * 2
                                 all_pcm.extend(b"\x00" * silence_bytes)
                                 chunk_timings.append({"text": para, "start": round(cum_offset, 3), "dur": round(p_dur, 3)})
-                                cum_offset += p_dur + 0.20
+                                cum_offset += p_dur + 0.12
                                 active_tts_model = model
                                 chunk_success = True
                                 time.sleep(6.0)
@@ -1311,6 +1311,12 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     if not all_pcm or len(all_pcm) < bytes_per_sec * 3:
         raise RuntimeError("Gemini TTS produced empty or negligible audio (<3s)")
 
+    try:
+        tts_tempo = float(os.environ.get("GEMINI_TTS_TEMPO", "1.07") or "1.07")
+    except ValueError:
+        tts_tempo = 1.07
+    tts_tempo = max(0.85, min(1.25, tts_tempo))
+
     tmp_wav = mp3_path + ".gemini_tmp.wav"
     try:
         with wave.open(tmp_wav, "wb") as wf:
@@ -1318,17 +1324,27 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
             wf.setsampwidth(2)
             wf.setframerate(sample_rate)
             wf.writeframes(bytes(all_pcm))
-        subprocess.run(
-            [ffmpeg_bin, "-y", "-i", tmp_wav, "-c:a", "libmp3lame", "-q:a", "2", mp3_path],
-            check=True,
-            capture_output=True,
-        )
+        ff_cmd = [ffmpeg_bin, "-y", "-i", tmp_wav]
+        if abs(tts_tempo - 1.0) >= 0.01:
+            ff_cmd.extend(["-af", f"atempo={tts_tempo:.3f}"])
+        ff_cmd.extend(["-c:a", "libmp3lame", "-q:a", "2", mp3_path])
+        subprocess.run(ff_cmd, check=True, capture_output=True)
     finally:
         if os.path.exists(tmp_wav):
             os.remove(tmp_wav)
 
     if not os.path.exists(mp3_path) or os.path.getsize(mp3_path) < 1000:
         raise RuntimeError(f"Failed to generate Gemini TTS MP3 ({mp3_path})")
+
+    if abs(tts_tempo - 1.0) >= 0.01:
+        scale = 1.0 / tts_tempo
+        chunk_timings = [
+            {"text": c["text"], "start": round(c["start"] * scale, 3), "dur": round(c["dur"] * scale, 3)}
+            for c in chunk_timings
+        ]
+        word_events = [(st * scale, et * scale, w) for (st, et, w) in word_events]
+        para_starts = [ps * scale for ps in para_starts]
+        cum_offset *= scale
 
     final_dur = _probe_audio_duration_sec(ffmpeg_bin, mp3_path) or cum_offset
     try:
@@ -1338,7 +1354,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
         print(f"Note: could not save TTS chunk timings ({e})")
     intro_t, mid_t = _detect_paragraph_sub_times(paragraphs, para_starts)
     voice_desc = "Friendly Conversational" if voice_name in ("Enceladus", "Charon", "Puck") else "Conversational"
-    print(f"Generated Google AI Studio Gemini TTS '{voice_name}' ({voice_desc}) Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs, model={active_tts_model})")
+    print(f"Generated Google AI Studio Gemini TTS '{voice_name}' ({voice_desc}, {tts_tempo:.2f}x) Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs, model={active_tts_model})")
     return _finalize_word_events_to_srt(
         word_events, srt_path, fallback_dur=final_dur, exact_intro_time=intro_t, exact_mid_time=mid_t
     )
@@ -3867,10 +3883,12 @@ def run_draft_stage(issue_number: int):
     ]
     selected_pose = thumbnail_poses[int(issue_number) % len(thumbnail_poses)]
 
+    sub_banner_ta = (plan.get("thumbnail_tamil_hook") or "வெளியிடப்பட்ட அதிர்ச்சி அறிக்கை!").strip()
     default_thumb_prompt = (
         f"16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: "
         f"Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right {selected_pose}, "
-        f"bold giant 3D headline text \"{hook_en}\" on the left with thick black outline and glowing yellow and red colors, "
+        f"multi-line bold giant 3D headline text \"{hook_en}\" stacked on the left mixing numbers, English and Tamil with thick black outline and glowing white and yellow colors (highlight key number in a bright red badge), "
+        f"plus a bold red torn-paper banner at the bottom-left reading \"{sub_banner_ta}\" in crisp white/yellow Tamil text, "
         f"realistic dramatic background featuring visual elements for '{plan.get('title', topic_input[:70])}', high-contrast commercial thumbnail composition."
     )
     thumb_prompt_raw = (plan.get("thumbnail_prompt") or "").strip()
