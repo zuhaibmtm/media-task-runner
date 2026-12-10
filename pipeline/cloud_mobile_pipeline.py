@@ -3493,6 +3493,7 @@ def _extract_strict_spoken_behind_text(
         (r"\b(\d+(?:\.\d+)?)\s*(?:பில்லியன்|billion)", lambda m: f"{m.group(1)} BILLION"),
         (r"\b(\d+(?:\.\d+)?)\s*(?:மில்லியன்|million)", lambda m: f"{m.group(1)} MILLION"),
         (r"(?:£|\$|€|₹)\s*(\d[\d,\.]*)", lambda m: m.group(0).replace(" ", "")),
+        (r"\b(\d[\d,\.]*)\s*(?:பவுண்ட்|pounds?|gbp)", lambda m: f"£{m.group(1)}"),
         (r"\b(\d[\d,\.]*%)", lambda m: m.group(1)),
     ]
     for pat, fmt in num_patterns:
@@ -4675,7 +4676,7 @@ def _find_script_synced_scene_starts(
                 kws.append(t_clean.lower())
                 for syn in bilingual_synonyms.get(t_clean.lower(), []):
                     kws.append(syn.lower())
-        scene_keywords.append(kws)
+        scene_keywords.append(list(dict.fromkeys(kws)))
 
     # Build sentence-level time windows from aligned_words (shifted by +speech_delay)
     windows = []
