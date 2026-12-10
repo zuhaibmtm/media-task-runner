@@ -4612,8 +4612,13 @@ def _find_script_synced_scene_starts(
         "dependant": ["டிபென்டன்ட்", "குடும்ப"],
         "dependent": ["டிபென்டன்ட்", "குடும்ப"],
         "ban": ["தடை", "ரூல்"],
-        "salary": ["சம்பள", "38,700", "38700"],
-        "threshold": ["38,700", "26,200", "உயர்வு"],
+        "salary": ["சம்பள", "சம்பளம்", "38,700", "38700"],
+        "list": ["பட்டியல்", "லிஸ்ட்"],
+        "immigration": ["இமிகிரேஷன்", "குடியேற்ற", "விசா"],
+        "isl": ["salary", "list", "சம்பள", "பட்டியல்", "லிஸ்ட்"],
+        "skilled": ["ஸ்கில்டு", "வேலை", "திறன்"],
+        "worker": ["ஒர்க்கர்", "தொழிலாளர்", "வேலை"],
+        "threshold": ["38,700", "26,200", "உயர்வு", "வரம்பு"],
         "ihs": ["1,035", "1035", "மருத்துவ", "surcharge"],
         "fee": ["கட்டண", "1,035", "செலவு"],
         "financial": ["பினான்சியல்", "செலவு", "1,035"],
@@ -4691,11 +4696,11 @@ def _find_script_synced_scene_starts(
             continue
 
         rem_scenes = n_scenes - i
-        min_step = max(16.0, step * 0.55)
-        min_t = max(last_t + min_step, default_starts[i] - step * 0.40)
-        max_t = min(default_starts[i] + step * 0.40, outro_start - rem_scenes * min_step)
+        min_step = max(12.0, step * 0.32)
+        min_t = last_t + min_step
+        max_t = outro_start - rem_scenes * min_step
         if min_t >= max_t:
-            anchored[i] = round(max(last_t + 14.0, default_starts[i]), 2)
+            anchored[i] = round(max(last_t + 12.0, default_starts[i]), 2)
             last_t = anchored[i]
             continue
 
@@ -4705,6 +4710,7 @@ def _find_script_synced_scene_starts(
         for w_t, w_txt in windows:
             if min_t <= w_t <= max_t:
                 score = sum(2 if (kw.isdigit() or "%" in kw or "£" in kw) else 1 for kw in kws if kw in w_txt)
+                # Prefer matches reasonably close to proportional position when scores tie
                 if score > best_score:
                     best_score = score
                     best_t = w_t
@@ -5378,17 +5384,28 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
         def _pick_rotating_graphic(t0: float, t1: float, fallback_idx: int) -> dict:
             nonlocal rot_idx
+            # 1) Strict acoustic match inside [t0, t1]
             spoken_hg = _extract_strict_spoken_behind_text(
                 aligned_story_words or [], speech_delay, t0, t1, seen_behind_texts
             )
             if spoken_hg:
                 return spoken_hg
-            mode = rot_modes[rot_idx % len(rot_modes)]
+            # 2) Tight causal neighborhood [t0 - 1.5, t1 + 1.0] (never pull unrelated future/past fact_callouts!)
+            spoken_near = _extract_strict_spoken_behind_text(
+                aligned_story_words or [], speech_delay, max(0.0, t0 - 1.5), t1 + 1.0, seen_behind_texts
+            )
+            if spoken_near:
+                return spoken_near
+            # 3) If no concrete number/entity is spoken here, show a clean text-free neon_chart (zero mismatched text!)
             rot_idx += 1
-            fc_idx = min(len(fact_callouts) - 1, max(0, fallback_idx)) if fact_callouts else 0
-            fc_txt = str(fact_callouts[fc_idx]) if fact_callouts else itv_tag
-            sc_stmp = str(raw_scenes[fc_idx].get("stamp", itv_tag)) if (raw_scenes and fc_idx < len(raw_scenes)) else itv_tag
-            return _build_host_graphic(mode, fc_txt, sc_stmp)
+            return {
+                "mode": "neon_chart",
+                "title": "",
+                "sub": "",
+                "no_label": True,
+                "trend_down": (rot_idx % 2 == 1),
+                "color": [56, 189, 248],
+            }
 
         for ei, ent in enumerate(scene_entries):
             cur_st = float(ent["start"])

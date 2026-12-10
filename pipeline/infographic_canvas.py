@@ -1222,6 +1222,18 @@ def render_behind_host_layer(
             w=w,
             h=h,
         )
+    elif host_graphic.get("mode") == "neon_chart":
+        chart_lbl = "" if host_graphic.get("no_label") else str(host_graphic.get("title") or host_graphic.get("sub") or "").strip()
+        out_rgb = render_behind_host_neon_chart(
+            base_rgb,
+            elapsed,
+            seg_dur,
+            label=chart_lbl,
+            trend_down=bool(host_graphic.get("trend_down", False)),
+            host_cam=host_cam,
+            w=w,
+            h=h,
+        )
     elif host_graphic.get("mode") == "big_stat":
         bg_title = str(host_graphic.get("title") or "").strip()
         if bg_title and bg_title.upper() != "KEY UPDATE":
