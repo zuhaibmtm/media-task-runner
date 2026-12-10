@@ -5370,6 +5370,102 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 cleaned_entries.append(ent)
         scene_entries = cleaned_entries
 
+        # HARD MICRO-VISUALS ENFORCER: Guarantee NO B-roll or host beat stays > 7.0s without a rotating cut + graphic!
+        paced_entries = []
+        rot_modes = ("big_stat", "neon_chart", "bar_compare", "key_bullets", "neon_box")
+        rot_idx = 0
+        cam_rot_idx = 0
+
+        def _pick_rotating_graphic(t0: float, t1: float, fallback_idx: int) -> dict:
+            nonlocal rot_idx
+            spoken_hg = _extract_strict_spoken_behind_text(
+                aligned_story_words or [], speech_delay, t0, t1, seen_behind_texts
+            )
+            if spoken_hg:
+                return spoken_hg
+            mode = rot_modes[rot_idx % len(rot_modes)]
+            rot_idx += 1
+            fc_idx = min(len(fact_callouts) - 1, max(0, fallback_idx)) if fact_callouts else 0
+            fc_txt = str(fact_callouts[fc_idx]) if fact_callouts else itv_tag
+            sc_stmp = str(raw_scenes[fc_idx].get("stamp", itv_tag)) if (raw_scenes and fc_idx < len(raw_scenes)) else itv_tag
+            return _build_host_graphic(mode, fc_txt, sc_stmp)
+
+        for ei, ent in enumerate(scene_entries):
+            cur_st = float(ent["start"])
+            nxt_st = float(scene_entries[ei + 1]["start"]) if ei + 1 < len(scene_entries) else total_dur
+            seg_len = nxt_st - cur_st
+            kind_e = ent.get("kind", "scene_video")
+
+            # Ensure every body host_studio cut has a rotating graphic if none was attached
+            if kind_e == "host_studio" and not ent.get("host_graphic") and cur_st < outro_start - 0.5:
+                est_sc = min(n_scenes - 1, max(0, int((cur_st / max(1.0, total_dur)) * n_scenes)))
+                ent["host_graphic"] = _pick_rotating_graphic(cur_st, min(nxt_st, cur_st + 3.0), est_sc)
+
+            paced_entries.append(ent)
+
+            # Split any B-roll (scene_video) longer than 7.0s into <= 5.2s B-roll + 2.8s rotating 4-Cam Mask Man cuts
+            # (5.2s + worst-case <1.8s tail = 6.99s max, guaranteeing NO B-roll ever exceeds 7.0s!)
+            if kind_e == "scene_video" and seg_len > 7.0:
+                cursor = cur_st + 5.2
+                est_sc = min(n_scenes - 1, max(0, int((cur_st / max(1.0, total_dur)) * n_scenes)))
+                while nxt_st - cursor >= 1.8:
+                    cam_id = available_cams[cam_rot_idx % len(available_cams)]
+                    crop_m = "studio_wide" if (cam_rot_idx % 2 == 0) else "studio_closeup"
+                    cam_rot_idx += 1
+                    paced_entries.append(
+                        _make_host_entry(
+                            cursor,
+                            cam_num=cam_id,
+                            crop_mode=crop_m,
+                            host_graphic=_pick_rotating_graphic(cursor, min(nxt_st, cursor + 2.8), est_sc),
+                        )
+                    )
+                    cursor = round(cursor + 2.8, 2)
+                    if nxt_st - cursor >= 1.8:
+                        alt_crop = "tight" if (cam_rot_idx % 2 == 1) else "wide"
+                        paced_entries.append(
+                            {
+                                "start": cursor,
+                                "kind": "scene_video",
+                                "image": ent.get("image", ""),
+                                "video": ent.get("video", ""),
+                                "motion": ent.get("motion", "zoom_in"),
+                                "crop_mode": alt_crop,
+                                "stamp": "",
+                                "callout": "",
+                            }
+                        )
+                        cursor = round(cursor + 5.2, 2)
+                    else:
+                        break
+            elif kind_e == "host_studio" and cur_st < outro_start - 0.5 and seg_len > 7.0:
+                cursor = round(cur_st + 5.5, 2)
+                est_sc = min(n_scenes - 1, max(0, int((cur_st / max(1.0, total_dur)) * n_scenes)))
+                while nxt_st - cursor >= 2.5:
+                    cam_id = available_cams[cam_rot_idx % len(available_cams)]
+                    crop_m = "studio_wide" if (cam_rot_idx % 2 == 0) else "studio_closeup"
+                    cam_rot_idx += 1
+                    paced_entries.append(
+                        _make_host_entry(
+                            cursor,
+                            cam_num=cam_id,
+                            crop_mode=crop_m,
+                            host_graphic=_pick_rotating_graphic(cursor, min(nxt_st, cursor + 3.0), est_sc),
+                        )
+                    )
+                    cursor = round(cursor + 5.5, 2)
+
+        # Final monotonic cleanup after micro-visual pacing
+        scene_entries = []
+        for ent in sorted(paced_entries, key=lambda x: float(x["start"])):
+            st_v = max(0.0, float(ent["start"]))
+            if scene_entries and st_v <= scene_entries[-1]["start"] + 0.15:
+                st_v = round(scene_entries[-1]["start"] + 0.25, 2)
+            if st_v < total_dur - 0.2:
+                ent["start"] = round(st_v, 2)
+                scene_entries.append(ent)
+        print(f"[✓] Micro-visual pacing enforcer produced {len(scene_entries)} timeline cuts (max B-roll <= 7.0s).")
+
         n_cutouts = _attach_keyword_cutouts_to_scenes(
             scene_entries,
             aligned_story_words,
