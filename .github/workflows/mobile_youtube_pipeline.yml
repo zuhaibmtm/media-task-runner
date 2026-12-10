@@ -254,7 +254,9 @@ jobs:
           Your full 16:9 video (\`cloud.mp4\`) and 9:16 Reel/Short (\`cloud_reel.mp4\`) are built and waiting for your approval:
 
           1. **Download & Watch on Laptop:** Open [this Actions Run](${RUN_URL}) → scroll to **Artifacts** → download \`rendered-full-media-${{ github.event.issue.number }}\` and \`rendered-reel-media-${{ github.event.issue.number }}\`.
-          2. **Approve & Release:** Once you've watched and are happy, comment \`/publish\` on this issue to upload to YouTube, YouTube Shorts, Instagram Reels & Facebook Reels (zero re-rendering!).
+          2. **Approve & Release:** Once you've watched and are happy:
+             - Comment \`/publish\` (after \`/render\`) to upload to YouTube, YouTube Shorts, Instagram Reels & Facebook Reels (zero re-rendering!).
+             - Or comment \`/publish_full\` (works after \`/preview\` or \`/render_full\`) to upload **only** the long-form YouTube video (note: \`/preview\` is 720p).
           EOF
           )
           gh issue comment ${{ github.event.issue.number }} --repo "${{ github.repository }}" --body "$BODY"
@@ -302,20 +304,30 @@ jobs:
           name: rendered-reel-media-${{ github.event.issue.number }}
           path: output
 
-      - name: Download Pre-Rendered Artifacts from Latest /render Run (on /publish)
+      - name: Download Pre-Rendered Artifacts from Latest /render or /preview Run (on /publish)
         if: contains(github.event.comment.body, '/publish') && !contains(github.event.comment.body, '/approve')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH_FULL_ONLY: ${{ contains(github.event.comment.body, '/publish_full') && '1' || '0' }}
         run: |
           mkdir -p output
           FULL_RUN_ID=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=rendered-full-media-${{ github.event.issue.number }}&per_page=1" --jq '.artifacts[0].workflow_run.id')
-          REEL_RUN_ID=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=rendered-reel-media-${{ github.event.issue.number }}&per_page=1" --jq '.artifacts[0].workflow_run.id')
-          if [ -z "$FULL_RUN_ID" ] || [ "$FULL_RUN_ID" = "null" ] || [ -z "$REEL_RUN_ID" ] || [ "$REEL_RUN_ID" = "null" ]; then
-            echo "ERROR: Could not find rendered artifacts for issue #${{ github.event.issue.number }}. Run /render first!"
+          if [ -z "$FULL_RUN_ID" ] || [ "$FULL_RUN_ID" = "null" ]; then
+            echo "ERROR: Could not find rendered-full-media-${{ github.event.issue.number }} artifact. Run /preview or /render first!"
             exit 1
           fi
           gh run download "$FULL_RUN_ID" --repo "${{ github.repository }}" -n "rendered-full-media-${{ github.event.issue.number }}" -D output
-          gh run download "$REEL_RUN_ID" --repo "${{ github.repository }}" -n "rendered-reel-media-${{ github.event.issue.number }}" -D output
+
+          if [ "$PUBLISH_FULL_ONLY" != "1" ]; then
+            REEL_RUN_ID=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=rendered-reel-media-${{ github.event.issue.number }}&per_page=1" --jq '.artifacts[0].workflow_run.id')
+            if [ -z "$REEL_RUN_ID" ] || [ "$REEL_RUN_ID" = "null" ]; then
+              echo "ERROR: Could not find rendered-reel-media-${{ github.event.issue.number }} artifact. Run /render first (or use /publish_full to publish only long YouTube)!"
+              exit 1
+            fi
+            gh run download "$REEL_RUN_ID" --repo "${{ github.repository }}" -n "rendered-reel-media-${{ github.event.issue.number }}" -D output
+          else
+            echo "PUBLISH_FULL_ONLY=1: skipping reel artifact download (uploading long YouTube video only)."
+          fi
 
       - name: Upload to YouTube, Shorts, Instagram & Facebook
         env:
