@@ -1197,6 +1197,128 @@ def render_behind_host_cutout(
     return Image.alpha_composite(base_rgb.convert("RGBA"), overlay).convert("RGB")
 
 
+def render_behind_host_studio_neon(
+    base_rgb: Image.Image,
+    elapsed: float,
+    seg_dur: float = 2.8,
+    left_label: str = "THE\nONE",
+    right_label: str = "TECHIE\nTAMIL",
+    host_cam: int = 1,
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Borderless glowing studio-wall neon channel sign with slide-out reveal, light sweep, and spark bars."""
+    alpha_in = _ease_out_cubic(elapsed / 0.35)
+    if alpha_in <= 0.01:
+        return base_rgb
+
+    s = w / 1920.0
+    lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
+    l_max_w = lx1 - lx0
+    r_max_w = rx1 - rx0
+
+    # Slide-out from behind the host's shoulders (0.0s -> 0.48s)
+    slide_p = _ease_out_cubic(min(1.0, elapsed / 0.48))
+    slide_off = int(52 * s * (1.0 - slide_p))
+
+    # Gentle LED breathing + neon power-on flicker + smooth shimmer phase
+    prog = min(1.0, max(0.0, elapsed / max(0.6, seg_dur)))
+    pulse = 0.80 + 0.20 * math.sin(elapsed * 5.2)
+    flicker = 1.0
+    if 0.08 <= elapsed <= 0.36 and int(elapsed * 30) % 3 == 0:
+        flicker = 0.58
+
+    glow_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow_layer)
+    text_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    td = ImageDraw.Draw(text_layer)
+
+    # Left Wing: "THE ONE" in warm amber/gold neon (slides left out from behind host)
+    l_clean = "\n".join(ln.strip() for ln in str(left_label or "THE\nONE").split("\n") if ln.strip())
+    f_left, l_fit = _fit_text_wrapped(
+        td, l_clean.replace("\n", " "), l_max_w - int(48 * s), int(112 * s),
+        min_size=max(24, int(36 * s)), max_lines=2, bold=True,
+    )
+    l_draw = "\n".join(l_fit)
+    bl = td.multiline_textbbox((0, 0), l_draw, font=f_left, spacing=int(10 * s))
+    lw = bl[2] - bl[0]
+    lx = lx0 + max(0, (l_max_w - int(24 * s) - lw) // 2) + slide_off
+    ly = int(h * 0.30)
+
+    # Right Wing: "TECHIE TAMIL" in electric cyan/white neon (slides right out from behind host)
+    r_clean = "\n".join(ln.strip() for ln in str(right_label or "TECHIE\nTAMIL").split("\n") if ln.strip())
+    f_right, r_fit = _fit_text_wrapped(
+        td, r_clean.replace("\n", " "), r_max_w - int(48 * s), int(102 * s),
+        min_size=max(22, int(34 * s)), max_lines=2, bold=True,
+    )
+    r_draw = "\n".join(r_fit)
+    br = td.multiline_textbbox((0, 0), r_draw, font=f_right, spacing=int(10 * s))
+    rw = br[2] - br[0]
+    rx = rx0 + int(24 * s) + max(0, (r_max_w - int(24 * s) - rw) // 2) - slide_off
+    ry = int(h * 0.30)
+
+    # Soft studio-wall neon bloom (blurred)
+    a_bloom_l = int(225 * alpha_in * pulse * flicker)
+    a_bloom_r = int(225 * alpha_in * pulse * flicker)
+    gd.multiline_text((lx, ly), l_draw, font=f_left, fill=(251, 191, 36, a_bloom_l), spacing=int(10 * s), align="center")
+    gd.multiline_text((rx, ry), r_draw, font=f_right, fill=(56, 189, 248, a_bloom_r), spacing=int(10 * s), align="center")
+    glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=max(8, int(20 * s))))
+
+    # Subtle dark backing shadow for crisp contrast against studio bokeh
+    a_shad = int(185 * alpha_in)
+    for d_px in (4, 2):
+        td.multiline_text((lx + d_px, ly + d_px), l_draw, font=f_left, fill=(8, 12, 22, a_shad), spacing=int(10 * s), align="center")
+        td.multiline_text((rx + d_px, ry + d_px), r_draw, font=f_right, fill=(8, 12, 22, a_shad), spacing=int(10 * s), align="center")
+
+    # Crisp neon core text
+    a_core = int(240 * alpha_in * flicker)
+    td.multiline_text((lx, ly), l_draw, font=f_left, fill=(254, 243, 199, a_core), spacing=int(10 * s), align="center")
+    td.multiline_text((rx, ry), r_draw, font=f_right, fill=(240, 249, 255, a_core), spacing=int(10 * s), align="center")
+
+    # Animated sleek accent bars strictly BELOW both wings + traveling glowing spark orb
+    bar_p = _ease_out_cubic(min(1.0, elapsed / 0.55))
+    bar_h = max(3, int(5 * s))
+    bar_y_l = ly + bl[3] + int(18 * s)
+    bar_y_r = ry + br[3] + int(18 * s)
+    l_bw = int(lw * 0.78 * bar_p)
+    r_bw = int(rw * 0.78 * bar_p)
+    orb_p = (elapsed / max(0.8, seg_dur * 0.85)) % 1.0
+    r_orb = max(5, int(8 * s))
+    if l_bw > 6:
+        bx_l = lx + (lw - l_bw) // 2
+        td.rounded_rectangle([bx_l, bar_y_l, bx_l + l_bw, bar_y_l + bar_h], radius=bar_h, fill=(251, 191, 36, int(225 * alpha_in)))
+        ox_l = bx_l + int(l_bw * orb_p)
+        oy_l = bar_y_l + bar_h // 2
+        td.ellipse([ox_l - r_orb, oy_l - r_orb, ox_l + r_orb, oy_l + r_orb], fill=(255, 251, 235, int(245 * alpha_in)))
+    if r_bw > 6:
+        bx_r = rx + (rw - r_bw) // 2
+        td.rounded_rectangle([bx_r, bar_y_r, bx_r + r_bw, bar_y_r + bar_h], radius=bar_h, fill=(56, 189, 248, int(225 * alpha_in)))
+        ox_r = bx_r + int(r_bw * orb_p)
+        oy_r = bar_y_r + bar_h // 2
+        td.ellipse([ox_r - r_orb, oy_r - r_orb, ox_r + r_orb, oy_r + r_orb], fill=(240, 249, 255, int(245 * alpha_in)))
+
+    # Animated light-sweep highlight gliding across the wings
+    sweep_x = int((-0.15 + 1.30 * prog) * w)
+    sweep_w = int(160 * s)
+    sweep = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sweep)
+    sd.polygon(
+        [
+            (sweep_x - sweep_w, int(h * 0.24)),
+            (sweep_x, int(h * 0.24)),
+            (sweep_x - int(60 * s), int(h * 0.52)),
+            (sweep_x - sweep_w - int(60 * s), int(h * 0.52)),
+        ],
+        fill=(255, 255, 255, int(65 * alpha_in)),
+    )
+    sweep = sweep.filter(ImageFilter.GaussianBlur(radius=max(8, int(18 * s))))
+
+    out = Image.alpha_composite(base_rgb.convert("RGBA"), glow_layer)
+    out = Image.alpha_composite(out, text_layer)
+    out = Image.alpha_composite(out, sweep)
+    return out.convert("RGB")
+
+
 def render_behind_host_layer(
     base_rgb: Image.Image,
     host_graphic: dict,
@@ -1230,6 +1352,17 @@ def render_behind_host_layer(
             seg_dur,
             label=chart_lbl,
             trend_down=bool(host_graphic.get("trend_down", False)),
+            host_cam=host_cam,
+            w=w,
+            h=h,
+        )
+    elif host_graphic.get("mode") == "studio_neon":
+        out_rgb = render_behind_host_studio_neon(
+            base_rgb,
+            elapsed,
+            seg_dur,
+            left_label=str(host_graphic.get("left_label") or "THE\nONE"),
+            right_label=str(host_graphic.get("right_label") or "TECHIE\nTAMIL"),
             host_cam=host_cam,
             w=w,
             h=h,
