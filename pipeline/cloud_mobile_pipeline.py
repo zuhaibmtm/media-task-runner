@@ -5415,20 +5415,14 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             )
             if spoken_near:
                 return spoken_near
-            # 3) If no concrete number/entity is spoken here, alternate between animated Motel Bulb Marquee & text-free neon_chart
+            # 3) If no concrete number/entity is spoken here, show a clean text-free neon_chart (zero mismatched text!)
             rot_idx += 1
-            if rot_idx % 2 == 1:
-                return {
-                    "mode": "motel_marquee",
-                    "left_label": "THE ONE",
-                    "right_label": "TECHIE\nTAMIL",
-                }
             return {
                 "mode": "neon_chart",
                 "title": "",
                 "sub": "",
                 "no_label": True,
-                "trend_down": (rot_idx % 4 == 2),
+                "trend_down": (rot_idx % 2 == 1),
                 "color": [56, 189, 248],
             }
 
