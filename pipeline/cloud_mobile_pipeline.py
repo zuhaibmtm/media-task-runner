@@ -857,7 +857,7 @@ def _resolve_elevenlabs_voice_id(api_key: str) -> str:
 
 def generate_elevenlabs_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
     """Tier 1: ElevenLabs conversational Tamil voiceover via /with-timestamps + paragraph request stitching."""
-    script_text = clean_script_for_tts(script_text)
+    script_text = clean_script_for_tts(script_text, expand_acronyms=True)
     api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("ELEVENLABS_API_KEY not set")
@@ -985,7 +985,7 @@ def strip_tts_expression_tags(text: str) -> str:
     return cleaned.strip()
 
 
-def clean_script_for_tts(text: str, keep_expressions: bool = False) -> str:
+def clean_script_for_tts(text: str, keep_expressions: bool = False, expand_acronyms: bool = False) -> str:
     """Sanitize voiceover script to eliminate speech glitches like reading '2026-' as '2026 minus',
     markdown asterisks, bullet points, and raw hyphens that TTS engines mispronounce."""
     if not text:
@@ -1042,6 +1042,22 @@ def clean_script_for_tts(text: str, keep_expressions: bool = False) -> str:
         # 8. Any remaining trailing or isolated hyphens: strip them
         p = re.sub(r"\s*[-–—]+\s*", " ", p)
 
+        # 8b. Optional Tamil phonetic expansion for English acronyms (TTS audio only, preserves ASS subtitles)
+        if expand_acronyms:
+            _acr_map = {
+                "NHS": "என்.எச்.எஸ்",
+                "BBC": "பி.பி.சி",
+                "EU": "இ.யூ",
+                "NEET": "நீட்",
+                "GDP": "ஜி.டி.பி",
+                "ILR": "ஐ.எல்.ஆர்",
+                "IHS": "ஐ.எச்.எஸ்",
+                "ISL": "ஐ.எஸ்.எல்",
+                "RBI": "ஆர்.பி.ஐ",
+            }
+            for _acr, _ta in _acr_map.items():
+                p = re.sub(rf"\b{_acr}\b", _ta, p)
+
         # 9. Clean up whitespace and punctuation
         p = re.sub(r"[ \t]+", " ", p)
         p = re.sub(r",\s*,+", ",", p)
@@ -1093,7 +1109,7 @@ def _apply_pcm_boundary_fades(pcm_bytes: bytes, fade_samples: int = 120) -> byte
 
 def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
     """Gemini Flash Conversational TTS using Google AI Studio voice (default 'Knox' - Friendly)."""
-    script_text = clean_script_for_tts(script_text, keep_expressions=True)
+    script_text = clean_script_for_tts(script_text, keep_expressions=True, expand_acronyms=True)
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
@@ -1362,7 +1378,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
     """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Enceladus' primary: Friendly conversational Tamil / 'Puck' fallback) -> ElevenLabs -> Edge-TTS fallback."""
-    script_text = clean_script_for_tts(script_text, keep_expressions=True)
+    script_text = clean_script_for_tts(script_text, keep_expressions=True, expand_acronyms=True)
     # Remove stale chunk timings so a fallback engine never reuses timings from an older run
     try:
         os.remove(mp3_path + ".chunks.json")
@@ -4942,7 +4958,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
     # PART A: RENDER FULL 1080p STORY VIDEO (if target is 'all' or 'full')
     # =========================================================================
     if target in ("all", "full"):
-        script_tamil_tts = clean_script_for_tts(script_tamil, keep_expressions=True)
+        script_tamil_tts = clean_script_for_tts(script_tamil, keep_expressions=True, expand_acronyms=True)
         script_tamil_tts = _enforce_documentary_script(script_tamil_tts)
         script_tamil_tts = _inject_subtle_tts_pauses(script_tamil_tts)
         script_tamil = clean_script_for_tts(script_tamil)
@@ -5415,22 +5431,25 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             )
             if spoken_near:
                 return spoken_near
-            # 3) If no concrete number/entity is spoken here, alternate between sleek Studio Neon channel sign & text-free neon_chart
+            # 3) If no concrete number/entity is spoken here, show Studio Neon at most ONCE;
+            # otherwise alternate between a clean text-free neon_chart and a clean host punch-in (None).
             rot_idx += 1
-            if rot_idx % 2 == 1:
+            if rot_idx == 1:
                 return {
                     "mode": "studio_neon",
                     "left_label": "THE\nONE",
                     "right_label": "TECHIE\nTAMIL",
                 }
-            return {
-                "mode": "neon_chart",
-                "title": "",
-                "sub": "",
-                "no_label": True,
-                "trend_down": (rot_idx % 4 == 2),
-                "color": [56, 189, 248],
-            }
+            if rot_idx % 2 == 0:
+                return {
+                    "mode": "neon_chart",
+                    "title": "",
+                    "sub": "",
+                    "no_label": True,
+                    "trend_down": (rot_idx % 4 == 0),
+                    "color": [56, 189, 248],
+                }
+            return None
 
         for ei, ent in enumerate(scene_entries):
             cur_st = float(ent["start"])

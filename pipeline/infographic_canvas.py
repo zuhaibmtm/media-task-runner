@@ -741,24 +741,30 @@ def render_behind_host_big_stat(
 
     s = w / 1920.0
     lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
-    l_max_w = lx1 - lx0
-    r_max_w = rx1 - rx0
+    edge_pad = max(36, int(52 * s))
+    lx0 = max(edge_pad, lx0)
+    rx1 = min(w - edge_pad, rx1)
+    l_max_w = max(120, lx1 - lx0)
+    r_max_w = max(120, rx1 - rx0)
 
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    f_left, left_lines = _fit_text_wrapped(od, left_txt, l_max_w - int(20 * s), int(195 * s), min_size=max(24, int(36 * s)), max_lines=2, bold=True)
-    f_right, right_lines = _fit_text_wrapped(od, right_txt, r_max_w - int(20 * s), int(118 * s), min_size=max(20, int(28 * s)), max_lines=2, bold=True)
+    f_left, left_lines = _fit_text_wrapped(od, left_txt, l_max_w - int(24 * s), int(185 * s), min_size=max(16, int(22 * s)), max_lines=2, bold=True)
+    f_right, right_lines = _fit_text_wrapped(od, right_txt, r_max_w - int(24 * s), int(112 * s), min_size=max(16, int(20 * s)), max_lines=2, bold=True)
     left_txt_draw = "\n".join(left_lines)
     right_txt_draw = "\n".join(right_lines)
 
     bl = od.multiline_textbbox((0, 0), left_txt_draw, font=f_left, spacing=int(8 * s))
     lw = bl[2] - bl[0]
-    lx = lx0 + max(0, (l_max_w - lw) // 2)
+    lx = max(edge_pad, min(lx1 - lw - int(8 * s), lx0 + max(0, (l_max_w - lw) // 2))) - bl[0]
+    lx = max(edge_pad, lx)
     ly = int(h * 0.25)
 
     br = od.multiline_textbbox((0, 0), right_txt_draw, font=f_right, spacing=int(8 * s))
-    rx = rx0
+    rw = br[2] - br[0]
+    rx = min(rx0, w - edge_pad - rw - int(10 * s)) - br[0]
+    rx = max(rx0 - int(12 * s), rx)
     ry = int(h * 0.27)
 
     a_fill = int(248 * alpha_in)
