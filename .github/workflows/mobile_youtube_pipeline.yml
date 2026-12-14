@@ -108,6 +108,22 @@ jobs:
             gh run download "$PREV_RUN" --repo "${{ github.repository }}" -n "rendered-full-media-${{ github.event.issue.number }}" -D output || true
           fi
 
+      - name: Clean up previous runs' artifacts (keep current run)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          OLD_IDS=$(gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.workflow_run.id != ${{ github.run_id }}) | .id' 2>/dev/null || true)
+          if [ -z "$OLD_IDS" ]; then
+            echo "No old artifacts to clean up."
+            exit 0
+          fi
+          COUNT=0
+          for AID in $OLD_IDS; do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${AID}" >/dev/null 2>&1 || true
+            COUNT=$((COUNT + 1))
+          done
+          echo "Deleted $COUNT old artifact(s) before render."
+
       - name: Render Full 1080p Storyboard Video & Thumbnail
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
