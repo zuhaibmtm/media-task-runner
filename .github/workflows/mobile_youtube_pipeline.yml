@@ -421,6 +421,20 @@ jobs:
             npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
           fi
 
+      - name: Cache Voiceover TTS per Issue (10 GB cache, 0 MB artifact quota)
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/cloud_voiceover.mp3
+            output/cloud_voiceover.mp3.chunks.json
+            output/cloud_voiceover.mp3.sha256
+            output/cloud_reel_voiceover.mp3
+            output/cloud_reel_voiceover.mp3.chunks.json
+            output/cloud_reel_voiceover.mp3.sha256
+          key: tts-issue-${{ github.event.issue.number }}-${{ github.run_id }}
+          restore-keys: |
+            tts-issue-${{ github.event.issue.number }}-
+
       - name: Render Full + Reel & Upload Directly (Zero Artifacts)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
