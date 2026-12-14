@@ -3108,7 +3108,9 @@ def _attach_keyword_cutouts_to_scenes(
         en = float(scene_entries[idx + 1]["start"]) if idx + 1 < len(scene_entries) else float(total_dur)
         if en - st < 1.2:
             continue
-        hg = ent.setdefault("host_graphic", {"mode": "big_stat", "title": "", "sub": "", "color": [56, 189, 248]})
+        if not isinstance(ent.get("host_graphic"), dict):
+            ent["host_graphic"] = {"mode": "big_stat", "title": "", "sub": "", "color": [56, 189, 248]}
+        hg = ent["host_graphic"]
         default_side = "right" if hg.get("mode") in ("big_stat", "key_bullets", "bar_compare") else ("left" if side_toggle % 2 == 0 else "right")
         beat_has_cutout = False
         for trig in raw_triggers:
