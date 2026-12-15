@@ -5533,6 +5533,132 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 scene_entries.append(ent)
         print(f"[✓] Micro-visual pacing enforcer produced {len(scene_entries)} timeline cuts (max B-roll <= 7.0s).")
 
+        # Optional Manim 2D Data Comparison Clips (CPU-only): ONLY where a repeated B-roll window
+        # actually discusses >= 2 concrete numbers/metrics in the local spoken script!
+        if not preview_mode and os.environ.get("ENABLE_MANIM_CLIPS", "1").strip() == "1":
+            try:
+                from manim_explainer import is_manim_available, render_manim_comparison_clip
+                if is_manim_available() and aligned_story_words:
+                    seen_vids_m = set()
+                    repeat_slots = []
+                    for idx_e, ent in enumerate(scene_entries):
+                        if ent.get("kind") != "scene_video":
+                            continue
+                        v_p = str(ent.get("video") or "")
+                        if not v_p or "cloud_motion_clips" in v_p:
+                            continue
+                        nxt_e = float(scene_entries[idx_e + 1]["start"]) if idx_e + 1 < len(scene_entries) else total_dur
+                        if v_p in seen_vids_m and (nxt_e - float(ent["start"])) >= 4.0 and not ent.get("stamp"):
+                            repeat_slots.append((idx_e, float(ent["start"]), nxt_e))
+                        seen_vids_m.add(v_p)
+
+                    colors_m = ["#38BDF8", "#EF4444", "#F59E0B", "#10B981"]
+                    manim_used = 0
+                    for slot_idx, slot_st, slot_en in repeat_slots:
+                        if manim_used >= 2:
+                            break
+                        # Extract concrete numbers spoken strictly inside this chapter's local window
+                        lo_w = max(0.0, slot_st - speech_delay - 10.0)
+                        hi_w = max(lo_w + 2.0, slot_en - speech_delay + 6.0)
+                        local_toks = [str(w or "").strip(".,!?()[]") for st_w, _et_w, w in aligned_story_words if lo_w <= float(st_w) <= hi_w]
+                        local_txt = " ".join(local_toks)
+                        found_vals = []
+                        seen_vals_m = set()
+                        for m_n in re.finditer(r"([£$€₹]\s*\d[\d,\.]*|\b\d[\d,\.]*%|\b\d[\d,\.]*\s*(?:வருஷ|ஆண்டு|year|years|பவுண்ட்|billion|million))", local_txt, re.IGNORECASE):
+                            raw_v = m_n.group(1).strip()
+                            v_ascii = re.sub(r"வருஷ\S*|ஆண்டு\S*", "YRS", raw_v)
+                            v_ascii = re.sub(r"பவுண்ட்\S*", "", v_ascii).strip()
+                            if raw_v.lower().endswith(("பவுண்ட்", "பவுண்டு")) or "பவுண்ட்" in raw_v:
+                                if not v_ascii.startswith("£"):
+                                    v_ascii = f"£{v_ascii}"
+                            v_clean = re.sub(r"[^\x20-\x7E]+", "", v_ascii).strip().upper()
+                            if v_clean and v_clean not in seen_vals_m:
+                                seen_vals_m.add(v_clean)
+                                found_vals.append(v_clean)
+                        # Only render Manim when >= 2 distinct numbers are actually being compared here
+                        if len(found_vals) < 2:
+                            continue
+                        est_sc_m = min(n_scenes - 1, max(0, int((slot_st / max(1.0, total_dur)) * n_scenes)))
+                        sc_stamp_m = (raw_scenes[est_sc_m].get("stamp", "") if est_sc_m < len(raw_scenes) else "").split("•")[-1].strip()
+                        m_title = re.sub(r"[^\x20-\x7E]+", " ", sc_stamp_m).strip().upper() or "KEY DATA COMPARISON"
+                        local_items = [
+                            (f"POINT {k+1}", val_s, min(1.0, 0.38 + 0.22 * k), colors_m[k % len(colors_m)])
+                            for k, val_s in enumerate(found_vals[:3])
+                        ]
+                        manim_used += 1
+                        m_rel = f"output/cloud_motion_clips/manim_doc_{manim_used:02d}.mp4"
+                        m_abs = os.path.join(ROOT, m_rel)
+                        got_m = render_manim_comparison_clip(m_abs, m_title, local_items, footer="", width=1920, height=1080, fps=24)
+                        if got_m and os.path.exists(got_m):
+                            scene_entries[slot_idx]["video"] = m_rel
+                            scene_entries[slot_idx]["crop_mode"] = "wide"
+                            print(f"[✓] Replaced repeated B-roll slot #{slot_idx} with context-matched Manim 2D clip -> {m_rel}")
+            except Exception as _me:
+                print(f"Note: Manim 2D clip pass skipped: {_me}")
+
+        # Optional Manim 2D Data Comparison Clips (CPU-only): ONLY where a repeated B-roll window
+        # actually discusses >= 2 concrete numbers/metrics in the local spoken script!
+        if not preview_mode and os.environ.get("ENABLE_MANIM_CLIPS", "1").strip() == "1":
+            try:
+                from manim_explainer import is_manim_available, render_manim_comparison_clip
+                if is_manim_available() and aligned_story_words:
+                    seen_vids_m = set()
+                    repeat_slots = []
+                    for idx_e, ent in enumerate(scene_entries):
+                        if ent.get("kind") != "scene_video":
+                            continue
+                        v_p = str(ent.get("video") or "")
+                        if not v_p or "cloud_motion_clips" in v_p:
+                            continue
+                        nxt_e = float(scene_entries[idx_e + 1]["start"]) if idx_e + 1 < len(scene_entries) else total_dur
+                        if v_p in seen_vids_m and (nxt_e - float(ent["start"])) >= 4.0 and not ent.get("stamp"):
+                            repeat_slots.append((idx_e, float(ent["start"]), nxt_e))
+                        seen_vids_m.add(v_p)
+
+                    colors_m = ["#38BDF8", "#EF4444", "#F59E0B", "#10B981"]
+                    manim_used = 0
+                    for slot_idx, slot_st, slot_en in repeat_slots:
+                        if manim_used >= 2:
+                            break
+                        # Extract concrete numbers spoken strictly inside this chapter's local window
+                        lo_w = max(0.0, slot_st - speech_delay - 10.0)
+                        hi_w = max(lo_w + 2.0, slot_en - speech_delay + 6.0)
+                        local_toks = [str(w or "").strip(".,!?()[]") for st_w, _et_w, w in aligned_story_words if lo_w <= float(st_w) <= hi_w]
+                        local_txt = " ".join(local_toks)
+                        found_vals = []
+                        seen_vals_m = set()
+                        for m_n in re.finditer(r"([£$€₹]\s*\d[\d,\.]*|\b\d[\d,\.]*%|\b\d[\d,\.]*\s*(?:வருஷ|ஆண்டு|year|years|பவுண்ட்|billion|million))", local_txt, re.IGNORECASE):
+                            raw_v = m_n.group(1).strip()
+                            v_ascii = re.sub(r"வருஷ\S*|ஆண்டு\S*", "YRS", raw_v)
+                            v_ascii = re.sub(r"பவுண்ட்\S*", "", v_ascii).strip()
+                            if raw_v.lower().endswith(("பவுண்ட்", "பவுண்டு")) or "பவுண்ட்" in raw_v:
+                                if not v_ascii.startswith("£"):
+                                    v_ascii = f"£{v_ascii}"
+                            v_clean = re.sub(r"[^\x20-\x7E]+", "", v_ascii).strip().upper()
+                            if v_clean and v_clean not in seen_vals_m:
+                                seen_vals_m.add(v_clean)
+                                found_vals.append(v_clean)
+                        # Only render Manim when >= 2 distinct numbers are actually being compared here
+                        if len(found_vals) < 2:
+                            continue
+                        est_sc_m = min(n_scenes - 1, max(0, int((slot_st / max(1.0, total_dur)) * n_scenes)))
+                        sc_stamp_m = (raw_scenes[est_sc_m].get("stamp", "") if est_sc_m < len(raw_scenes) else "").split("•")[-1].strip()
+                        m_title = re.sub(r"[^\x20-\x7E]+", " ", sc_stamp_m).strip().upper() or "KEY DATA COMPARISON"
+                        local_items = [
+                            (f"POINT {k+1}", val_s, min(1.0, 0.38 + 0.22 * k), colors_m[k % len(colors_m)])
+                            for k, val_s in enumerate(found_vals[:3])
+                        ]
+                        manim_used += 1
+                        m_rel = f"output/cloud_motion_clips/manim_doc_{manim_used:02d}.mp4"
+                        m_abs = os.path.join(ROOT, m_rel)
+                        got_m = render_manim_comparison_clip(m_abs, m_title, local_items, footer="", width=1920, height=1080, fps=24)
+                        if got_m and os.path.exists(got_m):
+                            scene_entries[slot_idx]["video"] = m_rel
+                            scene_entries[slot_idx]["crop_mode"] = "wide"
+                            print(f"[✓] Replaced repeated B-roll slot #{slot_idx} with context-matched Manim 2D clip -> {m_rel}")
+            except Exception as _me:
+                print(f"Note: Manim 2D clip pass skipped: {_me}")
+
         n_cutouts = _attach_keyword_cutouts_to_scenes(
             scene_entries,
             aligned_story_words,
