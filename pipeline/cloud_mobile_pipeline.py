@@ -1048,6 +1048,8 @@ def clean_script_for_tts(text: str, keep_expressions: bool = False, expand_acron
                 "NHS": "என்.எச்.எஸ்",
                 "BBC": "பி.பி.சி",
                 "EU": "இ.யூ",
+                "FSB": "எஃப் எஸ் பி",
+                "GAMAREDON": "கமாரெடான்",
                 "NEET": "நீட்",
                 "GDP": "ஜி.டி.பி",
                 "ILR": "ஐ.எல்.ஆர்",
@@ -1056,7 +1058,7 @@ def clean_script_for_tts(text: str, keep_expressions: bool = False, expand_acron
                 "RBI": "ஆர்.பி.ஐ",
             }
             for _acr, _ta in _acr_map.items():
-                p = re.sub(rf"\b{_acr}\b", _ta, p)
+                p = re.sub(rf"\b{_acr}\b", _ta, p, flags=re.IGNORECASE if len(_acr) > 3 else 0)
 
         # 9. Clean up whitespace and punctuation
         p = re.sub(r"[ \t]+", " ", p)
@@ -5398,7 +5400,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 outro_start + hw_dur,
                 cam_num=1,
                 crop_mode="studio_closeup",
-                host_graphic=_build_host_graphic("big_stat", "SUBSCRIBE", "THE ONE TECHIE TAMIL"),
+                # Hide behind-host SUBSCRIBE / channel text during final 10s End-Screen cards to avoid crowding
+                host_graphic=None if (outro_start + hw_dur >= total_dur - 10.5) else _build_host_graphic("big_stat", "SUBSCRIBE", "THE ONE TECHIE TAMIL"),
             ),
         ])
 

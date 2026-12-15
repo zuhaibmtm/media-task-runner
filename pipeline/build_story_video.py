@@ -1045,42 +1045,68 @@ def _build_ffmpeg_mix_cmd(
 
     whoosh_path = args.whoosh
     pop_path = args.pop
-    if not args.no_sfx and (not whoosh_path or not pop_path):
+    tick_path = ""
+    boom_path = ""
+    if not args.no_sfx:
         try:
             from sfx_generator import ensure_sfx_assets
             sfx_dict = ensure_sfx_assets()
             whoosh_path = whoosh_path or sfx_dict.get("whoosh", "")
             pop_path = pop_path or sfx_dict.get("pop", "")
+            tick_path = sfx_dict.get("tick", "")
+            boom_path = sfx_dict.get("boom", "")
         except Exception as e:
             print(f"Note: Could not auto-load SFX assets: {e}")
 
-    # Subtle transition whoosh on visual mode switches (capped at 18 inputs to keep FFmpeg graph tiny)
+    # Chapter & HyperFrame transitions only (skip routine 5.2s B-roll <-> host micro-cuts so SFX stays balanced over 7 min)
     if not args.no_sfx and whoosh_path and os.path.exists(whoosh_path):
         w_count = 0
+        last_main_vid = scenes[0].get("video", "") if scenes else ""
         for ci in range(1, len(scenes)):
-            prev_k = scenes[ci - 1].get("kind", "scene_video")
-            cur_k = scenes[ci].get("kind", "scene_video")
-            if prev_k == "host_studio" and cur_k == "host_studio":
-                continue  # Clean podcast camera angle cut (no whoosh needed)
+            sc_c = scenes[ci]
+            cur_k = sc_c.get("kind", "scene_video")
+            cur_vid = sc_c.get("video", "")
+            is_chapter_switch = bool(sc_c.get("stamp")) or (cur_k == "scene_video" and cur_vid and cur_vid != last_main_vid)
+            is_hyperframe = ("cloud_motion_clips" in str(cur_vid))
+            if cur_k == "scene_video" and cur_vid and not is_hyperframe:
+                last_main_vid = cur_vid
+            if not (is_chapter_switch or is_hyperframe or cur_k == "infographic"):
+                continue
             if w_count >= 18:
                 break
             delay_ms = max(0, int(round((starts[ci] - 0.12) * 1000)))
-            cmd.extend(["-i", whoosh_path])
-            filter_parts.append(f"[{next_idx}:a]volume={args.sfx_vol:.2f},adelay={delay_ms}|{delay_ms}[w{w_count}]")
+            use_boom = is_chapter_switch and not is_hyperframe and boom_path and os.path.exists(boom_path)
+            sfx_file = boom_path if use_boom else whoosh_path
+            sfx_vol = args.sfx_vol * (0.70 if use_boom else 0.85)
+            cmd.extend(["-i", sfx_file])
+            filter_parts.append(f"[{next_idx}:a]volume={sfx_vol:.2f},adelay={delay_ms}|{delay_ms}[w{w_count}]")
             mix_labels.append(f"[w{w_count}]")
             next_idx += 1
             w_count += 1
 
+    # Crisp pop ONLY on big_stat numbers/entities & infographics; soft tick on person cutouts (skip plain neon_chart)
     if not args.no_sfx and pop_path and os.path.exists(pop_path):
         p_count = 0
         for pi, sc in enumerate(scenes):
-            has_hg = bool(sc.get("host_graphic"))
-            if sc.get("callout") or sc.get("kind") == "infographic" or has_hg:
+            hg = sc.get("host_graphic") if isinstance(sc.get("host_graphic"), dict) else None
+            hg_mode = hg.get("mode", "") if hg else ""
+            has_big_stat = (hg_mode == "big_stat" and bool(str(hg.get("title") or "").strip()))
+            has_cutouts = bool(hg and (hg.get("cutouts") or hg_mode == "cutout_pop"))
+            if has_cutouts and tick_path and os.path.exists(tick_path) and p_count < 22:
+                co_list = (hg.get("cutouts") or []) if hg else []
+                co_off = float(co_list[0].get("offset", 0.2)) if co_list else 0.25
+                delay_ms = int(round((starts[pi] + co_off) * 1000))
+                cmd.extend(["-i", tick_path])
+                filter_parts.append(f"[{next_idx}:a]volume={min(1.0, args.sfx_vol * 0.75):.2f},adelay={delay_ms}|{delay_ms}[p{p_count}]")
+                mix_labels.append(f"[p{p_count}]")
+                next_idx += 1
+                p_count += 1
+            elif sc.get("callout") or sc.get("kind") == "infographic" or has_big_stat:
                 if p_count >= 22:
                     break
-                pop_t = starts[pi] + (0.25 if has_hg else 0.35)
+                pop_t = starts[pi] + (0.20 if has_big_stat else 0.35)
                 delay_ms = int(round(pop_t * 1000))
-                vol = args.sfx_vol * (0.65 if has_hg else 1.1)
+                vol = args.sfx_vol * (0.60 if has_big_stat else 0.95)
                 cmd.extend(["-i", pop_path])
                 filter_parts.append(f"[{next_idx}:a]volume={min(1.0, vol):.2f},adelay={delay_ms}|{delay_ms}[p{p_count}]")
                 mix_labels.append(f"[p{p_count}]")

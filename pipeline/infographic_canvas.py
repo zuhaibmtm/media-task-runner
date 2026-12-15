@@ -763,8 +763,17 @@ def render_behind_host_big_stat(
 
     br = od.multiline_textbbox((0, 0), right_txt_draw, font=f_right, spacing=int(8 * s))
     rw = br[2] - br[0]
-    rx = min(rx0, w - edge_pad - rw - int(10 * s)) - br[0]
-    rx = max(rx0 - int(12 * s), rx)
+    # Never let right wing text overflow past (w - edge_pad) even for long words like RECONNAISSANCE
+    max_rx_right = w - edge_pad - rw - int(10 * s)
+    if max_rx_right < rx0:
+        # Re-fit tightly to available right-wing width down to 14px
+        avail_rw = max(80, w - edge_pad - rx0 - int(12 * s))
+        f_right, right_lines = _fit_text_wrapped(od, right_txt, avail_rw, int(96 * s), min_size=14, max_lines=2, bold=True)
+        right_txt_draw = "\n".join(right_lines)
+        br = od.multiline_textbbox((0, 0), right_txt_draw, font=f_right, spacing=int(8 * s))
+        rw = br[2] - br[0]
+        max_rx_right = w - edge_pad - rw - int(10 * s)
+    rx = max(int(edge_pad), min(rx0, max_rx_right)) - br[0]
     ry = int(h * 0.27)
 
     a_fill = int(248 * alpha_in)
