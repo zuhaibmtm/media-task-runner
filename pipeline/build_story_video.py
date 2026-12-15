@@ -453,11 +453,19 @@ def draw_overlays_rgb(
         d.text((x0 + 16, 858), "IN THIS VIDEO", font=f_b, fill=(255, 255, 255))
         d.text((x0 + 170, 858), tag_u, font=f_b, fill=(15, 23, 42))
 
-    # 3. Chapter stamp on uploaded Google Flow scene clips (clamped inside frame so text never clips off-screen)
+    # 3. Chapter stamp + 6-segment progress indicator on major chapter starts (skip during 4.5-6.3s disclaimer pill)
     chapter_title = (scene_cfg.get("stamp") or "").strip()
-    if kind == "scene_video" and chapter_title and 0.32 <= elapsed <= 4.8:
+    if kind == "scene_video" and chapter_title and elapsed < 0.16 and t > 2.0:
+        # 4-frame whip/motion-blur transition on major chapter switches only
+        whip_p = elapsed / 0.16
+        shift_x = int((1.0 - whip_p) * 260)
+        frame_rgb = frame_rgb.transform((w, h), Image.AFFINE, (1, 0, shift_x, 0, 1, 0), Image.BILINEAR).filter(ImageFilter.GaussianBlur(radius=8))
+        d = ImageDraw.Draw(frame_rgb)
+    if kind == "scene_video" and chapter_title and 0.32 <= elapsed <= 4.8 and not (4.3 <= t <= 6.5):
         sz_loc = 22
-        ch_u = chapter_title.upper()
+        ch_num = int(scene_cfg.get("chapter_num") or 0)
+        ch_tot = int(scene_cfg.get("chapter_total") or 6)
+        ch_u = (f"CHAPTER {ch_num}/{ch_tot}  •  " if ch_num > 0 else "") + chapter_title.upper()
         f_loc = _get_overlay_font(sz_loc, bold=True)
         tw = d.textbbox((0, 0), ch_u, font=f_loc)[2]
         max_pill_w = max(240, w - 340)
@@ -466,8 +474,17 @@ def draw_overlays_rgb(
             f_loc = _get_overlay_font(sz_loc, bold=True)
             tw = d.textbbox((0, 0), ch_u, font=f_loc)[2]
         sx0 = 40
-        d.rounded_rectangle([sx0, 24, sx0 + tw + 44, 66], radius=10, fill=(8, 12, 22), outline=AMBER, width=2)
+        pill_w = tw + 44
+        d.rounded_rectangle([sx0, 24, sx0 + pill_w, 66], radius=10, fill=(8, 12, 22), outline=AMBER, width=2)
         d.text((sx0 + 22, 31), ch_u, font=f_loc, fill=AMBER)
+        # Subtle 6-segment chapter progress bar right below the pill
+        if ch_tot > 1 and ch_num > 0:
+            seg_gap = 6
+            seg_w = max(24, (pill_w - seg_gap * (ch_tot - 1)) // ch_tot)
+            for si in range(ch_tot):
+                bx = sx0 + si * (seg_w + seg_gap)
+                scol = ACCENT if si < ch_num else (51, 65, 85)
+                d.rounded_rectangle([bx, 72, bx + seg_w, 77], radius=2, fill=scol)
 
     # 4. Key Fact Callout Card on secondary scene_video beats
     callout_text = (scene_cfg.get("callout") or "").strip()
