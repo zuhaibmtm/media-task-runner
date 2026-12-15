@@ -5544,7 +5544,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
         # Optional Manim 2D Explainer Clips (CPU-only): ONLY where a repeated B-roll window
         # genuinely benefits from a Timeline (>=2 years), Comparison (>=2 numbers), or Flowchart (steps/action)!
-        if not preview_mode and os.environ.get("ENABLE_MANIM_CLIPS", "1").strip() == "1":
+        if os.environ.get("PREVIEW_MODE", "").strip() != "1" and os.environ.get("ENABLE_MANIM_CLIPS", "1").strip() == "1":
             try:
                 from manim_explainer import (
                     is_manim_available,
