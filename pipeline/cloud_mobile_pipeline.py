@@ -1045,17 +1045,18 @@ def clean_script_for_tts(text: str, keep_expressions: bool = False, expand_acron
         # 8b. Optional Tamil phonetic expansion for English acronyms (TTS audio only, preserves ASS subtitles)
         if expand_acronyms:
             _acr_map = {
-                "NHS": "என்.எச்.எஸ்",
-                "BBC": "பி.பி.சி",
-                "EU": "இ.யூ",
+                "NHS": "என் எச் எஸ்",
+                "VAT": "வாட்",
+                "BBC": "பி பி சி",
+                "EU": "இ யூ",
                 "FSB": "எஃப் எஸ் பி",
                 "GAMAREDON": "கமாரெடான்",
                 "NEET": "நீட்",
-                "GDP": "ஜி.டி.பி",
-                "ILR": "ஐ.எல்.ஆர்",
-                "IHS": "ஐ.எச்.எஸ்",
-                "ISL": "ஐ.எஸ்.எல்",
-                "RBI": "ஆர்.பி.ஐ",
+                "GDP": "ஜி டி பி",
+                "ILR": "ஐ எல் ஆர்",
+                "IHS": "ஐ எச் எஸ்",
+                "ISL": "ஐ எஸ் எல்",
+                "RBI": "ஆர் பி ஐ",
             }
             for _acr, _ta in _acr_map.items():
                 p = re.sub(rf"\b{_acr}\b", _ta, p, flags=re.IGNORECASE if len(_acr) > 3 else 0)

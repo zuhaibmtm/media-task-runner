@@ -574,7 +574,7 @@ def draw_overlays_rgb(
         ov_es = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         ed = ImageDraw.Draw(ov_es)
         f_es_hdr = load_canvas_font(18, bold=True)
-        f_es_sub = load_canvas_font(22, bold=True)
+        f_es_sub = load_canvas_font(24, bold=True)
         for box_idx, (by0, lbl_top, lbl_main) in enumerate((
             (205, "UP NEXT  •  RECOMMENDED", "WATCH FULL EXPLAINER"),
             (545, "RELATED DEEP DIVE", "MORE ON THIS TOPIC"),
@@ -588,7 +588,14 @@ def draw_overlays_rgb(
                 width=2,
             )
             ed.text((bx0 + 24, by0 + 24), lbl_top, font=f_es_hdr, fill=(251, 191, 36, int(235 * es_p)))
-            ed.text((bx0 + 24, by0 + 56), lbl_main, font=f_es_sub, fill=(248, 250, 252, int(240 * es_p)))
+            ed.text(
+                (bx0 + 24, by0 + 56),
+                lbl_main,
+                font=f_es_sub,
+                fill=(248, 250, 252, int(245 * es_p)),
+                stroke_width=1,
+                stroke_fill=(8, 12, 22, int(190 * es_p)),
+            )
             # Subtle play icon circle in center of End-Screen placeholder
             cx_p, cy_p = (bx0 + bx1) // 2, by0 + 185
             ed.ellipse([cx_p - 28, cy_p - 28, cx_p + 28, cy_p + 28], fill=(56, 189, 248, int(185 * es_p)))
