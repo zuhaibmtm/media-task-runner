@@ -5565,8 +5565,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             except Exception:
                 pass
 
-        # Auto-append accurate YouTube Chapter Timestamps aligned to actual scene_video starts & Tamil SEO footer
-        sc_starts = [int(round(e["start"])) for e in scene_entries if e.get("kind") == "scene_video" and e.get("crop_mode") == "wide"]
+        # Auto-append accurate YouTube Chapter Timestamps aligned to actual script-synced scene_starts & Tamil SEO footer
+        sc_starts = [int(round(t)) for t in (scene_starts or [])]
         base_desc = meta_payload.get("description", "").strip()
         if "00:00" not in base_desc and "0:00" not in base_desc:
             ch_lines = ["\n\n📌 முக்கிய பகுதிகள் (Chapters):"]
@@ -5580,10 +5580,18 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         if "#TheOneTechieTamil" not in base_desc:
             base_desc += "\n\n🔔 Subscribe to The One Techie Tamil for deep-dive Tamil tech, AI, UK & global explainers!\n#TheOneTechieTamil #TamilTech #TamilNews #TamilExplainer"
 
-        base_tags = list(meta_payload.get("tags", []))
-        for default_tag in ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "Tamil News", "AI Tamil", "UK Tamil"]:
-            if default_tag not in base_tags:
-                base_tags.append(default_tag)
+        base_tags = []
+        seen_tags_lc = set()
+        total_tag_chars = 0
+        for t_item in list(meta_payload.get("tags", [])) + ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "Tamil News", "AI Tamil", "UK Tamil"]:
+            t_str = str(t_item or "").strip()
+            if not t_str or t_str.lower() in seen_tags_lc:
+                continue
+            if total_tag_chars + len(t_str) + (1 if base_tags else 0) > 480:
+                continue
+            seen_tags_lc.add(t_str.lower())
+            base_tags.append(t_str)
+            total_tag_chars += len(t_str) + (1 if len(base_tags) > 1 else 0)
 
         pinned_comment = meta_payload.get(
             "pinned_comment",
