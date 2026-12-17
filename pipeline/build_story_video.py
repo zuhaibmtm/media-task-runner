@@ -438,8 +438,11 @@ def draw_overlays_rgb(
         d.ellipse([bx0 + 13, by0 + 13, bx0 + 25, by0 + 25], fill=RED)
         d.text((bx0 + 34, by0 + 7), lbl, font=f_ch, fill=TEXT)
 
-    # 2. Rimaz-style 'IN THIS VIDEO | <TAG>' lower-third pill on opening Masked Host Studio segment
-    itv_tag = (scene_cfg.get("in_this_video") or "").strip()
+    # 2. Rimaz-style 'IN THIS VIDEO | <TAG>' lower-third pill on opening Masked Host Studio segment (ASCII-safe for PIL font)
+    itv_raw = (scene_cfg.get("in_this_video") or "").strip()
+    itv_tag = re.sub(r"\s+", " ", re.sub(r"[^\x20-\x7E£€₹]+", " ", itv_raw)).strip()
+    if itv_raw and not itv_tag:
+        itv_tag = "KEY UPDATE"
     if itv_tag and 0.45 <= elapsed <= 8.5:
         f_b = _get_overlay_font(20, bold=True)
         tag_u = itv_tag.upper()[:28]

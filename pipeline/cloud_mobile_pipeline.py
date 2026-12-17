@@ -475,6 +475,7 @@ LANGUAGE & TONE:
 - Keep English technical/brand terms (e.g., Nvidia, AI, CEO, Airbnb, Stock Market, Home Office, DWP, Cyber Attack) in clean, readable Latin letters for natural TTS pronunciation.
 - CRITICAL TTS RULE - NO HYPHENS ON NUMBERS OR YEARS: NEVER write '2026-ல்', '2026-ஆம்', '2025-2026', or trailing '2026-'. The text-to-speech engine reads '-' as 'minus'! Write '2026 இல்' or '2026ல்', '2026 ஆம் ஆண்டு', '2025 முதல் 2026 வரை'.
 - SUBTLE TTS EXPRESSION TAGS: Sparingly insert 1–2 subtle Gemini TTS pacing cues per paragraph at hooks, twists, or dramatic reveals using ONLY <short pause>, <long pause>, or <breath> (e.g. "இனிமே 10 வருஷம் வெயிட் பண்ணனும். <short pause> ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு."). NEVER use square brackets [...] or tone words like [serious] or <serious>.
+- NUMBER CONSISTENCY: Double-check all currency figures, percentages, and dates so old figures (e.g. £180) and new figures (e.g. £150) are never swapped, contradicted, or duplicated across the script or fact_callouts.
 
 STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY 6 CALLOUTS):
 1. ZERO AI ANIMATED / CARTOON CHARACTERS: NEVER use '3D animated', 'cartoon', 'illustrated', or 'CGI character'. Every single prompt MUST be 100% photorealistic live-action cinema footage.
@@ -5590,7 +5591,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             if ym not in years_found:
                                 years_found.append(ym)
 
-                        # 2) Comparison: >= 2 distinct currencies / percentages
+                        # 2) Comparison: >= 2 distinct currencies / percentages with real contextual labels (never POINT 1 / POINT 2)
                         found_vals = []
                         seen_vals_m = set()
                         for m_n in re.finditer(r"([£$€₹]\s*\d[\d,\.]*|\b\d[\d,\.]*%|\b\d[\d,\.]*\s*(?:வருஷ|ஆண்டு|year|years|பவுண்ட்|billion|million))", local_txt, re.IGNORECASE):
@@ -5602,7 +5603,12 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             v_clean = re.sub(r"[^\x20-\x7E]+", "", v_ascii).strip().upper()
                             if v_clean and v_clean not in seen_vals_m:
                                 seen_vals_m.add(v_clean)
-                                found_vals.append(v_clean)
+                                # Extract nearby English context words before/after the number as the bar label
+                                pre_ctx = re.findall(r"[A-Za-z][A-Za-z0-9\-]{1,14}", local_txt[max(0, m_n.start() - 48):m_n.start()])
+                                post_ctx = re.findall(r"[A-Za-z][A-Za-z0-9\-]{1,14}", local_txt[m_n.end():min(len(local_txt), m_n.end() + 36)])
+                                ctx_words = [w.upper() for w in (pre_ctx[-2:] or post_ctx[:2]) if w.lower() not in _STRICT_STOP_WORDS]
+                                bar_lbl = " ".join(ctx_words[:2]) if ctx_words else (m_title[:16] if len(found_vals) == 0 else "REVISED FIGURE")
+                                found_vals.append((bar_lbl, v_clean))
 
                         # 3) Flowchart / Evidence Web / Alert Stamp cues
                         has_flow_cue = any(kw in local_txt.lower() for kw in ("step", "முதல்ல", "அடுத்தது", "இறுதியாக", "விதிவிலக்கு", "exemption", "action plan"))
@@ -5622,7 +5628,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         m_abs = os.path.join(ROOT, m_rel)
                         if len(years_found) >= 3 and has_trend_cue and "linechart" not in used_manim_modes:
                             pts_lc = [(yr, 40 + 20 * ((k * 2) % 4)) for k, yr in enumerate(sorted(years_found)[:5])]
-                            got_m = render_manim_linechart_clip(m_abs, m_title, pts_lc, peak_label=found_vals[0] if found_vals else "", width=1920, height=1080, fps=24)
+                            got_m = render_manim_linechart_clip(m_abs, m_title, pts_lc, peak_label=found_vals[0][1] if found_vals else "", width=1920, height=1080, fps=24)
                             if got_m:
                                 used_manim_modes.add("linechart")
                         elif len(years_found) >= 2 and "timeline" not in used_manim_modes:
@@ -5631,7 +5637,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             if got_m:
                                 used_manim_modes.add("timeline")
                         elif len(found_vals) >= 2 and "compare" not in used_manim_modes:
-                            local_items = [(f"POINT {k+1}", val_s, min(1.0, 0.38 + 0.22 * k), colors_m[k % len(colors_m)]) for k, val_s in enumerate(found_vals[:3])]
+                            local_items = [(lbl_s, val_s, min(1.0, 0.38 + 0.22 * k), colors_m[k % len(colors_m)]) for k, (lbl_s, val_s) in enumerate(found_vals[:3])]
                             got_m = render_manim_comparison_clip(m_abs, m_title, local_items, footer="", width=1920, height=1080, fps=24)
                             if got_m:
                                 used_manim_modes.add("compare")

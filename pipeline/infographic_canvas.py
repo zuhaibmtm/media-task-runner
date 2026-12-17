@@ -741,7 +741,7 @@ def render_behind_host_big_stat(
 
     s = w / 1920.0
     lx0, lx1, rx0, rx1 = _wing_bounds(host_cam, w)
-    edge_pad = max(36, int(52 * s))
+    edge_pad = max(84, int(96 * s))
     lx0 = max(edge_pad, lx0)
     rx1 = min(w - edge_pad, rx1)
     l_max_w = max(120, lx1 - lx0)
