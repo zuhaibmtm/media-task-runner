@@ -488,6 +488,7 @@ STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER)
    - Scene 6 (VIDEO 6 of 6): Matches Act 8 (Paragraph 8 — Practical 3-step action plan / global alternatives).
 3. Each scene object in 'scenes' must have:
    - "stamp": Short uppercase English location/topic badge (e.g. "UK HOME OFFICE • VISA DATA 2024" or "POLICY CHANGE • DEPENDANT BAN")
+   - "sync_keywords": Array of 4-6 EXACT Tamil and English words/numbers actually spoken in THAT scene's paragraph (e.g. ["பஸ்", "bus", "இலவசம்", "free", "Manchester"]) so the video timeline locks each B-roll clip to the exact spoken word timestamp.
    - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
    - "image_prompt": MUST start with this EXACT prefix followed by a colon and the specific photorealistic live-action scene description:
      "16:9 widescreen cinematic live-action footage, photorealistic, <specific lighting e.g. natural daylight / warm desk lamp lighting / dramatic overcast lighting>, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific live-action shot description>"
@@ -4680,18 +4681,36 @@ def _find_script_synced_scene_starts(
         "ilr": ["10 வருஷம்", "earned", "settlement", "50,271"],
         "house": ["வீடு", "property", "housing", "விலை"],
         "housing": ["வீடு", "property", "விலை"],
+        "bus": ["பஸ்", "பேருந்து", "free", "இலவச"],
+        "train": ["ரயில்", "ட்ரெயின்", "rail", "டிக்கெட்", "ticket"],
+        "rail": ["ரயில்", "ட்ரெயின்", "train", "டிக்கெட்"],
+        "fare": ["கட்டண", "டிக்கெட்", "பயண", "fare", "price"],
+        "water": ["தண்ணீர்", "குடிநீர்", "தேம்ஸ்", "நதி", "கழிவு", "thames"],
+        "thames": ["தண்ணீர்", "குடிநீர்", "தேம்ஸ்", "water"],
+        "mayor": ["மேயர்", "மான்செஸ்டர்", "ஆண்டி", "பர்ன்ஹாம்"],
+        "manchester": ["மான்செஸ்டர்", "மேயர்", "பஸ்", "ரயில்"],
+        "cyber": ["சைபர்", "ஹேக்", "தாக்குதல்", "கிரிட்"],
+        "grid": ["கிரிட்", "மின்சார", "பவர்", "சைபர்"],
+        "pension": ["பென்ஷன்", "ஓய்வூதிய", "முதியோர்"],
+        "care": ["மருத்துவ", "பராமரிப்பு", "nhs", "care"],
+        "bbc": ["பிபிசி", "டிவி", "tv", "licence"],
+        "tv": ["டிவி", "பிபிசி", "licence", "தொலைக்காட்சி"],
     }
 
     scene_keywords = []
     for i in range(n_scenes):
         sc = raw_scenes[i] if i < len(raw_scenes) else {}
         co = str(fact_callouts[i]) if i < len(fact_callouts) else ""
-        # Include core shot description after ':' so visual subject (e.g. smart meter, passport) also syncs!
+        # Include core shot description after ':' AND any explicit Gemini sync_keywords (supports Tamil + English!)
         ip_full = str(sc.get("image_prompt", ""))
         ip_core = ip_full.split(":")[-1] if ":" in ip_full else ip_full
         raw_txt = f"{sc.get('stamp', '')} {co} {ip_core[:160]}"
         tokens = re.findall(r"[A-Za-z0-9£%.,]+", raw_txt)
         kws = []
+        for sk in (sc.get("sync_keywords") or []):
+            sk_s = str(sk or "").strip().lower()
+            if len(sk_s) >= 2:
+                kws.append(sk_s)
         for tok in tokens:
             t_clean = tok.strip(".,").upper()
             if len(t_clean) >= 2 and t_clean not in stop_words:
@@ -4758,7 +4777,7 @@ def _find_script_synced_scene_starts(
                     if score >= 3:
                         break
 
-        if best_t is not None and best_score >= 2:
+        if best_t is not None and (best_score >= 2 or (best_score == 1 and len(kws) > 0)):
             for pst in para_starts:
                 if min_t <= pst <= max_t and abs(pst - best_t) <= 5.5:
                     best_t = pst
@@ -5607,7 +5626,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                                 pre_ctx = re.findall(r"[A-Za-z][A-Za-z0-9\-]{1,14}", local_txt[max(0, m_n.start() - 48):m_n.start()])
                                 post_ctx = re.findall(r"[A-Za-z][A-Za-z0-9\-]{1,14}", local_txt[m_n.end():min(len(local_txt), m_n.end() + 36)])
                                 ctx_words = [w.upper() for w in (pre_ctx[-2:] or post_ctx[:2]) if w.lower() not in _STRICT_STOP_WORDS]
-                                bar_lbl = " ".join(ctx_words[:2]) if ctx_words else (m_title[:16] if len(found_vals) == 0 else "REVISED FIGURE")
+                                bar_lbl = " ".join(ctx_words[:2]) if ctx_words else (
+                                    str(meta_payload.get("old_label") or "OLD FIGURE") if len(found_vals) == 0 else str(meta_payload.get("new_label") or "NEW FIGURE")
+                                )
                                 found_vals.append((bar_lbl, v_clean))
 
                         # 3) Flowchart / Evidence Web / Alert Stamp cues

@@ -723,7 +723,11 @@ def render_behind_host_big_stat(
     if not txt or txt == "KEY UPDATE":
         return base_rgb
     parts = txt.split()
-    if len(parts) >= 2:
+    if len(parts) >= 2 and host_cam in (2, 4) and not sub_text:
+        # Stack 2-word titles vertically in the wide left studio wing (never clips on narrow right edge!)
+        left_txt = f"{parts[0]}\n{' '.join(parts[1:])}"
+        right_txt = ""
+    elif len(parts) >= 2:
         left_txt = parts[0]
         right_txt = " ".join(parts[1:])
         if len(left_txt) <= 2 and len(parts) >= 3:

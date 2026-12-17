@@ -260,6 +260,36 @@ def test_scenario_8_tamil_pound_word_behind_host():
     assert res and res["title"] == "£38,700", f"Expected £38,700, got {res}"
 
 
+def test_scenario_9_bus_train_thames_water_sync():
+    """Verify Train / Free Bus / Thames Water / Housing lock to exact spoken timestamps (zero 15-25s lag)."""
+    raw_scenes = [
+        {"stamp": "MANCHESTER • BEE NETWORK", "sync_keywords": ["மான்செஸ்டர்", "ஆண்டி"], "image_prompt": "16:9: Manchester city street"},
+        {"stamp": "RAIL FARE • TRAIN", "sync_keywords": ["ரயில்", "டிக்கெட்"], "image_prompt": "16:9: UK train station"},
+        {"stamp": "FREE BUS • TRANSPORT", "sync_keywords": ["பஸ்", "இலவச"], "image_prompt": "16:9: Yellow bus in Manchester"},
+        {"stamp": "THAMES WATER • CRISIS", "sync_keywords": ["தண்ணீர்", "தேம்ஸ்"], "image_prompt": "16:9: Thames river water pipe"},
+        {"stamp": "HOUSING • RENT", "sync_keywords": ["வீடு", "வாடகை"], "image_prompt": "16:9: UK brick houses"},
+        {"stamp": "ACTION PLAN", "sync_keywords": ["பிளான்", "முடிவு"], "image_prompt": "16:9: UK parliament"},
+    ]
+    paragraphs = [
+        (12.0, 60.0, "மான்செஸ்டர் மேயர் ஆண்டி பர்ன்ஹாம் புதிய திட்டம் கொண்டு வந்துள்ளார்."),
+        (72.0, 66.0, "இதில் ரயில் மற்றும் டிக்கெட் கட்டணம் £139 இலிருந்து £70 ஆக குறைக்கப்படுகிறது."),
+        (138.0, 34.0, "அடுத்ததாக மாணவர்களுக்கு இலவச பஸ் பயணம் அறிவிக்கப்பட்டுள்ளது."),
+        (172.0, 38.0, "தேம்ஸ் தண்ணீர் நிறுவனத்தின் கழிவு பிரச்சனை பற்றியும் பேசினார்."),
+        (210.0, 30.0, "வீடு மற்றும் வாடகை கட்டுப்பாடு கொண்டு வரப்படும்."),
+        (240.0, 30.0, "இறுதியாக உங்கள் பிளான் மற்றும் முடிவு என்ன?"),
+    ]
+    aligned, chunks = _make_words_for_paragraphs(paragraphs)
+    starts = _find_script_synced_scene_starts(
+        raw_scenes, ["MANCHESTER", "£70 FARE", "FREE BUS", "THAMES WATER", "HOUSING", "PLAN"],
+        aligned, chunks, speech_delay=0.2, intro_end=12.0, mid_anchor=135.0, mid_host_end=141.0, outro_start=270.0,
+    )
+    print("Scenario 9 (Train/Bus/Thames Water) starts:", starts)
+    assert abs(starts[1] - 72.2) <= 6.0, f"Train scene drifted: {starts[1]}"
+    assert abs(starts[2] - 138.2) <= 6.0, f"Bus scene drifted: {starts[2]}"
+    assert abs(starts[3] - 172.2) <= 6.0, f"Thames Water scene drifted: {starts[3]}"
+    assert abs(starts[4] - 210.2) <= 6.0, f"Housing scene drifted: {starts[4]}"
+
+
 if __name__ == "__main__":
     for fn in (
         test_scenario_1_isl_late_shift,
@@ -270,6 +300,7 @@ if __name__ == "__main__":
         test_scenario_6_tamil_only_isl_script,
         test_scenario_7_duplicate_keyword_inflation,
         test_scenario_8_tamil_pound_word_behind_host,
+        test_scenario_9_bus_train_thames_water_sync,
     ):
         fn()
-    print("\nALL 8 SCENARIOS PASSED!")
+    print("\nALL 9 SCENARIOS PASSED!")
