@@ -264,6 +264,95 @@ class DocTimelineScene(Scene):
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def render_manim_highlighter_clip(
+    out_mp4: str,
+    brief_header: str,
+    lead_line: str,
+    highlight_line: str,
+    sub_line: str = "",
+    width: int = 1920,
+    height: int = 1080,
+    fps: int = 24,
+) -> str:
+    """Render a 16:9 dark-glass official brief card with an animated yellow highlighter sweep."""
+    if not is_manim_available() or not highlight_line:
+        return ""
+    h_c = _clean_ascii_label(brief_header, 38) or "OFFICIAL POLICY BRIEF"
+    l_c = _clean_ascii_label(lead_line, 48) or "Key rule highlighted in the official report:"
+    hi_c = _clean_ascii_label(highlight_line, 36)
+    s_c = _clean_ascii_label(sub_line, 52)
+    if not hi_c:
+        return ""
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
+    tmp_dir = tempfile.mkdtemp(prefix="manim_hi_")
+    script_path = os.path.join(tmp_dir, "scene.py")
+    data_path = os.path.join(tmp_dir, "data.json")
+    media_dir = os.path.join(tmp_dir, "media")
+    try:
+        with open(data_path, "w", encoding="utf-8") as df:
+            json.dump({"hdr": h_c, "lead": l_c, "hi": hi_c, "sub": s_c, "width": int(width), "height": int(height), "fps": int(fps)}, df)
+
+        scene_code = f'''import json
+from manim import *
+
+with open(r"{data_path}", "r", encoding="utf-8") as _f:
+    _CFG = json.load(_f)
+
+config.pixel_width = _CFG["width"]
+config.pixel_height = _CFG["height"]
+config.frame_rate = _CFG["fps"]
+config.background_color = "#080D16"
+
+
+class DocHighlighterScene(Scene):
+    def construct(self):
+        card = RoundedRectangle(corner_radius=0.22, width=10.2, height=4.8, fill_color="#0F172A", fill_opacity=0.96, stroke_color="#38BDF8", stroke_width=3)
+        hdr = Text(_CFG["hdr"], font_size=22, weight=BOLD, color="#38BDF8").move_to(card.get_top() + DOWN * 0.58 + LEFT * 0.1)
+        if hdr.width > 8.8:
+            hdr.set_width(8.8)
+        hdr.align_to(card, LEFT).shift(RIGHT * 0.65)
+        rule = Line(LEFT * 4.4, RIGHT * 4.4, color="#334155", stroke_width=2).next_to(hdr, DOWN, buff=0.22).align_to(hdr, LEFT)
+
+        lead = Text(_CFG["lead"], font_size=24, color="#CBD5E1").next_to(rule, DOWN, buff=0.45).align_to(hdr, LEFT)
+        if lead.width > 8.8:
+            lead.set_width(8.8)
+
+        hi_txt = Text(_CFG["hi"], font_size=32, weight=BOLD, color="#F8FAFC").next_to(lead, DOWN, buff=0.52).align_to(hdr, LEFT)
+        if hi_txt.width > 8.6:
+            hi_txt.set_width(8.6)
+        hi_bar = RoundedRectangle(corner_radius=0.10, width=hi_txt.width + 0.40, height=hi_txt.height + 0.34, fill_color="#FACC15", fill_opacity=0.90, stroke_width=0).move_to(hi_txt)
+
+        self.play(FadeIn(card), FadeIn(hdr), Create(rule), FadeIn(lead), FadeIn(hi_txt), run_time=0.55)
+        self.play(GrowFromEdge(hi_bar, LEFT), hi_txt.animate.set_color("#0F172A"), run_time=0.80)
+        self.bring_to_front(hi_txt)
+
+        if _CFG.get("sub"):
+            sub = Text(_CFG["sub"], font_size=22, color="#94A3B8").next_to(hi_bar, DOWN, buff=0.48).align_to(hdr, LEFT)
+            if sub.width > 8.8:
+                sub.set_width(8.8)
+            self.play(FadeIn(sub, shift=UP * 0.12), run_time=0.40)
+        self.wait(1.1)
+'''
+        with open(script_path, "w", encoding="utf-8") as sf:
+            sf.write(scene_code)
+        env = os.environ.copy()
+        env["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.pathsep + env.get("PATH", "")
+        cmd = [sys.executable, "-m", "manim", "--disable_caching", "-q", "h" if width >= 1920 else "l", "--media_dir", media_dir, "-o", "hi_clip.mp4", script_path, "DocHighlighterScene"]
+        res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            return ""
+        for r, _d, fs in os.walk(media_dir):
+            if "hi_clip.mp4" in fs:
+                shutil.copy2(os.path.join(r, "hi_clip.mp4"), out_mp4)
+                return out_mp4
+        return ""
+    except Exception:
+        return ""
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def render_manim_linechart_clip(
     out_mp4: str,
     title: str,
@@ -371,6 +460,95 @@ class DocLineChartScene(Scene):
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def render_manim_highlighter_clip(
+    out_mp4: str,
+    brief_header: str,
+    lead_line: str,
+    highlight_line: str,
+    sub_line: str = "",
+    width: int = 1920,
+    height: int = 1080,
+    fps: int = 24,
+) -> str:
+    """Render a 16:9 dark-glass official brief card with an animated yellow highlighter sweep."""
+    if not is_manim_available() or not highlight_line:
+        return ""
+    h_c = _clean_ascii_label(brief_header, 38) or "OFFICIAL POLICY BRIEF"
+    l_c = _clean_ascii_label(lead_line, 48) or "Key rule highlighted in the official report:"
+    hi_c = _clean_ascii_label(highlight_line, 36)
+    s_c = _clean_ascii_label(sub_line, 52)
+    if not hi_c:
+        return ""
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
+    tmp_dir = tempfile.mkdtemp(prefix="manim_hi_")
+    script_path = os.path.join(tmp_dir, "scene.py")
+    data_path = os.path.join(tmp_dir, "data.json")
+    media_dir = os.path.join(tmp_dir, "media")
+    try:
+        with open(data_path, "w", encoding="utf-8") as df:
+            json.dump({"hdr": h_c, "lead": l_c, "hi": hi_c, "sub": s_c, "width": int(width), "height": int(height), "fps": int(fps)}, df)
+
+        scene_code = f'''import json
+from manim import *
+
+with open(r"{data_path}", "r", encoding="utf-8") as _f:
+    _CFG = json.load(_f)
+
+config.pixel_width = _CFG["width"]
+config.pixel_height = _CFG["height"]
+config.frame_rate = _CFG["fps"]
+config.background_color = "#080D16"
+
+
+class DocHighlighterScene(Scene):
+    def construct(self):
+        card = RoundedRectangle(corner_radius=0.22, width=10.2, height=4.8, fill_color="#0F172A", fill_opacity=0.96, stroke_color="#38BDF8", stroke_width=3)
+        hdr = Text(_CFG["hdr"], font_size=22, weight=BOLD, color="#38BDF8").move_to(card.get_top() + DOWN * 0.58 + LEFT * 0.1)
+        if hdr.width > 8.8:
+            hdr.set_width(8.8)
+        hdr.align_to(card, LEFT).shift(RIGHT * 0.65)
+        rule = Line(LEFT * 4.4, RIGHT * 4.4, color="#334155", stroke_width=2).next_to(hdr, DOWN, buff=0.22).align_to(hdr, LEFT)
+
+        lead = Text(_CFG["lead"], font_size=24, color="#CBD5E1").next_to(rule, DOWN, buff=0.45).align_to(hdr, LEFT)
+        if lead.width > 8.8:
+            lead.set_width(8.8)
+
+        hi_txt = Text(_CFG["hi"], font_size=32, weight=BOLD, color="#F8FAFC").next_to(lead, DOWN, buff=0.52).align_to(hdr, LEFT)
+        if hi_txt.width > 8.6:
+            hi_txt.set_width(8.6)
+        hi_bar = RoundedRectangle(corner_radius=0.10, width=hi_txt.width + 0.40, height=hi_txt.height + 0.34, fill_color="#FACC15", fill_opacity=0.90, stroke_width=0).move_to(hi_txt)
+
+        self.play(FadeIn(card), FadeIn(hdr), Create(rule), FadeIn(lead), FadeIn(hi_txt), run_time=0.55)
+        self.play(GrowFromEdge(hi_bar, LEFT), hi_txt.animate.set_color("#0F172A"), run_time=0.80)
+        self.bring_to_front(hi_txt)
+
+        if _CFG.get("sub"):
+            sub = Text(_CFG["sub"], font_size=22, color="#94A3B8").next_to(hi_bar, DOWN, buff=0.48).align_to(hdr, LEFT)
+            if sub.width > 8.8:
+                sub.set_width(8.8)
+            self.play(FadeIn(sub, shift=UP * 0.12), run_time=0.40)
+        self.wait(1.1)
+'''
+        with open(script_path, "w", encoding="utf-8") as sf:
+            sf.write(scene_code)
+        env = os.environ.copy()
+        env["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.pathsep + env.get("PATH", "")
+        cmd = [sys.executable, "-m", "manim", "--disable_caching", "-q", "h" if width >= 1920 else "l", "--media_dir", media_dir, "-o", "hi_clip.mp4", script_path, "DocHighlighterScene"]
+        res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            return ""
+        for r, _d, fs in os.walk(media_dir):
+            if "hi_clip.mp4" in fs:
+                shutil.copy2(os.path.join(r, "hi_clip.mp4"), out_mp4)
+                return out_mp4
+        return ""
+    except Exception:
+        return ""
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def render_manim_evidence_web_clip(
     out_mp4: str,
     title: str,
@@ -457,6 +635,184 @@ class DocEvidenceWebScene(Scene):
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def render_manim_highlighter_clip(
+    out_mp4: str,
+    brief_header: str,
+    lead_line: str,
+    highlight_line: str,
+    sub_line: str = "",
+    width: int = 1920,
+    height: int = 1080,
+    fps: int = 24,
+) -> str:
+    """Render a 16:9 dark-glass official brief card with an animated yellow highlighter sweep."""
+    if not is_manim_available() or not highlight_line:
+        return ""
+    h_c = _clean_ascii_label(brief_header, 38) or "OFFICIAL POLICY BRIEF"
+    l_c = _clean_ascii_label(lead_line, 48) or "Key rule highlighted in the official report:"
+    hi_c = _clean_ascii_label(highlight_line, 36)
+    s_c = _clean_ascii_label(sub_line, 52)
+    if not hi_c:
+        return ""
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
+    tmp_dir = tempfile.mkdtemp(prefix="manim_hi_")
+    script_path = os.path.join(tmp_dir, "scene.py")
+    data_path = os.path.join(tmp_dir, "data.json")
+    media_dir = os.path.join(tmp_dir, "media")
+    try:
+        with open(data_path, "w", encoding="utf-8") as df:
+            json.dump({"hdr": h_c, "lead": l_c, "hi": hi_c, "sub": s_c, "width": int(width), "height": int(height), "fps": int(fps)}, df)
+
+        scene_code = f'''import json
+from manim import *
+
+with open(r"{data_path}", "r", encoding="utf-8") as _f:
+    _CFG = json.load(_f)
+
+config.pixel_width = _CFG["width"]
+config.pixel_height = _CFG["height"]
+config.frame_rate = _CFG["fps"]
+config.background_color = "#080D16"
+
+
+class DocHighlighterScene(Scene):
+    def construct(self):
+        card = RoundedRectangle(corner_radius=0.22, width=10.2, height=4.8, fill_color="#0F172A", fill_opacity=0.96, stroke_color="#38BDF8", stroke_width=3)
+        hdr = Text(_CFG["hdr"], font_size=22, weight=BOLD, color="#38BDF8").move_to(card.get_top() + DOWN * 0.58 + LEFT * 0.1)
+        if hdr.width > 8.8:
+            hdr.set_width(8.8)
+        hdr.align_to(card, LEFT).shift(RIGHT * 0.65)
+        rule = Line(LEFT * 4.4, RIGHT * 4.4, color="#334155", stroke_width=2).next_to(hdr, DOWN, buff=0.22).align_to(hdr, LEFT)
+
+        lead = Text(_CFG["lead"], font_size=24, color="#CBD5E1").next_to(rule, DOWN, buff=0.45).align_to(hdr, LEFT)
+        if lead.width > 8.8:
+            lead.set_width(8.8)
+
+        hi_txt = Text(_CFG["hi"], font_size=32, weight=BOLD, color="#F8FAFC").next_to(lead, DOWN, buff=0.52).align_to(hdr, LEFT)
+        if hi_txt.width > 8.6:
+            hi_txt.set_width(8.6)
+        hi_bar = RoundedRectangle(corner_radius=0.10, width=hi_txt.width + 0.40, height=hi_txt.height + 0.34, fill_color="#FACC15", fill_opacity=0.90, stroke_width=0).move_to(hi_txt)
+
+        self.play(FadeIn(card), FadeIn(hdr), Create(rule), FadeIn(lead), FadeIn(hi_txt), run_time=0.55)
+        self.play(GrowFromEdge(hi_bar, LEFT), hi_txt.animate.set_color("#0F172A"), run_time=0.80)
+        self.bring_to_front(hi_txt)
+
+        if _CFG.get("sub"):
+            sub = Text(_CFG["sub"], font_size=22, color="#94A3B8").next_to(hi_bar, DOWN, buff=0.48).align_to(hdr, LEFT)
+            if sub.width > 8.8:
+                sub.set_width(8.8)
+            self.play(FadeIn(sub, shift=UP * 0.12), run_time=0.40)
+        self.wait(1.1)
+'''
+        with open(script_path, "w", encoding="utf-8") as sf:
+            sf.write(scene_code)
+        env = os.environ.copy()
+        env["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.pathsep + env.get("PATH", "")
+        cmd = [sys.executable, "-m", "manim", "--disable_caching", "-q", "h" if width >= 1920 else "l", "--media_dir", media_dir, "-o", "hi_clip.mp4", script_path, "DocHighlighterScene"]
+        res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            return ""
+        for r, _d, fs in os.walk(media_dir):
+            if "hi_clip.mp4" in fs:
+                shutil.copy2(os.path.join(r, "hi_clip.mp4"), out_mp4)
+                return out_mp4
+        return ""
+    except Exception:
+        return ""
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def render_manim_highlighter_clip(
+    out_mp4: str,
+    brief_header: str,
+    lead_line: str,
+    highlight_line: str,
+    sub_line: str = "",
+    width: int = 1920,
+    height: int = 1080,
+    fps: int = 24,
+) -> str:
+    """Render a 16:9 dark-glass official brief card with an animated yellow highlighter sweep."""
+    if not is_manim_available() or not highlight_line:
+        return ""
+    h_c = _clean_ascii_label(brief_header, 38) or "OFFICIAL POLICY BRIEF"
+    l_c = _clean_ascii_label(lead_line, 48) or "Key rule highlighted in the official report:"
+    hi_c = _clean_ascii_label(highlight_line, 36)
+    s_c = _clean_ascii_label(sub_line, 52)
+    if not hi_c:
+        return ""
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
+    tmp_dir = tempfile.mkdtemp(prefix="manim_hi_")
+    script_path = os.path.join(tmp_dir, "scene.py")
+    data_path = os.path.join(tmp_dir, "data.json")
+    media_dir = os.path.join(tmp_dir, "media")
+    try:
+        with open(data_path, "w", encoding="utf-8") as df:
+            json.dump({"hdr": h_c, "lead": l_c, "hi": hi_c, "sub": s_c, "width": int(width), "height": int(height), "fps": int(fps)}, df)
+
+        scene_code = f'''import json
+from manim import *
+
+with open(r"{data_path}", "r", encoding="utf-8") as _f:
+    _CFG = json.load(_f)
+
+config.pixel_width = _CFG["width"]
+config.pixel_height = _CFG["height"]
+config.frame_rate = _CFG["fps"]
+config.background_color = "#080D16"
+
+
+class DocHighlighterScene(Scene):
+    def construct(self):
+        card = RoundedRectangle(corner_radius=0.22, width=10.2, height=4.8, fill_color="#0F172A", fill_opacity=0.96, stroke_color="#38BDF8", stroke_width=3)
+        hdr = Text(_CFG["hdr"], font_size=22, weight=BOLD, color="#38BDF8").move_to(card.get_top() + DOWN * 0.58 + LEFT * 0.1)
+        if hdr.width > 8.8:
+            hdr.set_width(8.8)
+        hdr.align_to(card, LEFT).shift(RIGHT * 0.65)
+        rule = Line(LEFT * 4.4, RIGHT * 4.4, color="#334155", stroke_width=2).next_to(hdr, DOWN, buff=0.22).align_to(hdr, LEFT)
+
+        lead = Text(_CFG["lead"], font_size=24, color="#CBD5E1").next_to(rule, DOWN, buff=0.45).align_to(hdr, LEFT)
+        if lead.width > 8.8:
+            lead.set_width(8.8)
+
+        hi_txt = Text(_CFG["hi"], font_size=32, weight=BOLD, color="#F8FAFC").next_to(lead, DOWN, buff=0.52).align_to(hdr, LEFT)
+        if hi_txt.width > 8.6:
+            hi_txt.set_width(8.6)
+        hi_bar = RoundedRectangle(corner_radius=0.10, width=hi_txt.width + 0.40, height=hi_txt.height + 0.34, fill_color="#FACC15", fill_opacity=0.90, stroke_width=0).move_to(hi_txt)
+
+        self.play(FadeIn(card), FadeIn(hdr), Create(rule), FadeIn(lead), FadeIn(hi_txt), run_time=0.55)
+        self.play(GrowFromEdge(hi_bar, LEFT), hi_txt.animate.set_color("#0F172A"), run_time=0.80)
+        self.bring_to_front(hi_txt)
+
+        if _CFG.get("sub"):
+            sub = Text(_CFG["sub"], font_size=22, color="#94A3B8").next_to(hi_bar, DOWN, buff=0.48).align_to(hdr, LEFT)
+            if sub.width > 8.8:
+                sub.set_width(8.8)
+            self.play(FadeIn(sub, shift=UP * 0.12), run_time=0.40)
+        self.wait(1.1)
+'''
+        with open(script_path, "w", encoding="utf-8") as sf:
+            sf.write(scene_code)
+        env = os.environ.copy()
+        env["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.pathsep + env.get("PATH", "")
+        cmd = [sys.executable, "-m", "manim", "--disable_caching", "-q", "h" if width >= 1920 else "l", "--media_dir", media_dir, "-o", "hi_clip.mp4", script_path, "DocHighlighterScene"]
+        res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            return ""
+        for r, _d, fs in os.walk(media_dir):
+            if "hi_clip.mp4" in fs:
+                shutil.copy2(os.path.join(r, "hi_clip.mp4"), out_mp4)
+                return out_mp4
+        return ""
+    except Exception:
+        return ""
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def render_manim_alert_stamp_clip(
     out_mp4: str,
     brief_title: str,
@@ -526,6 +882,95 @@ class DocAlertStampScene(Scene):
         for r, _d, fs in os.walk(media_dir):
             if "as_clip.mp4" in fs:
                 shutil.copy2(os.path.join(r, "as_clip.mp4"), out_mp4)
+                return out_mp4
+        return ""
+    except Exception:
+        return ""
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def render_manim_highlighter_clip(
+    out_mp4: str,
+    brief_header: str,
+    lead_line: str,
+    highlight_line: str,
+    sub_line: str = "",
+    width: int = 1920,
+    height: int = 1080,
+    fps: int = 24,
+) -> str:
+    """Render a 16:9 dark-glass official brief card with an animated yellow highlighter sweep."""
+    if not is_manim_available() or not highlight_line:
+        return ""
+    h_c = _clean_ascii_label(brief_header, 38) or "OFFICIAL POLICY BRIEF"
+    l_c = _clean_ascii_label(lead_line, 48) or "Key rule highlighted in the official report:"
+    hi_c = _clean_ascii_label(highlight_line, 36)
+    s_c = _clean_ascii_label(sub_line, 52)
+    if not hi_c:
+        return ""
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
+    tmp_dir = tempfile.mkdtemp(prefix="manim_hi_")
+    script_path = os.path.join(tmp_dir, "scene.py")
+    data_path = os.path.join(tmp_dir, "data.json")
+    media_dir = os.path.join(tmp_dir, "media")
+    try:
+        with open(data_path, "w", encoding="utf-8") as df:
+            json.dump({"hdr": h_c, "lead": l_c, "hi": hi_c, "sub": s_c, "width": int(width), "height": int(height), "fps": int(fps)}, df)
+
+        scene_code = f'''import json
+from manim import *
+
+with open(r"{data_path}", "r", encoding="utf-8") as _f:
+    _CFG = json.load(_f)
+
+config.pixel_width = _CFG["width"]
+config.pixel_height = _CFG["height"]
+config.frame_rate = _CFG["fps"]
+config.background_color = "#080D16"
+
+
+class DocHighlighterScene(Scene):
+    def construct(self):
+        card = RoundedRectangle(corner_radius=0.22, width=10.2, height=4.8, fill_color="#0F172A", fill_opacity=0.96, stroke_color="#38BDF8", stroke_width=3)
+        hdr = Text(_CFG["hdr"], font_size=22, weight=BOLD, color="#38BDF8").move_to(card.get_top() + DOWN * 0.58 + LEFT * 0.1)
+        if hdr.width > 8.8:
+            hdr.set_width(8.8)
+        hdr.align_to(card, LEFT).shift(RIGHT * 0.65)
+        rule = Line(LEFT * 4.4, RIGHT * 4.4, color="#334155", stroke_width=2).next_to(hdr, DOWN, buff=0.22).align_to(hdr, LEFT)
+
+        lead = Text(_CFG["lead"], font_size=24, color="#CBD5E1").next_to(rule, DOWN, buff=0.45).align_to(hdr, LEFT)
+        if lead.width > 8.8:
+            lead.set_width(8.8)
+
+        hi_txt = Text(_CFG["hi"], font_size=32, weight=BOLD, color="#F8FAFC").next_to(lead, DOWN, buff=0.52).align_to(hdr, LEFT)
+        if hi_txt.width > 8.6:
+            hi_txt.set_width(8.6)
+        hi_bar = RoundedRectangle(corner_radius=0.10, width=hi_txt.width + 0.40, height=hi_txt.height + 0.34, fill_color="#FACC15", fill_opacity=0.90, stroke_width=0).move_to(hi_txt)
+
+        self.play(FadeIn(card), FadeIn(hdr), Create(rule), FadeIn(lead), FadeIn(hi_txt), run_time=0.55)
+        self.play(GrowFromEdge(hi_bar, LEFT), hi_txt.animate.set_color("#0F172A"), run_time=0.80)
+        self.bring_to_front(hi_txt)
+
+        if _CFG.get("sub"):
+            sub = Text(_CFG["sub"], font_size=22, color="#94A3B8").next_to(hi_bar, DOWN, buff=0.48).align_to(hdr, LEFT)
+            if sub.width > 8.8:
+                sub.set_width(8.8)
+            self.play(FadeIn(sub, shift=UP * 0.12), run_time=0.40)
+        self.wait(1.1)
+'''
+        with open(script_path, "w", encoding="utf-8") as sf:
+            sf.write(scene_code)
+        env = os.environ.copy()
+        env["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.pathsep + env.get("PATH", "")
+        cmd = [sys.executable, "-m", "manim", "--disable_caching", "-q", "h" if width >= 1920 else "l", "--media_dir", media_dir, "-o", "hi_clip.mp4", script_path, "DocHighlighterScene"]
+        res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            return ""
+        for r, _d, fs in os.walk(media_dir):
+            if "hi_clip.mp4" in fs:
+                shutil.copy2(os.path.join(r, "hi_clip.mp4"), out_mp4)
                 return out_mp4
         return ""
     except Exception:
@@ -616,6 +1061,95 @@ class DocFlowchartScene(Scene):
         for r, _d, fs in os.walk(media_dir):
             if "fl_clip.mp4" in fs:
                 shutil.copy2(os.path.join(r, "fl_clip.mp4"), out_mp4)
+                return out_mp4
+        return ""
+    except Exception:
+        return ""
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def render_manim_highlighter_clip(
+    out_mp4: str,
+    brief_header: str,
+    lead_line: str,
+    highlight_line: str,
+    sub_line: str = "",
+    width: int = 1920,
+    height: int = 1080,
+    fps: int = 24,
+) -> str:
+    """Render a 16:9 dark-glass official brief card with an animated yellow highlighter sweep."""
+    if not is_manim_available() or not highlight_line:
+        return ""
+    h_c = _clean_ascii_label(brief_header, 38) or "OFFICIAL POLICY BRIEF"
+    l_c = _clean_ascii_label(lead_line, 48) or "Key rule highlighted in the official report:"
+    hi_c = _clean_ascii_label(highlight_line, 36)
+    s_c = _clean_ascii_label(sub_line, 52)
+    if not hi_c:
+        return ""
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
+    tmp_dir = tempfile.mkdtemp(prefix="manim_hi_")
+    script_path = os.path.join(tmp_dir, "scene.py")
+    data_path = os.path.join(tmp_dir, "data.json")
+    media_dir = os.path.join(tmp_dir, "media")
+    try:
+        with open(data_path, "w", encoding="utf-8") as df:
+            json.dump({"hdr": h_c, "lead": l_c, "hi": hi_c, "sub": s_c, "width": int(width), "height": int(height), "fps": int(fps)}, df)
+
+        scene_code = f'''import json
+from manim import *
+
+with open(r"{data_path}", "r", encoding="utf-8") as _f:
+    _CFG = json.load(_f)
+
+config.pixel_width = _CFG["width"]
+config.pixel_height = _CFG["height"]
+config.frame_rate = _CFG["fps"]
+config.background_color = "#080D16"
+
+
+class DocHighlighterScene(Scene):
+    def construct(self):
+        card = RoundedRectangle(corner_radius=0.22, width=10.2, height=4.8, fill_color="#0F172A", fill_opacity=0.96, stroke_color="#38BDF8", stroke_width=3)
+        hdr = Text(_CFG["hdr"], font_size=22, weight=BOLD, color="#38BDF8").move_to(card.get_top() + DOWN * 0.58 + LEFT * 0.1)
+        if hdr.width > 8.8:
+            hdr.set_width(8.8)
+        hdr.align_to(card, LEFT).shift(RIGHT * 0.65)
+        rule = Line(LEFT * 4.4, RIGHT * 4.4, color="#334155", stroke_width=2).next_to(hdr, DOWN, buff=0.22).align_to(hdr, LEFT)
+
+        lead = Text(_CFG["lead"], font_size=24, color="#CBD5E1").next_to(rule, DOWN, buff=0.45).align_to(hdr, LEFT)
+        if lead.width > 8.8:
+            lead.set_width(8.8)
+
+        hi_txt = Text(_CFG["hi"], font_size=32, weight=BOLD, color="#F8FAFC").next_to(lead, DOWN, buff=0.52).align_to(hdr, LEFT)
+        if hi_txt.width > 8.6:
+            hi_txt.set_width(8.6)
+        hi_bar = RoundedRectangle(corner_radius=0.10, width=hi_txt.width + 0.40, height=hi_txt.height + 0.34, fill_color="#FACC15", fill_opacity=0.90, stroke_width=0).move_to(hi_txt)
+
+        self.play(FadeIn(card), FadeIn(hdr), Create(rule), FadeIn(lead), FadeIn(hi_txt), run_time=0.55)
+        self.play(GrowFromEdge(hi_bar, LEFT), hi_txt.animate.set_color("#0F172A"), run_time=0.80)
+        self.bring_to_front(hi_txt)
+
+        if _CFG.get("sub"):
+            sub = Text(_CFG["sub"], font_size=22, color="#94A3B8").next_to(hi_bar, DOWN, buff=0.48).align_to(hdr, LEFT)
+            if sub.width > 8.8:
+                sub.set_width(8.8)
+            self.play(FadeIn(sub, shift=UP * 0.12), run_time=0.40)
+        self.wait(1.1)
+'''
+        with open(script_path, "w", encoding="utf-8") as sf:
+            sf.write(scene_code)
+        env = os.environ.copy()
+        env["PATH"] = os.path.dirname(imageio_ffmpeg.get_ffmpeg_exe()) + os.pathsep + env.get("PATH", "")
+        cmd = [sys.executable, "-m", "manim", "--disable_caching", "-q", "h" if width >= 1920 else "l", "--media_dir", media_dir, "-o", "hi_clip.mp4", script_path, "DocHighlighterScene"]
+        res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            return ""
+        for r, _d, fs in os.walk(media_dir):
+            if "hi_clip.mp4" in fs:
+                shutil.copy2(os.path.join(r, "hi_clip.mp4"), out_mp4)
                 return out_mp4
         return ""
     except Exception:

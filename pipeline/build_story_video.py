@@ -595,9 +595,11 @@ def draw_overlays_rgb(
         ed = ImageDraw.Draw(ov_es)
         f_es_hdr = load_canvas_font(18, bold=True)
         f_es_sub = load_canvas_font(24, bold=True)
+        _wn_title = re.sub(r"[^\x20-\x7E]+", " ", str((info_ctx or {}).get("watch_next_title") or "")).strip().upper()[:28] or "WATCH FULL EXPLAINER"
+        _rel_title = re.sub(r"[^\x20-\x7E]+", " ", str((info_ctx or {}).get("related_title") or "")).strip().upper()[:28] or "MORE ON THIS TOPIC"
         for box_idx, (by0, lbl_top, lbl_main) in enumerate((
-            (205, "UP NEXT  •  RECOMMENDED", "WATCH FULL EXPLAINER"),
-            (545, "RELATED DEEP DIVE", "MORE ON THIS TOPIC"),
+            (205, "UP NEXT  •  RECOMMENDED", _wn_title),
+            (545, "RELATED DEEP DIVE", _rel_title),
         )):
             bx0, bx1, by1 = 1320, 1860, by0 + 304
             ed.rounded_rectangle(
@@ -1048,7 +1050,13 @@ def _build_ffmpeg_mix_cmd(
 
     if has_music:
         cmd.extend(["-stream_loop", "-1", "-i", args.music])
-        filter_parts.append(f"[{next_idx}:a]volume={args.music_vol}[m]")
+        dip_at = float(getattr(args, "bgm_dip_at", -1.0) or -1.0)
+        if dip_at >= 10.0:
+            d0, d1 = max(5.0, dip_at - 1.2), dip_at
+            m_vol_expr = f"volume='if(between(t,{d0:.2f},{d1:.2f}),{args.music_vol * 0.08:.4f},{args.music_vol})':eval=frame"
+            filter_parts.append(f"[{next_idx}:a]{m_vol_expr}[m]")
+        else:
+            filter_parts.append(f"[{next_idx}:a]volume={args.music_vol}[m]")
         mix_labels.append("[m]")
         next_idx += 1
 
@@ -1184,6 +1192,7 @@ def main():
     ap.add_argument("--ass", default="", help="HarfBuzz ASS subtitle file to burn in single encode")
     ap.add_argument("--music", default="", help="Background music WAV/MP3")
     ap.add_argument("--music-vol", type=float, default=0.11)
+    ap.add_argument("--bgm-dip-at", type=float, default=-1.0, help="Optional timestamp (s) to dip BGM for 1.2s before mid-video twist")
     ap.add_argument("--channel", default="The One Techie Tamil")
     ap.add_argument("--mid-sub-time", type=float, default=0.0)
     ap.add_argument("--speech-delay", type=float, default=0.0, help="Seconds to delay voiceover speech after disclaimer video")

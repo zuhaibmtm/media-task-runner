@@ -146,7 +146,11 @@ def _animate_stat_str(raw_val: str, progress: float) -> str:
     pre, digits, suf = m.group(1), m.group(2), m.group(3)
     target = int(digits)
     p = max(0.0, min(1.0, progress))
-    cur = int(round(target * (1.0 - (1.0 - p) ** 2)))
+    if target >= 5:
+        ease_p = 0.80 + 0.20 * (1.0 - (1.0 - p) ** 2)
+    else:
+        ease_p = 1.0 - (1.0 - p) ** 2
+    cur = int(round(target * ease_p))
     if target == 1 and p > 0.1:
         cur = 1
     if len(digits) == 2 and not pre and not suf and target < 100:

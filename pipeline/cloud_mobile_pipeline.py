@@ -3138,7 +3138,7 @@ def _attach_keyword_cutouts_to_scenes(
             for t_abs, phrase in eng_candidates:
                 if st <= t_abs < en - 0.8:
                     slug = re.sub(r"[^a-z0-9]+", "_", phrase.lower()).strip("_")[:36]
-                    if not slug or (t_abs - last_by_slug.get(slug, -99.0) < 6.0):
+                    if not slug or (t_abs - last_by_slug.get(slug, -99.0) < 4.5):
                         continue
                     c_path = _resolve_entity_cutout(slug, phrase, kind="person")
                     if c_path and os.path.exists(c_path):
@@ -5595,6 +5595,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     render_manim_comparison_clip,
                     render_manim_evidence_web_clip,
                     render_manim_flowchart_clip,
+                    render_manim_highlighter_clip,
                     render_manim_linechart_clip,
                     render_manim_timeline_clip,
                 )
@@ -5659,6 +5660,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         has_trend_cue = any(kw in local_txt.lower() for kw in ("trend", "peak", "spike", "drop", "rise", "அதிகரிப்பு", "வீழ்ச்சி", "சரிவு", "குறைவு"))
                         has_web_cue = any(kw in local_txt.lower() for kw in ("link", "connect", "attack", "target", "behind", "தொடர்பு", "தாக்குதல்", "பின்னாடி"))
                         has_alert_cue = any(kw in local_txt.lower() for kw in ("ban", "penalty", "fine", "confidential", "overhaul", "தடை", "அபராதம்", "எச்சரிக்கை"))
+                        has_hi_cue = any(kw in local_txt.lower() for kw in ("report", "framework", "white paper", "brief", "அறிக்கை", "சட்ட", "விதிமுறை"))
 
                         eng_entities = []
                         for tok_e in local_toks:
@@ -5704,6 +5706,11 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             got_m = render_manim_flowchart_clip(m_abs, m_title, fl_steps, width=1920, height=1080, fps=24)
                             if got_m:
                                 used_manim_modes.add("flowchart")
+                        elif has_hi_cue and "highlighter" not in used_manim_modes:
+                            hi_line = re.sub(r"[^\x20-\x7E£€₹]+", " ", str(fact_callouts[est_sc_m] if est_sc_m < len(fact_callouts) else m_title)).strip().upper()[:36] or m_title[:36]
+                            got_m = render_manim_highlighter_clip(m_abs, f"{m_title[:26]}  •  OFFICIAL BRIEF", "Key rule highlighted in the report:", hi_line, width=1920, height=1080, fps=24)
+                            if got_m:
+                                used_manim_modes.add("highlighter")
 
                         if got_m and os.path.exists(got_m):
                             manim_used += 1
@@ -5808,7 +5815,14 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 if "சப்ஸ்கிரைப்" in str(_w or "") or "subscribe" in str(_w or "").lower():
                     outro_sub_t = _wt
                     break
-        b_times = [f"{outro_sub_t:.1f}"] if outro_sub_t >= outro_start - 18.0 else []
+        # Clamp start time so the full ~6.0s subscribe_bumper.mp4 plays completely before total_dur ends
+        if outro_sub_t >= outro_start - 18.0:
+            outro_sub_t = max(0.0, min(outro_sub_t, total_dur - 6.2))
+            b_times = [f"{outro_sub_t:.1f}"]
+        elif total_dur > 24.0 and os.path.exists(bumper_path):
+            b_times = [f"{max(0.0, total_dur - 6.4):.1f}"]
+        else:
+            b_times = []
 
         import gc
         gc.collect()
@@ -5825,11 +5839,38 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             "--speech-delay", f"{speech_delay:.2f}",
             "--music", music_path,
             "--music-vol", "0.11",
+            "--bgm-dip-at", f"{mid_anchor:.2f}" if mid_anchor >= 20.0 else "-1.0",
             "--channel", "The One Techie Tamil",
             "--mid-sub-time", "0.0",
             "--workers", str(render_workers),
             "--out", final_mp4,
         ]
+        # Additive: pass live Watch-Next channel titles via --infographics if YouTube token is available
+        try:
+            _info_ctx = dict(meta_payload.get("infographic_data") or {})
+            if os.environ.get("YOUTUBE_TOKEN_JSON", "").strip():
+                from auth_youtube import get_authenticated_service
+                _yt_srv = get_authenticated_service()
+                _ch_res = _yt_srv.channels().list(part="contentDetails", mine=True).execute()
+                _up_pl = ((_ch_res.get("items") or [{}])[0].get("contentDetails") or {}).get("relatedPlaylists", {}).get("uploads")
+                if _up_pl:
+                    _pl_res = _yt_srv.playlistItems().list(part="snippet", playlistId=_up_pl, maxResults=5).execute()
+                    _titles = [
+                        re.sub(r"[^\x20-\x7E]+", " ", (it.get("snippet") or {}).get("title", "")).split("|")[0].strip()
+                        for it in (_pl_res.get("items") or [])
+                    ]
+                    _titles = [t_s for t_s in _titles if len(t_s) >= 6]
+                    if _titles:
+                        _info_ctx["watch_next_title"] = _titles[0][:28]
+                    if len(_titles) >= 2:
+                        _info_ctx["related_title"] = _titles[1][:28]
+            if _info_ctx:
+                _info_p = os.path.join(OUT_DIR, "cloud_infographics.json")
+                with open(_info_p, "w", encoding="utf-8") as _f:
+                    json.dump(_info_ctx, _f, ensure_ascii=False, indent=2)
+                story_cmd_base.extend(["--infographics", _info_p])
+        except Exception as _ye:
+            print(f"Note: Live Watch-Next End-Screen titles skipped ({_ye})")
         if preview_mode:
             story_cmd_base.extend(["--width", "1280", "--height", "720", "--preset", "ultrafast", "--crf", "24"])
             print("[PREVIEW_MODE=1] Rendering fast 720p ultrafast draft...")
