@@ -479,6 +479,7 @@ LANGUAGE & TONE:
 
 STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY 6 CALLOUTS):
 1. ZERO AI ANIMATED / CARTOON CHARACTERS: NEVER use '3D animated', 'cartoon', 'illustrated', or 'CGI character'. Every single prompt MUST be 100% photorealistic live-action cinema footage.
+1b. GOOGLE FLOW POLICY-SAFE VISUALS: NEVER name real living people or politicians (e.g., never write 'Keir Starmer', 'Vladimir Putin', 'Andy Burnham', 'Donald Trump', 'Elon Musk'—use generic descriptions like 'a senior British leader in a dark suit' or 'a city mayor at a podium'). NEVER use violence, weapon, crime, injury, hacker/attack, protest/riot, or extreme distress words (avoid 'attack', 'hack', 'hacker', 'weapon', 'blood', 'dead', 'kill', 'riot', 'protest', 'prison', 'shocked', 'crying'). Use safe documentary visuals (e.g., 'glowing red network alert screen in a modern operations room', 'concerned commuter checking a smartphone', 'quiet government building exterior').
 2. STRICT CHRONOLOGICAL ORDER MATCHING THE SCRIPT:
    - Scene 1 (VIDEO 1 of 6): Matches Act 3 (Paragraph 3 — The main event / data / announcement).
    - Scene 2 (VIDEO 2 of 6): Matches Act 4 Part 1 (Paragraph 4 — Core rule change / technical breakdown #1).
@@ -3960,6 +3961,25 @@ def run_draft_stage(issue_number: int):
         sc_stamp = scenes_list[len(fact_callouts)].get("stamp", f"KEY POINT {len(fact_callouts)+1}")
         fact_callouts.append(sc_stamp[:34])
 
+    def _sanitize_flow_prompt(p_txt: str) -> str:
+        """Rewrite real-person names and policy-sensitive words into Google Flow-safe cinematic descriptions."""
+        s = str(p_txt or "")
+        replacements = [
+            (r"\b(?:Keir\s+Starmer|Starmer|Vladimir\s+Putin|Putin|Donald\s+Trump|Trump|Rishi\s+Sunak|Sunak|Andy\s+Burnham|Burnham|Shabana\s+Mahmood|Mahmood|Elon\s+Musk|Nigel\s+Farage|Farage|Rachel\s+Reeves|Lisa\s+Nandy|Dan\s+Jarvis)\b", "a senior public leader"),
+            (r"\b(?:cyber[\s\-]?attack(?:s)?|cyberattack(?:s)?)\b", "digital network alert"),
+            (r"\b(?:hacked|hacker(?:s)?|hacking|hack)\b", "system security alert"),
+            (r"\b(?:attack(?:s|ed|ing)?)\b", "incident"),
+            (r"\b(?:weapon(?:s)?|gun(?:s)?|knife|knives|missile(?:s)?|bomb(?:s)?|explosion(?:s)?)\b", "security barrier"),
+            (r"\b(?:blood|bleeding|dead|death|kill(?:ed|ing)?|murder(?:ed)?|suicide)\b", "serious"),
+            (r"\b(?:riot(?:s|ing|ers)?|protest(?:s|ers|ing)?)\b", "public crowd gathering"),
+            (r"\b(?:warfare|war|military|troops|soldiers)\b", "official operations"),
+            (r"\b(?:prison|jail|arrest(?:ed)?)\b", "courthouse steps"),
+            (r"\b(?:shocked|terrified|panicked|panic|crying|tears)\b", "surprised and concerned"),
+        ]
+        for pat, rep in replacements:
+            s = re.sub(pat, rep, s, flags=re.IGNORECASE)
+        return re.sub(r"\s{2,}", " ", s).strip()
+
     # Normalize each of the 6 scene prompts to the exact Google Flow live-action prefix (zero animated/cartoon words)
     all_prompt_lines = []
     order_table_lines = []
@@ -3993,10 +4013,13 @@ def run_draft_stage(issue_number: int):
             "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, "
             f"smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: {core_shot}"
         )
+        full_scene_p = _sanitize_flow_prompt(full_scene_p)
         sc["image_prompt"] = full_scene_p
         act_lbl = script_act_labels[i - 1] if i - 1 < len(script_act_labels) else f"Script Part {i}"
         order_table_lines.append(f"| **`#{i}`** | **`VIDEO {i} of 6`** | `{stamp_label}` | {act_lbl} |")
         all_prompt_lines.append(f"=== VIDEO {i} of 6 ({stamp_label}) - paste in Google Flow ===\n{full_scene_p}")
+
+    thumb_prompt_raw = _sanitize_flow_prompt(thumb_prompt_raw)
 
     order_table_lines.append(
         f"| **`#7`** | **`THUMBNAIL PHOTO`** | `{hook_en}` | Paste in **Google Flow** using your saved **Masked Man** character |"
