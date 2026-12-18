@@ -477,16 +477,14 @@ LANGUAGE & TONE:
 - SUBTLE TTS EXPRESSION TAGS: Sparingly insert 1–2 subtle Gemini TTS pacing cues per paragraph at hooks, twists, or dramatic reveals using ONLY <short pause>, <long pause>, or <breath> (e.g. "இனிமே 10 வருஷம் வெயிட் பண்ணனும். <short pause> ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு."). NEVER use square brackets [...] or tone words like [serious] or <serious>.
 - NUMBER CONSISTENCY: Double-check all currency figures, percentages, and dates so old figures (e.g. £180) and new figures (e.g. £150) are never swapped, contradicted, or duplicated across the script or fact_callouts.
 
-STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY 6 CALLOUTS):
+STRICT RULES FOR 'scenes' (6 TO 8 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER MATCHING THE TOPIC BEATS), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY MATCHING 'scenes' LENGTH):
 1. ZERO AI ANIMATED / CARTOON CHARACTERS: NEVER use '3D animated', 'cartoon', 'illustrated', or 'CGI character'. Every single prompt MUST be 100% photorealistic live-action cinema footage.
 1b. GOOGLE FLOW POLICY-SAFE VISUALS: NEVER name real living people or politicians (e.g., never write 'Keir Starmer', 'Vladimir Putin', 'Andy Burnham', 'Donald Trump', 'Elon Musk'—use generic descriptions like 'a senior British leader in a dark suit' or 'a city mayor at a podium'). NEVER use violence, weapon, crime, injury, hacker/attack, protest/riot, or extreme distress words (avoid 'attack', 'hack', 'hacker', 'weapon', 'blood', 'dead', 'kill', 'riot', 'protest', 'prison', 'shocked', 'crying'). Use safe documentary visuals (e.g., 'glowing red network alert screen in a modern operations room', 'concerned commuter checking a smartphone', 'quiet government building exterior').
-2. STRICT CHRONOLOGICAL ORDER MATCHING THE SCRIPT:
-   - Scene 1 (VIDEO 1 of 6): Matches Act 3 (Paragraph 3 — The main event / data / announcement).
-   - Scene 2 (VIDEO 2 of 6): Matches Act 4 Part 1 (Paragraph 4 — Core rule change / technical breakdown #1).
-   - Scene 3 (VIDEO 3 of 6): Matches Act 4 Part 2 / Act 5 (Financial/system impact or key metric).
-   - Scene 4 (VIDEO 4 of 6): Matches Act 5 (Who is affected / threshold / comparison).
-   - Scene 5 (VIDEO 5 of 6): Matches Act 7 (Paragraph 7 — Behind-the-scenes investigation / institutional crisis).
-   - Scene 6 (VIDEO 6 of 6): Matches Act 8 (Paragraph 8 — Practical 3-step action plan / global alternatives).
+2. DYNAMIC TOPIC-MATCHED CHRONOLOGICAL ORDER (6 scenes for standard topics; 7 or 8 scenes when the script covers 7–8 distinct sub-topics/locations/items):
+   - Scene 1 (VIDEO 1): Matches Act 3 (The main event / data / announcement).
+   - Scene 2..N-2: Matches each distinct sub-topic, rule change, financial impact, or comparison in exact spoken order (1 dedicated scene per distinct topic so B-roll never spills into the wrong topic!).
+   - Scene N-1: Matches behind-the-scenes investigation / institutional impact.
+   - Scene N: Matches the final practical action plan / global alternatives.
 3. Each scene object in 'scenes' must have:
    - "stamp": Short uppercase English location/topic badge (e.g. "UK HOME OFFICE • VISA DATA 2024" or "POLICY CHANGE • DEPENDANT BAN")
    - "sync_keywords": Array of 4-6 EXACT Tamil and English words/numbers actually spoken in THAT scene's paragraph (e.g. ["பஸ்", "bus", "இலவசம்", "free", "Manchester"]) so the video timeline locks each B-roll clip to the exact spoken word timestamp.
@@ -495,7 +493,7 @@ STRICT RULES FOR 'scenes' (EXACTLY 6 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER)
      "16:9 widescreen cinematic live-action footage, photorealistic, <specific lighting e.g. natural daylight / warm desk lamp lighting / dramatic overcast lighting>, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific live-action shot description>"
 4. "thumbnail_prompt": MUST be written for Google Flow using the creator's saved Masked Man character with a DYNAMIC, TOPIC-MATCHED POSE (pointing left toward the headline, holding a topic prop like a passport/smartphone/laptop, shocked hands raised near head, skeptical arms-crossed 3/4 angle, warning stop-hand palm forward, or investigative hand-on-chin lean) in this EXACT Rimaz-style multi-line bilingual layout:
    "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <SPECIFIC DYNAMIC POSE, BODY ANGLE, HAND GESTURE & EYE EXPRESSION>, multi-line bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" stacked on the left mixing numbers, English and Tamil with thick black outline and glowing white and yellow colors (highlight key number in a bright red badge/calendar icon), plus a bold red torn-paper banner at the bottom-left reading \"{thumbnail_tamil_hook}\" in crisp white/yellow Tamil text, realistic background featuring <topic-specific photorealistic landmarks/visuals and subtle glowing chart/icons>, high-contrast commercial thumbnail composition."
-5. "fact_callouts": Array of 6 short uppercase English data/number highlights (max 34 chars each) matching Scenes 1 to 6 in exact order.
+5. "fact_callouts": Array of 6 to 8 short uppercase English data/number highlights (max 34 chars each) matching each entry in 'scenes' in exact order.
 
 Return ONLY valid JSON with keys:
 {
@@ -1871,8 +1869,8 @@ Return ONLY valid JSON with format:
                 obj = _parse_llm_json(body["candidates"][0]["content"]["parts"][0]["text"])
                 scs = obj.get("scenes") or obj.get("scenes_list") or []
                 if isinstance(scs, list) and len(scs) >= 6:
-                    print(f"[✓] Generated 6 distinct Google Flow scene prompts via {model}.")
-                    return scs[:6]
+                    print(f"[✓] Generated {min(8, len(scs))} distinct Google Flow scene prompts via {model}.")
+                    return scs[:8]
             except Exception as e:
                 print(f"Scene generation note on {model}: {e}")
 
@@ -1894,8 +1892,8 @@ Return ONLY valid JSON with format:
         obj = _parse_llm_json(body["choices"][0]["message"]["content"])
         scs = obj.get("scenes") or obj.get("scenes_list") or []
         if isinstance(scs, list) and len(scs) >= 6:
-            print("[✓] Generated 6 distinct Google Flow scene prompts via cloud LLM.")
-            return scs[:6]
+            print(f"[✓] Generated {min(8, len(scs))} distinct Google Flow scene prompts via cloud LLM.")
+            return scs[:8]
     except Exception as e:
         print(f"Cloud LLM scene fallback note: {e}")
 
@@ -1997,12 +1995,12 @@ def ensure_six_topic_scenes(plan: dict, topic_input: str, script_tamil: str, ref
         prompts_seen.add(p_sub)
 
     if not all_generic and not has_duplicates and len(raw_scenes) >= 6:
-        return raw_scenes[:6]
+        return raw_scenes[:8]
 
-    print("[!] Incomplete or duplicate scenes detected; generating 6 distinct topic-specific Google Flow scenes...")
+    print("[!] Incomplete or duplicate scenes detected; generating 6-8 distinct topic-specific Google Flow scenes...")
     generated = _generate_distinct_flow_scenes(topic_input, script_tamil, ref_transcript)
     if generated and len(generated) >= 6:
-        return generated[:6]
+        return generated[:8]
 
     print("[-] Using dynamic keyword-anchored 6-scene fallback for this topic...")
     return _build_topic_anchored_scenes_fallback(topic_input, raw_scenes)
@@ -3956,8 +3954,10 @@ def run_draft_stage(issue_number: int):
     elif "16:9" not in video_prompt_raw:
         video_prompt_raw = f"16:9 widescreen cinematic live-action footage, photorealistic, natural daylight, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: {video_prompt_raw}"
 
-    fact_callouts = [str(x).strip() for x in (plan.get("fact_callouts") or []) if str(x).strip()][:6]
-    while len(fact_callouts) < 6:
+    n_draft_scenes = max(6, min(8, len(scenes_list)))
+    scenes_list = scenes_list[:n_draft_scenes]
+    fact_callouts = [str(x).strip() for x in (plan.get("fact_callouts") or []) if str(x).strip()][:n_draft_scenes]
+    while len(fact_callouts) < n_draft_scenes:
         sc_stamp = scenes_list[len(fact_callouts)].get("stamp", f"KEY POINT {len(fact_callouts)+1}")
         fact_callouts.append(sc_stamp[:34])
 
@@ -4015,14 +4015,14 @@ def run_draft_stage(issue_number: int):
         )
         full_scene_p = _sanitize_flow_prompt(full_scene_p)
         sc["image_prompt"] = full_scene_p
-        act_lbl = script_act_labels[i - 1] if i - 1 < len(script_act_labels) else f"Script Part {i}"
-        order_table_lines.append(f"| **`#{i}`** | **`VIDEO {i} of 6`** | `{stamp_label}` | {act_lbl} |")
-        all_prompt_lines.append(f"=== VIDEO {i} of 6 ({stamp_label}) - paste in Google Flow ===\n{full_scene_p}")
+        act_lbl = script_act_labels[i - 1] if i - 1 < len(script_act_labels) else f"Script Topic {i}"
+        order_table_lines.append(f"| **`#{i}`** | **`VIDEO {i} of {n_draft_scenes}`** | `{stamp_label}` | {act_lbl} |")
+        all_prompt_lines.append(f"=== VIDEO {i} of {n_draft_scenes} ({stamp_label}) - paste in Google Flow ===\n{full_scene_p}")
 
     thumb_prompt_raw = _sanitize_flow_prompt(thumb_prompt_raw)
 
     order_table_lines.append(
-        f"| **`#7`** | **`THUMBNAIL PHOTO`** | `{hook_en}` | Paste in **Google Flow** using your saved **Masked Man** character |"
+        f"| **`#{n_draft_scenes + 1}`** | **`THUMBNAIL PHOTO`** | `{hook_en}` | Paste in **Google Flow** using your saved **Masked Man** character |"
     )
     all_prompt_lines.append(
         f"=== THUMBNAIL PHOTO ({hook_en}) - paste in Google Flow (using your saved Masked Man character) ===\n{thumb_prompt_raw}"
@@ -4073,19 +4073,19 @@ def run_draft_stage(issue_number: int):
 
 ---
 
-#### 📋 Prompt & Upload Order (`1` → `7` in Script Chronological Order):
+#### 📋 Prompt & Upload Order (`1` → `{n_draft_scenes + 1}` in Script Chronological Order):
 | Order | Type | Scene / Headline | Script Position / Instruction |
 | :--- | :--- | :--- | :--- |
 {order_table_md}
 
 #### ✏️ Mobile Workflow:
-1. **Tap the Copy icon (`📋`) on the single box below** to copy all 7 prompts at once (6 live-action video prompts + 1 Masked Man thumbnail prompt).
-2. **Generate in Google Flow:** paste `VIDEO 1`–`VIDEO 6` into **Google Flow** (6 `.mp4` clips) and paste `THUMBNAIL PHOTO` into **Google Flow** selecting your saved **Masked Man** character (1 photo).
-3. **Upload in exact order (`#1` → `#6` videos + `#7` thumbnail photo), then reply `/approve`.**
+1. **Tap the Copy icon (`📋`) on the single box below** to copy all {n_draft_scenes + 1} prompts at once ({n_draft_scenes} live-action video prompts + 1 Masked Man thumbnail prompt).
+2. **Generate in Google Flow:** paste `VIDEO 1`–`VIDEO {n_draft_scenes}` into **Google Flow** ({n_draft_scenes} `.mp4` clips) and paste `THUMBNAIL PHOTO` into **Google Flow** selecting your saved **Masked Man** character (1 photo).
+3. **Upload in exact order (`#1` → `#{n_draft_scenes}` videos + `#{n_draft_scenes + 1}` thumbnail photo), then reply `/approve`.**
 
 ---
 
-#### 🎬 All 7 Google Flow Prompts — One Tap Copy (`#1` → `#7`)
+#### 🎬 All {n_draft_scenes + 1} Google Flow Prompts — One Tap Copy (`#1` → `#{n_draft_scenes + 1}`)
 
 ```text
 {all_prompts_block}
@@ -4489,8 +4489,14 @@ def upload_instagram_reel(video_path: str, caption: str) -> str:
     return permalink
 
 
-def upload_facebook_reel(video_path: str, caption: str) -> str:
-    """Upload vertical 9:16 MP4 directly to Facebook Page Reels for monetization via Meta Graph API."""
+def _upload_facebook_video_impl(
+    video_path: str,
+    description: str,
+    title: str = "",
+    thumb_path: str = "",
+    is_reel: bool = True,
+) -> str:
+    """Shared Facebook Page video/reel uploader via Meta Graph API (graph-video.facebook.com)."""
     import uuid
     fb_token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip()
     page_id = os.environ.get("FACEBOOK_PAGE_ID", "").strip() or "1380310265175414"
@@ -4517,7 +4523,7 @@ def upload_facebook_reel(video_path: str, caption: str) -> str:
             print(f"Note: Could not auto-resolve Facebook Page from INSTAGRAM_ACCESS_TOKEN: {e}")
 
     if not fb_token:
-        print("Note: FACEBOOK_PAGE_ACCESS_TOKEN not configured; skipping Facebook Reel upload.")
+        print("Note: FACEBOOK_PAGE_ACCESS_TOKEN not configured; skipping Facebook upload.")
         return ""
 
     if not os.path.exists(video_path):
@@ -4526,9 +4532,9 @@ def upload_facebook_reel(video_path: str, caption: str) -> str:
     with open(video_path, "rb") as vf:
         video_bytes = vf.read()
 
-    print(f"Uploading vertical Reel ({len(video_bytes)//1024} KB) to Facebook Page ID: {page_id}...")
+    kind_lbl = "vertical Reel" if is_reel else "full 16:9 Video"
+    print(f"Uploading {kind_lbl} ({len(video_bytes)//1024} KB) to Facebook Page ID: {page_id}...")
 
-    # Build multipart/form-data payload for graph-video endpoint
     boundary = f"----WebKitFormBoundary{uuid.uuid4().hex}"
     body = []
 
@@ -4537,11 +4543,23 @@ def upload_facebook_reel(video_path: str, caption: str) -> str:
         body.append(f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode("utf-8"))
         body.append(f"{val}\r\n".encode("utf-8"))
 
-    add_field("description", caption[:5000])
+    if title:
+        add_field("title", title[:255])
+    add_field("description", description[:5000])
     add_field("access_token", fb_token)
 
+    if thumb_path and os.path.exists(thumb_path) and not is_reel:
+        with open(thumb_path, "rb") as tf:
+            thumb_bytes = tf.read()
+        body.append(f"--{boundary}\r\n".encode("utf-8"))
+        body.append(b'Content-Disposition: form-data; name="thumb"; filename="thumbnail.jpg"\r\n')
+        body.append(b"Content-Type: image/jpeg\r\n\r\n")
+        body.append(thumb_bytes)
+        body.append(b"\r\n")
+
+    fname = "reel.mp4" if is_reel else "full_video.mp4"
     body.append(f"--{boundary}\r\n".encode("utf-8"))
-    body.append(b'Content-Disposition: form-data; name="source"; filename="reel.mp4"\r\n')
+    body.append(f'Content-Disposition: form-data; name="source"; filename="{fname}"\r\n'.encode("utf-8"))
     body.append(b"Content-Type: video/mp4\r\n\r\n")
     body.append(video_bytes)
     body.append(b"\r\n")
@@ -4559,16 +4577,26 @@ def upload_facebook_reel(video_path: str, caption: str) -> str:
         method="POST",
     )
 
-    with urllib.request.urlopen(req, timeout=180) as resp:
+    with urllib.request.urlopen(req, timeout=300 if not is_reel else 180) as resp:
         res = json.loads(resp.read().decode("utf-8"))
 
     video_id = str(res.get("id") or "").strip()
     if not video_id:
         raise RuntimeError(f"Facebook upload returned no video id: {res}")
 
-    reel_url = f"https://www.facebook.com/reel/{video_id}"
-    print(f"Published Facebook Reel! Link: {reel_url}")
-    return reel_url
+    out_url = f"https://www.facebook.com/reel/{video_id}" if is_reel else f"https://www.facebook.com/{page_id}/videos/{video_id}"
+    print(f"Published Facebook {'Reel' if is_reel else 'Full Video'}! Link: {out_url}")
+    return out_url
+
+
+def upload_facebook_reel(video_path: str, caption: str) -> str:
+    """Upload vertical 9:16 MP4 directly to Facebook Page Reels for monetization via Meta Graph API."""
+    return _upload_facebook_video_impl(video_path, caption, is_reel=True)
+
+
+def upload_facebook_full_video(video_path: str, title: str, description: str, thumb_path: str = "") -> str:
+    """Upload full 16:9 MP4 + thumbnail directly to Facebook Page feed/Videos tab."""
+    return _upload_facebook_video_impl(video_path, description, title=title, thumb_path=thumb_path, is_reel=False)
 
 
 def _reorder_scenes_by_spoken_time(
@@ -4907,18 +4935,19 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
     ensure_thriller_music(music_path)
 
-    raw_scenes = meta_payload.get("scenes", [])[:6]
+    raw_scenes = (meta_payload.get("scenes") or [])[:8]
     while len(raw_scenes) < 6:
         raw_scenes.append(
             {
                 "stamp": "THE ONE TECHIE TAMIL",
                 "motion": "zoom_in",
-                "image_prompt": "Modern colorful cityscape and technology workspace in daylight, vibrant animated cartoon style",
+                "image_prompt": "Modern glass cityscape and technology workspace in daylight",
             }
         )
 
-    fact_callouts = list(meta_payload.get("fact_callouts") or [])
-    while len(fact_callouts) < 6:
+    n_target_scenes = len(raw_scenes)
+    fact_callouts = list(meta_payload.get("fact_callouts") or [])[:n_target_scenes]
+    while len(fact_callouts) < n_target_scenes:
         fact_callouts.append(raw_scenes[len(fact_callouts)].get("stamp", f"KEY FACT {len(fact_callouts)+1}")[:34])
 
     alt_motions = {
@@ -5199,7 +5228,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             mid_host_end,
             outro_start,
         )
-        print(f"[✓] Script-synced 6 Google Flow scene start times: {scene_starts}")
+        print(f"[✓] Script-synced {n_scenes} Google Flow scene start times: {scene_starts}")
 
         host_beats = meta_payload.get("host_beats") or []
         intro_stat, _, intro_stamp_m, _ = _match_spoken_callout_and_beat(
@@ -5894,6 +5923,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
         full_platform_data = {
             "issue_number": issue_number,
+            "n_scenes": n_scenes,
             "meta_payload": meta_payload,
             "final_mp4": final_mp4,
             "thumb_path": flat_thumb if os.path.exists(flat_thumb) else thumb_path,
@@ -6124,6 +6154,28 @@ def run_upload_stage(issue_number: int):
     else:
         print(f"Note: Full story video ({final_mp4}) not present, skipping full video upload.")
 
+    # 1b. Upload Full 16:9 Video to Facebook Page feed/Videos tab (if present & token configured)
+    fb_full_url, fb_full_err = "", ""
+    has_fb_token = os.environ.get("FACEBOOK_PAGE_ACCESS_TOKEN", "").strip() or os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()
+    if os.path.exists(final_mp4) and has_fb_token:
+        try:
+            fb_title = str(meta_payload.get("title") or "The One Techie Tamil").split("|")[0].strip()
+            fb_desc = str(meta_payload.get("description") or "").strip()
+            if os.path.exists(meta_json_path):
+                try:
+                    with open(meta_json_path, "r", encoding="utf-8") as _mf:
+                        _ym = json.load(_mf)
+                    fb_title = str(_ym.get("title") or fb_title).split("|")[0].strip()
+                    fb_desc = str(_ym.get("description") or fb_desc).strip()
+                except Exception:
+                    pass
+            if yt_url:
+                fb_desc = f"{fb_desc}\n\n🎬 Watch on YouTube: {yt_url}".strip()
+            fb_full_url = upload_facebook_full_video(final_mp4, fb_title, fb_desc, thumb_path=thumb_path)
+        except Exception as _ffe:
+            fb_full_err = str(_ffe)
+            print(f"Note: Facebook Full Video upload skipped/failed: {_ffe}", file=sys.stderr)
+
     # 2. Update Reel Metadata with YouTube Watch Link and Upload to YouTube Shorts
     reel_url, reel_err = "", ""
     if os.path.exists(reel_mp4):
@@ -6202,14 +6254,15 @@ def run_upload_stage(issue_number: int):
     studio_md = f"- **YouTube Studio:** https://studio.youtube.com/video/{vid}/edit\n" if vid else ""
     reel_md = f"- **YouTube Short:** {reel_url}\n" if reel_url else (f"- **YouTube Short Note:** Skipped ({reel_err})\n" if reel_err else "")
     ig_md = f"- **Instagram Reel:** {ig_reel_url}\n" if ig_reel_url else (f"- **Instagram Reel Note:** Skipped ({ig_reel_err})\n" if ig_reel_err else "")
+    fb_full_md = f"- **Facebook Full Video:** {fb_full_url}\n" if fb_full_url else (f"- **Facebook Full Video Note:** Skipped ({fb_full_err})\n" if fb_full_err else "")
     fb_md = f"- **Facebook Reel:** {fb_reel_url}\n" if fb_reel_url else (f"- **Facebook Reel Note:** Skipped ({fb_reel_err})\n" if fb_reel_err else "")
     pics_note = (
         f"- **Uploaded Media Used:** `{pdata.get('len_uploaded_videos', 0)} moving video(s)`"
         + (" + `Custom Thumbnail Photo`\n" if pdata.get("has_uploaded_thumb") else "\n")
         if pdata.get("has_moving_video")
         else (
-            f"- **Uploaded Pictures Used:** `{pdata.get('n_uploaded_scenes', 0)}/6 scenes`"
-            + (" + `Custom Thumbnail (#7)`\n" if pdata.get("has_uploaded_thumb") else "\n")
+            f"- **Uploaded Pictures Used:** `{pdata.get('n_uploaded_scenes', 0)}/{pdata.get('n_scenes', 6)} scenes`"
+            + (f" + `Custom Thumbnail (#{pdata.get('n_scenes', 6) + 1})`\n" if pdata.get("has_uploaded_thumb") else "\n")
             if pdata.get("has_uploaded_imgs")
             else ""
         )
@@ -6221,13 +6274,13 @@ def run_upload_stage(issue_number: int):
         platforms_list.append("Shorts")
     if ig_reel_url:
         platforms_list.append("Instagram")
-    if fb_reel_url:
+    if fb_full_url or fb_reel_url:
         platforms_list.append("Facebook")
     platforms_str = " & ".join(platforms_list) if platforms_list else "Platforms"
 
     post_issue_comment(
         issue_number,
-        f"🎉 **Uploaded to {platforms_str} (Public)!**\n\n{watch_md}{reel_md}{ig_md}{fb_md}{pics_note}{studio_md}",
+        f"🎉 **Uploaded to {platforms_str} (Public)!**\n\n{watch_md}{fb_full_md}{reel_md}{ig_md}{fb_md}{pics_note}{studio_md}",
     )
     close_issue(issue_number)
 

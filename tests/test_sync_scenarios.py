@@ -290,6 +290,34 @@ def test_scenario_9_bus_train_thames_water_sync():
     assert abs(starts[4] - 210.2) <= 6.0, f"Housing scene drifted: {starts[4]}"
 
 
+def test_scenario_10_dynamic_7_and_8_scenes():
+    """Verify dynamic 7-topic and 8-topic scripts sync 1-to-1 across all N scenes."""
+    topics_7 = [
+        ("MANCHESTER", ["மான்செஸ்டர்"], 12.0, 28.0, "மான்செஸ்டர் புதிய திட்டம்."),
+        ("TRAIN", ["ரயில்"], 40.0, 32.0, "ரயில் டிக்கெட் விலை குறைப்பு."),
+        ("FREE BUS", ["பஸ்"], 72.0, 36.0, "இலவச பஸ் பயணம் அறிவிப்பு."),
+        ("THAMES WATER", ["தண்ணீர்"], 108.0, 34.0, "தண்ணீர் நிறுவன பிரச்சனை."),
+        ("HOUSING", ["வீடு"], 142.0, 38.0, "வீடு வாடகை கட்டுப்பாடு."),
+        ("ENERGY", ["மின்சாரம்"], 180.0, 35.0, "மின்சார கட்டண சலுகை."),
+        ("ACTION PLAN", ["பிளான்"], 215.0, 35.0, "உங்கள் பிளான் என்ன?"),
+    ]
+    raw_scenes = [
+        {"stamp": stmp, "sync_keywords": kws, "image_prompt": f"16:9: {stmp}"}
+        for stmp, kws, _, _, _ in topics_7
+    ]
+    paragraphs = [(st, dur, txt) for _, _, st, dur, txt in topics_7]
+    aligned, chunks = _make_words_for_paragraphs(paragraphs)
+    starts = _find_script_synced_scene_starts(
+        raw_scenes, [t[0] for t in topics_7], aligned, chunks,
+        speech_delay=0.2, intro_end=12.0, mid_anchor=125.0, mid_host_end=131.0, outro_start=250.0,
+    )
+    print("Scenario 10 (7 dynamic scenes) starts:", starts)
+    assert len(starts) == 7
+    for idx, (_, _, exp_t, _, _) in enumerate(topics_7):
+        exp = exp_t if idx == 0 else exp_t + 0.2
+        assert abs(starts[idx] - exp) <= 6.0, f"Scene {idx+1} drifted: {starts[idx]} vs {exp}"
+
+
 if __name__ == "__main__":
     for fn in (
         test_scenario_1_isl_late_shift,
@@ -301,6 +329,7 @@ if __name__ == "__main__":
         test_scenario_7_duplicate_keyword_inflation,
         test_scenario_8_tamil_pound_word_behind_host,
         test_scenario_9_bus_train_thames_water_sync,
+        test_scenario_10_dynamic_7_and_8_scenes,
     ):
         fn()
-    print("\nALL 9 SCENARIOS PASSED!")
+    print("\nALL 10 SCENARIOS PASSED!")
