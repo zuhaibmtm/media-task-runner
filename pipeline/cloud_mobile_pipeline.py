@@ -4529,60 +4529,86 @@ def _upload_facebook_video_impl(
     if not os.path.exists(video_path):
         raise FileNotFoundError(f"Video file not found: {video_path}")
 
-    with open(video_path, "rb") as vf:
-        video_bytes = vf.read()
-
+    file_size = os.path.getsize(video_path)
     kind_lbl = "vertical Reel" if is_reel else "full 16:9 Video"
-    print(f"Uploading {kind_lbl} ({len(video_bytes)//1024} KB) to Facebook Page ID: {page_id}...")
-
-    boundary = f"----WebKitFormBoundary{uuid.uuid4().hex}"
-    body = []
-
-    def add_field(name: str, val: str):
-        body.append(f"--{boundary}\r\n".encode("utf-8"))
-        body.append(f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode("utf-8"))
-        body.append(f"{val}\r\n".encode("utf-8"))
-
-    if title:
-        add_field("title", title[:255])
-    add_field("description", description[:5000])
-    add_field("access_token", fb_token)
-
-    if thumb_path and os.path.exists(thumb_path) and not is_reel:
-        with open(thumb_path, "rb") as tf:
-            thumb_bytes = tf.read()
-        body.append(f"--{boundary}\r\n".encode("utf-8"))
-        body.append(b'Content-Disposition: form-data; name="thumb"; filename="thumbnail.jpg"\r\n')
-        body.append(b"Content-Type: image/jpeg\r\n\r\n")
-        body.append(thumb_bytes)
-        body.append(b"\r\n")
-
-    fname = "reel.mp4" if is_reel else "full_video.mp4"
-    body.append(f"--{boundary}\r\n".encode("utf-8"))
-    body.append(f'Content-Disposition: form-data; name="source"; filename="{fname}"\r\n'.encode("utf-8"))
-    body.append(b"Content-Type: video/mp4\r\n\r\n")
-    body.append(video_bytes)
-    body.append(b"\r\n")
-    body.append(f"--{boundary}--\r\n".encode("utf-8"))
-
-    full_body = b"".join(body)
+    print(f"Uploading {kind_lbl} ({file_size // 1024} KB) to Facebook Page ID: {page_id}...")
     upload_url = f"https://graph-video.facebook.com/{api_ver}/{page_id}/videos"
-    req = urllib.request.Request(
-        upload_url,
-        data=full_body,
-        headers={
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
-            "User-Agent": "Antigravity",
-        },
-        method="POST",
-    )
 
-    with urllib.request.urlopen(req, timeout=300 if not is_reel else 180) as resp:
-        res = json.loads(resp.read().decode("utf-8"))
+    def _fb_multipart_post(fields: dict, file_field: tuple = None, thumb_file: str = "", timeout_s: int = 180) -> dict:
+        bnd = f"----WebKitFormBoundary{uuid.uuid4().hex}"
+        parts = []
+        for k_f, v_f in fields.items():
+            parts.append(f"--{bnd}\r\n".encode("utf-8"))
+            parts.append(f'Content-Disposition: form-data; name="{k_f}"\r\n\r\n'.encode("utf-8"))
+            parts.append(f"{v_f}\r\n".encode("utf-8"))
+        if thumb_file and os.path.exists(thumb_file):
+            with open(thumb_file, "rb") as tf:
+                t_bytes = tf.read()
+            parts.append(f"--{bnd}\r\n".encode("utf-8"))
+            parts.append(b'Content-Disposition: form-data; name="thumb"; filename="thumbnail.jpg"\r\n')
+            parts.append(b"Content-Type: image/jpeg\r\n\r\n")
+            parts.append(t_bytes)
+            parts.append(b"\r\n")
+        if file_field is not None:
+            f_key, f_name, f_bytes = file_field
+            parts.append(f"--{bnd}\r\n".encode("utf-8"))
+            parts.append(f'Content-Disposition: form-data; name="{f_key}"; filename="{f_name}"\r\n'.encode("utf-8"))
+            parts.append(b"Content-Type: video/mp4\r\n\r\n")
+            parts.append(f_bytes)
+            parts.append(b"\r\n")
+        parts.append(f"--{bnd}--\r\n".encode("utf-8"))
+        req_m = urllib.request.Request(
+            upload_url,
+            data=b"".join(parts),
+            headers={"Content-Type": f"multipart/form-data; boundary={bnd}", "User-Agent": "Antigravity"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_m, timeout=timeout_s) as resp_m:
+            return json.loads(resp_m.read().decode("utf-8"))
 
-    video_id = str(res.get("id") or "").strip()
-    if not video_id:
-        raise RuntimeError(f"Facebook upload returned no video id: {res}")
+    # Use Meta Resumable Chunked Upload for files > 20 MB to avoid [Errno 32] Broken pipe
+    if file_size > 20 * 1024 * 1024:
+        start_res = _fb_multipart_post(
+            {"upload_phase": "start", "file_size": str(file_size), "access_token": fb_token},
+            timeout_s=60,
+        )
+        session_id = str(start_res.get("upload_session_id") or "")
+        video_id = str(start_res.get("video_id") or "")
+        s_off = int(start_res.get("start_offset", 0))
+        e_off = int(start_res.get("end_offset", file_size))
+        if not session_id or not video_id:
+            raise RuntimeError(f"Facebook chunked upload start failed: {start_res}")
+        with open(video_path, "rb") as vf:
+            while s_off < e_off:
+                vf.seek(s_off)
+                chunk_bytes = vf.read(min(8 * 1024 * 1024, e_off - s_off))
+                tr_res = _fb_multipart_post(
+                    {
+                        "upload_phase": "transfer",
+                        "upload_session_id": session_id,
+                        "start_offset": str(s_off),
+                        "access_token": fb_token,
+                    },
+                    file_field=("video_file_chunk", "chunk.mp4", chunk_bytes),
+                    timeout_s=180,
+                )
+                s_off = int(tr_res.get("start_offset", e_off))
+                e_off = int(tr_res.get("end_offset", e_off))
+        fin_fields = {"upload_phase": "finish", "upload_session_id": session_id, "description": description[:5000], "access_token": fb_token}
+        if title:
+            fin_fields["title"] = title[:255]
+        _fb_multipart_post(fin_fields, thumb_file=(thumb_path if not is_reel else ""), timeout_s=120)
+    else:
+        with open(video_path, "rb") as vf:
+            video_bytes = vf.read()
+        fields = {"description": description[:5000], "access_token": fb_token}
+        if title:
+            fields["title"] = title[:255]
+        fname = "reel.mp4" if is_reel else "full_video.mp4"
+        res = _fb_multipart_post(fields, file_field=("source", fname, video_bytes), thumb_file=(thumb_path if not is_reel else ""), timeout_s=180)
+        video_id = str(res.get("id") or "").strip()
+        if not video_id:
+            raise RuntimeError(f"Facebook upload returned no video id: {res}")
 
     out_url = f"https://www.facebook.com/reel/{video_id}" if is_reel else f"https://www.facebook.com/{page_id}/videos/{video_id}"
     print(f"Published Facebook {'Reel' if is_reel else 'Full Video'}! Link: {out_url}")
