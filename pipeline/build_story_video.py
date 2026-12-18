@@ -418,6 +418,7 @@ def draw_overlays_rgb(
     w: int,
     h: int,
     mid_sub_t: float = 0.0,
+    info_ctx: dict = None,
 ):
     """Draw clean pure-RGB broadcast badges, IN THIS VIDEO pill, callouts, and Subscribe CTA."""
     kind = scene_cfg.get("kind", "scene_video")
@@ -595,8 +596,9 @@ def draw_overlays_rgb(
         ed = ImageDraw.Draw(ov_es)
         f_es_hdr = load_canvas_font(18, bold=True)
         f_es_sub = load_canvas_font(24, bold=True)
-        _wn_title = re.sub(r"[^\x20-\x7E]+", " ", str((info_ctx or {}).get("watch_next_title") or "")).strip().upper()[:28] or "WATCH FULL EXPLAINER"
-        _rel_title = re.sub(r"[^\x20-\x7E]+", " ", str((info_ctx or {}).get("related_title") or "")).strip().upper()[:28] or "MORE ON THIS TOPIC"
+        _ctx_d = (info_ctx or {}).get("data") or (info_ctx or {})
+        _wn_title = re.sub(r"[^\x20-\x7E]+", " ", str(_ctx_d.get("watch_next_title") or "")).strip().upper()[:28] or "WATCH FULL EXPLAINER"
+        _rel_title = re.sub(r"[^\x20-\x7E]+", " ", str(_ctx_d.get("related_title") or "")).strip().upper()[:28] or "MORE ON THIS TOPIC"
         for box_idx, (by0, lbl_top, lbl_main) in enumerate((
             (205, "UP NEXT  •  RECOMMENDED", _wn_title),
             (545, "RELATED DEEP DIVE", _rel_title),
@@ -928,7 +930,7 @@ def _render_frame_range(
             if cur_kind in ("scene_video", "host_studio", "documentary_card"):
                 frame = apply_bottom_scrim_rgb(frame, w, h, scrim_mask, dark_bar)
             frame = draw_overlays_rgb(
-                frame, cur_cfg, t, total_dur, channel, elapsed, w, h, mid_sub_t=mid_sub_time
+                frame, cur_cfg, t, total_dur, channel, elapsed, w, h, mid_sub_t=mid_sub_time, info_ctx=info_ctx
             )
             d_bar = ImageDraw.Draw(frame)
             # Upcoming chapter mini-tease pill (2.6s before each major scene_video chapter)
