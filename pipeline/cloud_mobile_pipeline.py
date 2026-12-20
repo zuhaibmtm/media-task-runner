@@ -2390,33 +2390,37 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
             return frames[idx0]
         return cam_frame(media["img"], motion, prog)
 
-    # Load permanent 3.0s Masked Studio Host vertical opener mixing Cam 1 & Cam 2 with pre-baked mattes for 2s depth-layered hook
-    host_reel_mp4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
-    host_reel_m1 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_matte_1080p.mp4")
-    host_reel_cam2_mp4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_1080p.mp4")
-    host_reel_m2 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_matte_1080p.mp4")
+    # Load 3.0s Vertical Studio Host opener: prefer rendered MuseTalk reel_hook.mp4 when available
+    lipsync_reel_hook = os.path.join(OUT_DIR, "lipsync_clips", "reel_hook.mp4")
+    reel_hook_is_lipsync = os.path.exists(lipsync_reel_hook)
+    unmasked_matte = os.path.join(HERE, "assets", "studio_host", "unmasked_host_studio_matte_1080p.mp4")
+    host_reel_mp4 = lipsync_reel_hook if reel_hook_is_lipsync else os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
+    host_reel_m1 = unmasked_matte if (reel_hook_is_lipsync and os.path.exists(unmasked_matte)) else os.path.join(HERE, "assets", "studio_host", "masked_host_studio_matte_1080p.mp4")
+    host_reel_cam2_mp4 = "" if reel_hook_is_lipsync else os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_1080p.mp4")
+    host_reel_m2 = "" if reel_hook_is_lipsync else os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_matte_1080p.mp4")
     host_hook_frames, host_hook_m1 = [], []
     host_hook_cam2_frames, host_hook_m2 = [], []
+    max_hook_f = 90 if reel_hook_is_lipsync else 60
     crop_h = int(round((H * 0.78) / 2.0)) * 2
     pad_y = int(round((H * 0.11) / 2.0)) * 2
-    vf_host = f"crop=iw:ih-168:0:84,scale=-1:{crop_h},crop={W}:{crop_h}:(iw-{W})*0.50:0,pad={W}:{H}:0:{pad_y}:color=#080E18,fps={FPS}"
+    vf_host = f"scale=-1:{crop_h},crop={W}:{crop_h}:(iw-{W})*0.50:0,pad={W}:{H}:0:{pad_y}:color=#080E18,fps={FPS}" if reel_hook_is_lipsync else f"crop=iw:ih-168:0:84,scale=-1:{crop_h},crop={W}:{crop_h}:(iw-{W})*0.50:0,pad={W}:{H}:0:{pad_y}:color=#080E18,fps={FPS}"
     fsize_h = W * H * 3
     fsize_m = W * H
     for h_mp4, m_mp4, target_list, target_m in (
         (host_reel_mp4, host_reel_m1, host_hook_frames, host_hook_m1),
         (host_reel_cam2_mp4, host_reel_m2, host_hook_cam2_frames, host_hook_m2),
     ):
-        if os.path.exists(h_mp4):
+        if h_mp4 and os.path.exists(h_mp4):
             res_h = subprocess.run(
-                [ffmpeg_bin_pre, "-hide_banner", "-loglevel", "error", "-i", h_mp4, "-vf", vf_host, "-frames:v", "60", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                [ffmpeg_bin_pre, "-hide_banner", "-loglevel", "error", "-i", h_mp4, "-vf", vf_host, "-frames:v", str(max_hook_f), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                 capture_output=True,
             )
             if res_h.returncode == 0 and len(res_h.stdout) >= fsize_h:
                 nh = len(res_h.stdout) // fsize_h
                 target_list.extend([Image.frombytes("RGB", (W, H), res_h.stdout[i * fsize_h : (i + 1) * fsize_h]) for i in range(nh)])
-        if os.path.exists(m_mp4):
+        if m_mp4 and os.path.exists(m_mp4):
             res_m = subprocess.run(
-                [ffmpeg_bin_pre, "-hide_banner", "-loglevel", "error", "-i", m_mp4, "-vf", vf_host, "-frames:v", "60", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                [ffmpeg_bin_pre, "-hide_banner", "-loglevel", "error", "-i", m_mp4, "-vf", vf_host, "-frames:v", str(max_hook_f), "-f", "rawvideo", "-pix_fmt", "gray", "-"],
                 capture_output=True,
             )
             if res_m.returncode == 0 and len(res_m.stdout) >= fsize_m:
@@ -2435,16 +2439,25 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
     for f_idx in range(n_frames):
         t = f_idx / FPS
         if t < hook_dur:
-            use_c2 = (t >= hook_dur * 0.5 and bool(host_hook_cam2_frames))
+            use_c2 = (not reel_hook_is_lipsync and t >= hook_dur * 0.5 and bool(host_hook_cam2_frames))
             active_hook = host_hook_cam2_frames if use_c2 else host_hook_frames
             active_m = host_hook_m2 if (use_c2 and host_hook_m2) else host_hook_m1
             nh = len(active_hook)
-            cyc = 2 * (nh - 1) if nh > 1 else 1
-            pos = f_idx % cyc
-            hi = pos if pos < nh else (cyc - pos)
+            if reel_hook_is_lipsync:
+                hi = min(nh - 1, f_idx)
+            else:
+                cyc = 2 * (nh - 1) if nh > 1 else 1
+                pos = f_idx % cyc
+                hi = pos if pos < nh else (cyc - pos)
             fr = active_hook[hi]
             if active_m and t >= 0.25:
-                m_idx = min(hi, len(active_m) - 1)
+                nm = len(active_m)
+                if reel_hook_is_lipsync:
+                    m_cyc = 2 * (nm - 1) if nm > 1 else 1
+                    m_pos = hi % m_cyc
+                    m_idx = m_pos if m_pos < nm else (m_cyc - m_pos)
+                else:
+                    m_idx = min(hi, nm - 1)
                 # 2-second visual shock stat layered behind Masked Man's head in 9:16 vertical space
                 mid_ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
                 md = ImageDraw.Draw(mid_ov)
@@ -4873,7 +4886,103 @@ def _find_script_synced_scene_starts(
     return anchored
 
 
-def run_render_stage(issue_number: int, render_only: bool = False, target: str = "all"):
+def _prepare_reel_script(meta_payload: dict, script_tamil: str) -> str:
+    """Build deterministic 9:16 Reel Tamil script shared by prep_lipsync and render_reel."""
+    reel_script = (meta_payload.get("reel_script_tamil") or "").strip()
+    if len(reel_script.split()) < 20:
+        paras = [p.strip() for p in script_tamil.split("\n\n") if p.strip()]
+        hook_p = paras[0] if paras else script_tamil[:240]
+        mid_p = paras[2] if len(paras) > 2 else ""
+        reel_script = (
+            f"{hook_p}\n\n"
+            f"{' '.join(mid_p.split()[:25])}\n\n"
+            "இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காமல் சப்ஸ்கிரைப் செய்யுங்கள்!"
+        )
+    reel_words = reel_script.split()
+    if len(reel_words) > 75:
+        reel_script = (
+            " ".join(reel_words[:58])
+            + " இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், சப்ஸ்கிரைப் செய்யுங்கள்!"
+        )
+    return reel_script
+
+
+def _slice_host_audio_segments(
+    scene_entries: list,
+    total_dur: float,
+    padded_wav: str,
+    prep_dir: str,
+    ffmpeg_bin: str,
+) -> list:
+    """Slice exact 16 kHz mono WAV segments for every host_studio window in scene_entries."""
+    os.makedirs(prep_dir, exist_ok=True)
+    segments = []
+    host_idx = 0
+    for s_idx, ent in enumerate(scene_entries):
+        if ent.get("kind") != "host_studio":
+            continue
+        st = max(0.0, float(ent.get("start", 0.0)))
+        en = float(scene_entries[s_idx + 1].get("start", total_dur)) if (s_idx + 1 < len(scene_entries)) else float(total_dur)
+        dur = max(0.25, round(en - st, 3))
+        seg_id = f"seg_{host_idx:03d}"
+        wav_name = f"{seg_id}.wav"
+        wav_abs = os.path.join(prep_dir, wav_name)
+        subprocess.run(
+            [
+                ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+                "-ss", f"{st:.3f}",
+                "-t", f"{dur:.3f}",
+                "-i", padded_wav,
+                "-ar", "16000", "-ac", "1",
+                wav_abs,
+            ],
+            check=True,
+        )
+        segments.append({
+            "id": seg_id,
+            "scene_idx": s_idx,
+            "start": round(st, 3),
+            "end": round(st + dur, 3),
+            "dur": dur,
+            "wav": wav_name,
+            "crop_mode": ent.get("crop_mode", "studio_wide"),
+            "host_cam": int(ent.get("host_cam", 1)),
+        })
+        host_idx += 1
+    return segments
+
+
+def apply_rendered_lipsync_clips(
+    scene_entries: list,
+    clips_dir: str,
+    root_dir: str = ROOT,
+    manifest_segments: list = None,
+) -> int:
+    """Swap host_studio entries to use rendered MuseTalk lip-sync clips and enable linear playback."""
+    if not os.path.isdir(clips_dir):
+        return 0
+    matched = 0
+    host_idx = 0
+    for ent in scene_entries:
+        if ent.get("kind") != "host_studio":
+            continue
+        st = float(ent.get("start", 0.0))
+        seg_id = f"seg_{host_idx:03d}"
+        if manifest_segments:
+            best = min(manifest_segments, key=lambda m: abs(float(m.get("start", 0.0)) - st))
+            if abs(float(best.get("start", 0.0)) - st) <= 0.25:
+                seg_id = best.get("id", seg_id)
+        clip_abs = os.path.join(clips_dir, f"{seg_id}.mp4")
+        if os.path.exists(clip_abs) and os.path.getsize(clip_abs) > 1000:
+            ent["video"] = os.path.relpath(clip_abs, root_dir).replace("\\", "/")
+            ent["is_lipsync"] = True
+            matched += 1
+        host_idx += 1
+    return matched
+
+
+def run_render_stage(issue_number: int, render_only: bool = False, target: str = "all", prep_only: bool = False):
+    lipsync_mode = prep_only or (os.environ.get("USE_LIPSYNC", "").strip() == "1")
     comments = list_issue_comments(issue_number)
     script_tamil = ""
     meta_payload = None
@@ -4890,13 +4999,15 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         if mm:
             meta_payload = json.loads(mm.group(1).strip())
 
-    # Check if the user pasted a custom script directly inside their "/approve" comment (ignoring markdown image tags/links)
+    # Check if the user pasted a custom script directly inside their command comment (ignoring markdown image tags/links)
     latest_comment = os.environ.get("COMMENT_BODY", "").strip()
-    if latest_comment.lower().startswith("/approve"):
-        extra = latest_comment[len("/approve") :].strip()
-        extra_clean = re.sub(r"!\[[^\]]*\]\([^\)]+\)|<img\b[^>]*>|https?://\S+", "", extra).strip()
-        if len(extra_clean) > 80:
-            script_tamil = extra_clean
+    for cmd_prefix in ("/approve", "/lipsync", "/direct_lipsync", "/render_lipsync", "/preview_lipsync"):
+        if latest_comment.lower().startswith(cmd_prefix):
+            extra = latest_comment[len(cmd_prefix) :].strip()
+            extra_clean = re.sub(r"!\[[^\]]*\]\([^\)]+\)|<img\b[^>]*>|https?://\S+", "", extra).strip()
+            if len(extra_clean) > 80:
+                script_tamil = extra_clean
+            break
 
     if not script_tamil or not meta_payload:
         raise RuntimeError("Could not find draft Tamil script or metadata in Issue comments.")
@@ -4933,13 +5044,19 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         else f"**`{n_uploaded_scenes}/6` uploaded scene picture(s)**"
     )
 
-    # Post initial confirmation comment only once (from render_full or all)
-    if target in ("all", "full"):
+    # Post initial confirmation comment only once (from render_full, prep_lipsync, or all)
+    if target in ("all", "full") and not prep_only:
         post_issue_comment(
             issue_number,
             f"⏳ **Confirmed!** Found {media_status_str}"
             f"{' + **Custom Thumbnail Photo**' if has_uploaded_thumb else ''}. "
             f"Generating **`{active_voice_label}`** voiceover, rendering 12-beat `1920×1080` animated deep-dive video + YouTube Short + Instagram Reel, and uploading to **The One Techie Tamil**...",
+        )
+    elif prep_only:
+        post_issue_comment(
+            issue_number,
+            f"🎙️ **Preparing Lip-Sync Voice Bundle!** Found {media_status_str}. "
+            f"Generating **`{active_voice_label}`** voiceover and slicing exact host segments for Colab GPU...",
         )
 
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -5124,29 +5241,36 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         print(f"[✓] Generated 16:9 HarfBuzz ASS Subtitles (speech starts at {speech_delay:.2f}s, intro-sub={intro_sub_time:.1f}s, mid-sub={mid_sub_time:.1f}s) -> {story_ass_path}")
 
         disc_vid_rel = "pipeline/assets/studio_host/disclaimer_intro_1080p.mp4"
-        host_cam_rel_map = {
-            1: (
-                "pipeline/assets/studio_host/masked_host_studio_1080p.mp4",
-                "pipeline/assets/studio_host/masked_host_studio_matte_1080p.mp4",
-                "pipeline/assets/studio_host/masked_host_poster.jpg",
-            ),
-            2: (
-                "pipeline/assets/studio_host/masked_host_studio_cam2_1080p.mp4",
-                "pipeline/assets/studio_host/masked_host_studio_cam2_matte_1080p.mp4",
-                "pipeline/assets/studio_host/masked_host_cam2_poster.jpg",
-            ),
-            3: (
-                "pipeline/assets/studio_host/masked_host_studio_cam3_1080p.mp4",
-                "pipeline/assets/studio_host/masked_host_studio_cam3_matte_1080p.mp4",
-                "pipeline/assets/studio_host/masked_host_cam3_poster.jpg",
-            ),
-            4: (
-                "pipeline/assets/studio_host/masked_host_studio_cam4_1080p.mp4",
-                "pipeline/assets/studio_host/masked_host_studio_cam4_matte_1080p.mp4",
-                "pipeline/assets/studio_host/masked_host_cam4_poster.jpg",
-            ),
-        }
-        available_cams = [cid for cid, (vp, _, _) in host_cam_rel_map.items() if os.path.exists(os.path.join(ROOT, vp))] or [1]
+        if lipsync_mode:
+            _uh_v = "pipeline/assets/studio_host/unmasked_host_studio_1080p.mp4"
+            _uh_m = "pipeline/assets/studio_host/unmasked_host_studio_matte_1080p.mp4"
+            _uh_i = "pipeline/assets/studio_host/unmasked_host_poster.jpg"
+            host_cam_rel_map = {1: (_uh_v, _uh_m, _uh_i), 2: (_uh_v, _uh_m, _uh_i), 3: (_uh_v, _uh_m, _uh_i), 4: (_uh_v, _uh_m, _uh_i)}
+            available_cams = [1, 2, 3, 4]
+        else:
+            host_cam_rel_map = {
+                1: (
+                    "pipeline/assets/studio_host/masked_host_studio_1080p.mp4",
+                    "pipeline/assets/studio_host/masked_host_studio_matte_1080p.mp4",
+                    "pipeline/assets/studio_host/masked_host_poster.jpg",
+                ),
+                2: (
+                    "pipeline/assets/studio_host/masked_host_studio_cam2_1080p.mp4",
+                    "pipeline/assets/studio_host/masked_host_studio_cam2_matte_1080p.mp4",
+                    "pipeline/assets/studio_host/masked_host_cam2_poster.jpg",
+                ),
+                3: (
+                    "pipeline/assets/studio_host/masked_host_studio_cam3_1080p.mp4",
+                    "pipeline/assets/studio_host/masked_host_studio_cam3_matte_1080p.mp4",
+                    "pipeline/assets/studio_host/masked_host_cam3_poster.jpg",
+                ),
+                4: (
+                    "pipeline/assets/studio_host/masked_host_studio_cam4_1080p.mp4",
+                    "pipeline/assets/studio_host/masked_host_studio_cam4_matte_1080p.mp4",
+                    "pipeline/assets/studio_host/masked_host_cam4_poster.jpg",
+                ),
+            }
+            available_cams = [cid for cid, (vp, _, _) in host_cam_rel_map.items() if os.path.exists(os.path.join(ROOT, vp))] or [1]
         content_type = _detect_content_type(f"{meta_payload.get('title', '')}\n{script_tamil}", meta_payload)
         story_hdr = STORY_HEADERS.get(content_type, STORY_HEADERS["general"])
         for _si, _sc_obj in enumerate(raw_scenes):
@@ -5299,27 +5423,29 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 return f"£{m_pnd.group(1)}"
             return fallback_callout
 
-        # Quick-rotating Masked Host Cold Open (disc_end .. intro_end): 2.5s cuts with strict-sync non-duplicate spoken text
+        # Cold Open (disc_end .. intro_end): 5.5s relaxed takes when lipsync_mode=True, 2.5s quick cuts for Masked Host
+        _intro_step = 5.5 if lipsync_mode else 2.5
+        _intro_guard = 1.5 if lipsync_mode else 0.6
         cur_intro_t = disc_end
         intro_cut_idx = 0
         host_beat_counter = 0
         seen_behind_texts = set()
-        while cur_intro_t < intro_end - 0.6:
+        while cur_intro_t < intro_end - _intro_guard:
             cam_i = available_cams[host_beat_counter % len(available_cams)]
             hg_i = _extract_strict_spoken_behind_text(
-                aligned_story_words or [], speech_delay, cur_intro_t, cur_intro_t + 2.5, seen_behind_texts
+                aligned_story_words or [], speech_delay, cur_intro_t, min(intro_end, cur_intro_t + _intro_step), seen_behind_texts
             )
             scene_entries.append(
                 _make_host_entry(
                     cur_intro_t,
                     cam_num=cam_i,
-                    crop_mode="studio_wide" if (intro_cut_idx == 0) else "studio_closeup",
+                    crop_mode="studio_wide" if (intro_cut_idx % 2 == 0) else "studio_closeup",
                     in_this_video=itv_tag if (intro_cut_idx == 0) else "",
                     host_graphic=hg_i,
                 )
             )
             host_beat_counter += 1
-            cur_intro_t = round(cur_intro_t + 2.5, 2)
+            cur_intro_t = round(cur_intro_t + _intro_step, 2)
             intro_cut_idx += 1
 
         motion_clips_dir = os.path.join(OUT_DIR, "cloud_motion_clips")
@@ -5387,12 +5513,13 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
                 if synced_cue is not None:
                     hf_t, hf_style, hf_cfg = synced_cue
-                    # Hard 7.0s max B-roll cap: insert Mask Man + spoken-number cut before hf_t if lead-in exceeds 7.0s
+                    _body_step = 4.5 if lipsync_mode else 2.5
+                    # Hard 7.0s max B-roll cap: insert Host + spoken-number cut before hf_t if lead-in exceeds 7.0s
                     if hf_t - sc_st > 7.0:
                         pre_host_t = round(sc_st + min(7.0, (hf_t - sc_st) * 0.55), 2)
                         cam_pre = available_cams[host_beat_counter % len(available_cams)]
                         hg_pre = _extract_strict_spoken_behind_text(
-                            aligned_story_words or [], speech_delay, pre_host_t, pre_host_t + 2.5, seen_behind_texts
+                            aligned_story_words or [], speech_delay, pre_host_t, pre_host_t + _body_step, seen_behind_texts
                         )
                         scene_entries.append(
                             _make_host_entry(
@@ -5403,8 +5530,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             )
                         )
                         host_beat_counter += 1
-                        if hf_t - (pre_host_t + 2.5) >= 3.0:
-                            scene_entries.append({"start": round(pre_host_t + 2.5, 2), **_sc_item(idx_sc, "tight", False)})
+                        if hf_t - (pre_host_t + _body_step) >= 3.0:
+                            scene_entries.append({"start": round(pre_host_t + _body_step, 2), **_sc_item(idx_sc, "tight", False)})
 
                     # 2) Script-Synced Zero-Text HyperFrame locked directly at spoken hf_t!
                     _queue_visual_hf(hf_t, hf_style, hf_cfg, idx_sc, "a")
@@ -5412,13 +5539,14 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 else:
                     cur_t = round(sc_st + min(7.0, slot_span * 0.45), 2)
 
-                # 3) Post-cue rhythm: quick 2.5s 4-Cam Mask Man rotation + tight Google Flow B-roll (+ 2nd HyperFrame on long scenes)
+                # 3) Post-cue rhythm: Host rotation + tight Google Flow B-roll (+ 2nd HyperFrame on long scenes)
+                _post_step = 4.5 if lipsync_mode else 2.5
                 second_hf_done = False
                 while cur_t < slot_end - 4.5:
                     cam_choice = available_cams[host_beat_counter % len(available_cams)]
                     crop_choice = "studio_wide" if (host_beat_counter % 2 == 0) else "studio_closeup"
                     hg_cur = _extract_strict_spoken_behind_text(
-                        aligned_story_words or [], speech_delay, cur_t, cur_t + 2.5, seen_behind_texts
+                        aligned_story_words or [], speech_delay, cur_t, cur_t + _post_step, seen_behind_texts
                     )
                     scene_entries.append(
                         _make_host_entry(
@@ -5429,7 +5557,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         )
                     )
                     host_beat_counter += 1
-                    cur_t = round(cur_t + 2.5, 2)
+                    cur_t = round(cur_t + _post_step, 2)
 
                     rem_left = slot_end - cur_t
                     if not second_hf_done and slot_span >= 45.0 and rem_left >= 18.0 and len(hf_pending_tasks) < 10 and render_hyperframes_clip:
@@ -5568,12 +5696,15 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
             paced_entries.append(ent)
 
-            # Split any B-roll (scene_video) longer than 7.0s into <= 5.2s B-roll + 2.8s rotating 4-Cam Mask Man cuts
-            # (5.2s + worst-case <1.8s tail = 6.99s max, guaranteeing NO B-roll ever exceeds 7.0s!)
+            # Split any B-roll (scene_video) longer than 7.0s into <= 5.2s B-roll + Host cuts (4.5s lipsync / 2.8s masked)
+            _split_host_dur = 4.5 if lipsync_mode else 2.8
+            _split_guard = 2.2 if lipsync_mode else 1.8
+            _cont_max = 7.5 if lipsync_mode else 3.5
+            _cont_step = 5.5 if lipsync_mode else 2.5
             if kind_e == "scene_video" and seg_len > 7.0:
                 cursor = cur_st + 5.2
                 est_sc = min(n_scenes - 1, max(0, int((cur_st / max(1.0, total_dur)) * n_scenes)))
-                while nxt_st - cursor >= 1.8:
+                while nxt_st - cursor >= _split_guard:
                     cam_id = available_cams[cam_rot_idx % len(available_cams)]
                     crop_m = "studio_wide" if (cam_rot_idx % 2 == 0) else "studio_closeup"
                     cam_rot_idx += 1
@@ -5582,11 +5713,11 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             cursor,
                             cam_num=cam_id,
                             crop_mode=crop_m,
-                            host_graphic=_pick_rotating_graphic(cursor, min(nxt_st, cursor + 2.8), est_sc),
+                            host_graphic=_pick_rotating_graphic(cursor, min(nxt_st, cursor + _split_host_dur), est_sc),
                         )
                     )
-                    cursor = round(cursor + 2.8, 2)
-                    if nxt_st - cursor >= 1.8:
+                    cursor = round(cursor + _split_host_dur, 2)
+                    if nxt_st - cursor >= _split_guard:
                         alt_crop = "tight" if (cam_rot_idx % 2 == 1) else "wide"
                         paced_entries.append(
                             {
@@ -5603,10 +5734,10 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         cursor = round(cursor + 5.2, 2)
                     else:
                         break
-            elif kind_e == "host_studio" and cur_st < outro_start - 0.5 and seg_len > 3.5:
-                cursor = round(cur_st + 2.5, 2)
+            elif kind_e == "host_studio" and cur_st < outro_start - 0.5 and seg_len > _cont_max:
+                cursor = round(cur_st + _cont_step, 2)
                 est_sc = min(n_scenes - 1, max(0, int((cur_st / max(1.0, total_dur)) * n_scenes)))
-                while nxt_st - cursor >= 1.8:
+                while nxt_st - cursor >= _split_guard:
                     cam_id = available_cams[cam_rot_idx % len(available_cams)]
                     crop_m = "studio_wide" if (cam_rot_idx % 2 == 0) else "studio_closeup"
                     cam_rot_idx += 1
@@ -5615,10 +5746,10 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             cursor,
                             cam_num=cam_id,
                             crop_mode=crop_m,
-                            host_graphic=_pick_rotating_graphic(cursor, min(nxt_st, cursor + 2.5), est_sc),
+                            host_graphic=_pick_rotating_graphic(cursor, min(nxt_st, cursor + _cont_step), est_sc),
                         )
                     )
-                    cursor = round(cursor + 2.5, 2)
+                    cursor = round(cursor + _cont_step, 2)
 
         # Final monotonic cleanup after micro-visual pacing
         scene_entries = []
@@ -5785,8 +5916,99 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         if n_cutouts:
             print(f"[✓] Attached {n_cutouts} keyword-triggered behind-host cutout(s)")
 
+        if os.environ.get("USE_LIPSYNC", "").strip() == "1" and not prep_only:
+            manifest_segs = None
+            manifest_p = os.path.join(OUT_DIR, "prep_lipsync", "lipsync_manifest.json")
+            if os.path.exists(manifest_p):
+                try:
+                    manifest_segs = json.load(open(manifest_p, encoding="utf-8")).get("segments")
+                except Exception:
+                    manifest_segs = None
+            n_ls = apply_rendered_lipsync_clips(
+                scene_entries,
+                os.path.join(OUT_DIR, "lipsync_clips"),
+                root_dir=ROOT,
+                manifest_segments=manifest_segs,
+            )
+            print(f"[✓] Injected {n_ls} rendered MuseTalk lip-sync segment(s) into timeline.")
+
         with open(scenes_json_path, "w", encoding="utf-8") as f:
             json.dump(scene_entries, f, ensure_ascii=False, indent=2)
+
+        if prep_only:
+            import zipfile
+            prep_dir = os.path.join(OUT_DIR, "prep_lipsync")
+            os.makedirs(prep_dir, exist_ok=True)
+            padded_wav = os.path.join(prep_dir, "cloud_voiceover_padded.wav")
+            if speech_delay > 0.01:
+                subprocess.run(
+                    [
+                        ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+                        "-f", "lavfi", "-t", f"{speech_delay:.3f}", "-i", "anullsrc=r=24000:cl=mono",
+                        "-i", mp3_path,
+                        "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1[aout]",
+                        "-map", "[aout]", "-ar", "16000", "-ac", "1",
+                        padded_wav,
+                    ],
+                    check=True,
+                )
+            else:
+                subprocess.run(
+                    [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-i", mp3_path, "-ar", "16000", "-ac", "1", padded_wav],
+                    check=True,
+                )
+
+            seg_list = _slice_host_audio_segments(scene_entries, total_dur, padded_wav, prep_dir, ffmpeg_bin)
+            if os.path.exists(padded_wav):
+                os.remove(padded_wav)
+
+            reel_script_prep = _prepare_reel_script(meta_payload, script_tamil)
+            reel_mp3_p = os.path.join(OUT_DIR, "cloud_reel_voiceover.mp3")
+            reel_srt_p = os.path.join(OUT_DIR, "cloud_reel_transcript.srt")
+            _get_or_generate_tts(reel_script_prep.strip(), reel_mp3_p, reel_srt_p, ffmpeg_bin)
+            reel_hook_wav = os.path.join(prep_dir, "reel_hook.wav")
+            subprocess.run(
+                [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error", "-ss", "0", "-t", "3.000", "-i", reel_mp3_p, "-ar", "16000", "-ac", "1", reel_hook_wav],
+                check=True,
+            )
+
+            host_sec = sum(s["dur"] for s in seg_list)
+            manifest = {
+                "issue_number": issue_number,
+                "speech_delay": speech_delay,
+                "total_dur": round(total_dur, 3),
+                "total_host_sec": round(host_sec, 2),
+                "segments": seg_list,
+                "reel_hook": {"id": "reel_hook", "dur": 3.0, "wav": "reel_hook.wav"},
+            }
+            manifest_path = os.path.join(prep_dir, "lipsync_manifest.json")
+            with open(manifest_path, "w", encoding="utf-8") as mf:
+                json.dump(manifest, mf, ensure_ascii=False, indent=2)
+
+            bundle_zip = os.path.join(OUT_DIR, "voice_bundle.zip")
+            bundle_items = [
+                mp3_path,
+                mp3_path + ".chunks.json",
+                mp3_path + ".sha256",
+                srt_path,
+                align_cache_path,
+                story_ass_path,
+                scenes_json_path,
+                reel_mp3_p,
+                reel_mp3_p + ".chunks.json",
+                reel_mp3_p + ".sha256",
+                reel_srt_p,
+                manifest_path,
+                reel_hook_wav,
+            ] + [os.path.join(prep_dir, s["wav"]) for s in seg_list]
+            with zipfile.ZipFile(bundle_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for bp in bundle_items:
+                    if os.path.exists(bp):
+                        zf.write(bp, os.path.relpath(bp, OUT_DIR).replace("\\", "/"))
+
+            shutil.rmtree(scenes_dir, ignore_errors=True)
+            print(f"[✓] PREP_LIPSYNC COMPLETE: {len(seg_list)} host segments ({host_sec:.1f}s / {total_dur:.1f}s total) -> {bundle_zip}")
+            return
 
         os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
         if has_uploaded_thumb and custom_thumb_img is not None:
@@ -5981,23 +6203,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
     # PART B: RENDER 9:16 COMPANION REEL / SHORT (if target is 'all' or 'reel')
     # =========================================================================
     if target in ("all", "reel"):
-        reel_script = (meta_payload.get("reel_script_tamil") or "").strip()
-        if len(reel_script.split()) < 20:
-            paras = [p.strip() for p in script_tamil.split("\n\n") if p.strip()]
-            hook_p = paras[0] if paras else script_tamil[:240]
-            mid_p = paras[2] if len(paras) > 2 else ""
-            reel_script = (
-                f"{hook_p}\n\n"
-                f"{' '.join(mid_p.split()[:25])}\n\n"
-                "இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காமல் சப்ஸ்கிரைப் செய்யுங்கள்!"
-            )
-
-        reel_words = reel_script.split()
-        if len(reel_words) > 75:
-            reel_script = (
-                " ".join(reel_words[:58])
-                + " இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், சப்ஸ்கிரைப் செய்யுங்கள்!"
-            )
+        reel_script = _prepare_reel_script(meta_payload, script_tamil)
 
         scene_media_paths = [
             {
@@ -6313,12 +6519,24 @@ def run_upload_stage(issue_number: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["draft", "render", "render_only", "render_full", "render_reel", "upload_only"], required=True)
+    ap.add_argument("--mode", choices=["draft", "prep_lipsync", "render", "render_only", "render_full", "render_reel", "upload_only"], required=True)
     ap.add_argument("--issue", type=int, required=True)
     args = ap.parse_args()
 
     if args.mode == "draft":
         run_draft_stage(args.issue)
+    elif args.mode == "prep_lipsync":
+        try:
+            run_render_stage(args.issue, render_only=True, target="full", prep_only=True)
+        except Exception as e:
+            import traceback
+            tb = traceback.format_exc()[-1200:]
+            err_msg = f"❌ **Prep Lip-Sync Voice Error:** `{e}`\n\n```text\n{tb}\n```"
+            try:
+                post_issue_comment(args.issue, err_msg)
+            except Exception:
+                pass
+            raise
     elif args.mode == "upload_only":
         try:
             run_upload_stage(args.issue)

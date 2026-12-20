@@ -8,7 +8,7 @@ on:
 
 permissions:
   issues: write
-  contents: read
+  contents: write
   actions: write
 
 jobs:
@@ -50,6 +50,7 @@ jobs:
   render_full_video:
     if: >-
       github.event_name == 'issue_comment' &&
+      !contains(github.event.comment.body, '_lipsync') &&
       (contains(github.event.comment.body, '/approve') || contains(github.event.comment.body, '/render') || contains(github.event.comment.body, '/preview'))
     runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
@@ -165,6 +166,7 @@ jobs:
   render_reel:
     if: >-
       github.event_name == 'issue_comment' &&
+      !contains(github.event.comment.body, '_lipsync') &&
       (contains(github.event.comment.body, '/approve') || (contains(github.event.comment.body, '/render') && !contains(github.event.comment.body, '/render_full')))
     runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
@@ -279,7 +281,7 @@ jobs:
 
   # STAGE 2 - JOB 3: Upload Pre-Rendered Media to YouTube, YouTube Shorts, Instagram Reels & Facebook Reels
   upload_platforms:
-    needs: [render_full_video, render_reel]
+    needs: [render_full_video, render_reel, render_full_lipsync, render_reel_lipsync]
     if: >-
       always() &&
       github.event_name == 'issue_comment' &&
@@ -287,6 +289,9 @@ jobs:
         (contains(github.event.comment.body, '/approve') &&
          needs.render_full_video.result == 'success' &&
          needs.render_reel.result == 'success') ||
+        (contains(github.event.comment.body, '/render_lipsync') &&
+         needs.render_full_lipsync.result == 'success' &&
+         needs.render_reel_lipsync.result == 'success') ||
         contains(github.event.comment.body, '/publish')
       )
     runs-on: ubuntu-latest
@@ -306,22 +311,22 @@ jobs:
         run: |
           pip install --quiet google-api-python-client google-auth-oauthlib edge-tts pillow
 
-      - name: Download Full Video Artifacts (same run on /approve)
-        if: contains(github.event.comment.body, '/approve')
+      - name: Download Full Video Artifacts (same run on /approve or /render_lipsync)
+        if: contains(github.event.comment.body, '/approve') || contains(github.event.comment.body, '/render_lipsync')
         uses: actions/download-artifact@v4
         with:
           name: rendered-full-media-${{ github.event.issue.number }}
           path: output
 
-      - name: Download Reel Artifacts (same run on /approve)
-        if: contains(github.event.comment.body, '/approve')
+      - name: Download Reel Artifacts (same run on /approve or /render_lipsync)
+        if: contains(github.event.comment.body, '/approve') || contains(github.event.comment.body, '/render_lipsync')
         uses: actions/download-artifact@v4
         with:
           name: rendered-reel-media-${{ github.event.issue.number }}
           path: output
 
       - name: Download Pre-Rendered Artifacts from Latest /render or /preview Run (on /publish)
-        if: contains(github.event.comment.body, '/publish') && !contains(github.event.comment.body, '/approve')
+        if: contains(github.event.comment.body, '/publish') && !contains(github.event.comment.body, '/approve') && !contains(github.event.comment.body, '/render_lipsync')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLISH_FULL_ONLY: ${{ contains(github.event.comment.body, '/publish_full') && '1' || '0' }}
@@ -357,11 +362,13 @@ jobs:
         run: |
           python -u pipeline/cloud_mobile_pipeline.py --mode upload_only --issue ${{ github.event.issue.number }}
 
-      - name: Clean up Issue Artifacts after Publish
+      - name: Clean up Issue Artifacts & Temp Lip-Sync Release after Publish
         if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          TAG="lipsync-issue-${{ github.event.issue.number }}"
+          gh release delete "$TAG" --repo "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
           for ART_NAME in "rendered-full-media-${{ github.event.issue.number }}" "rendered-reel-media-${{ github.event.issue.number }}"; do
             IDS=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=${ART_NAME}&per_page=100" --jq '.artifacts[].id' 2>/dev/null || true)
             for AID in $IDS; do
@@ -369,6 +376,276 @@ jobs:
               gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${AID}" || true
             done
           done
+
+  # UNMASKED LIP-SYNC STAGE 2A: Comment "/lipsync" -> Generate Enceladus Voiceover, Slice Host Segments, Upload Release Bundle
+  prep_lipsync:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      contains(github.event.comment.body, '/lipsync')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -y || true
+          command -v ffmpeg >/dev/null 2>&1 || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache MMS-300M Aligner
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/one_techie_mms_fa
+          key: mms-fa-onnx-u2net-hf-v3
+
+      - name: Install Python dependencies
+        run: |
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi
+
+      - name: Generate Voiceover & Slice Host Segments
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TTS_VOICE: 'Enceladus'
+          ENABLE_MANIM_CLIPS: '0'
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          python -u pipeline/cloud_mobile_pipeline.py --mode prep_lipsync --issue ${{ github.event.issue.number }}
+
+      - name: Upload Voice Bundle to GitHub Release & Post Colab Link
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="lipsync-issue-${{ github.event.issue.number }}"
+          gh release delete "$TAG" --repo "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" output/voice_bundle.zip \
+            --repo "${{ github.repository }}" \
+            --title "Lip-Sync Relay Bundle (Issue #${{ github.event.issue.number }})" \
+            --notes "Temporary voice & lip-sync relay for Issue #${{ github.event.issue.number }}"
+
+          COLAB_URL="https://colab.research.google.com/github/${{ github.repository }}/blob/main/notebooks/musetalk_pipeline_colab.ipynb"
+          BODY=$(cat <<EOF
+          ### 🎙️ Voiceover Ready! Next Step: Generate Lip-Sync on Colab GPU
+
+          1. Open [Run MuseTalk Notebook in Colab](${COLAB_URL})
+          2. Set **\`ISSUE_NUMBER = ${{ github.event.issue.number }}\`** and click **Runtime → Run all** (L4 or T4 GPU).
+          3. Colab will automatically upload \`lipsync_clips.zip\` and post \`/direct_lipsync\` right back here to render & publish!
+          EOF
+          )
+          gh issue comment ${{ github.event.issue.number }} --repo "${{ github.repository }}" --body "$BODY"
+
+  # UNMASKED LIP-SYNC STAGE 2C (JOB 1): Final 1080p Render using Colab Lip-Sync Clips
+  render_full_lipsync:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      (contains(github.event.comment.body, '/render_lipsync') || contains(github.event.comment.body, '/preview_lipsync'))
+    runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install FFmpeg, HarfBuzz Tamil Fonts & Manim deps
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          NEEDRESTART_MODE: l
+        run: |
+          echo '$nrconf{restart} = "l";' | sudo tee /etc/needrestart/conf.d/99-disable.conf 2>/dev/null || true
+          sudo apt-get update -y || true
+          command -v ffmpeg >/dev/null 2>&1 || sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends ffmpeg || true
+          sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l timeout 180 apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=2 install -y --no-install-recommends fonts-noto-core fonts-noto-ui-core fonts-dejavu-core fontconfig libcairo2-dev libpango1.0-dev pkg-config
+          fc-cache -fv || true
+
+      - name: Set up Python & Node.js
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js for HyperFrames
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache MMS-300M, u2netp & HyperFrames
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/one_techie_mms_fa
+            ~/.u2net
+            ~/.cache/hyperframes
+            pipeline/motion_templates/node_modules
+          key: mms-fa-onnx-u2net-hf-v3
+
+      - name: Install Python & HyperFrames dependencies
+        run: |
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim
+          if [ ! -d "pipeline/motion_templates/node_modules/hyperframes" ]; then
+            npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
+          fi
+
+      - name: Clean up previous runs' artifacts (keep current run)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          OLD_IDS=$(gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.workflow_run.id != ${{ github.run_id }}) | .id' 2>/dev/null || true)
+          for AID in $OLD_IDS; do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${AID}" >/dev/null 2>&1 || true
+          done
+
+      - name: Download Voice Bundle & Rendered Lip-Sync Clips from Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p output
+          TAG="lipsync-issue-${{ github.event.issue.number }}"
+          gh release download "$TAG" --repo "${{ github.repository }}" -p "voice_bundle.zip" -p "lipsync_clips.zip" -D output
+          python -c "import zipfile; zipfile.ZipFile('output/voice_bundle.zip').extractall('output'); zipfile.ZipFile('output/lipsync_clips.zip').extractall('output')"
+
+      - name: Render 1080p Full Video (with Lip-Synced Host)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TTS_VOICE: 'Enceladus'
+          REPLICATE_API_TOKEN: ${{ secrets.REPLICATE_API_TOKEN }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          USE_LIPSYNC: '1'
+          PREVIEW_MODE: '0'
+          RENDER_WORKERS: '1'
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          python -u pipeline/cloud_mobile_pipeline.py --mode render_full --issue ${{ github.event.issue.number }}
+
+      - name: Upload Full Video Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-full-media-${{ github.event.issue.number }}
+          path: |
+            output/cloud.mp4
+            output/cloud_metadata.json
+            output/cloud_thumbnail.jpg
+            output/branding/cloud_thumbnail.jpg
+            output/cloud_platform_data.json
+            output/cloud_voiceover.mp3
+            output/cloud_voiceover.mp3.chunks.json
+            output/cloud_voiceover.mp3.sha256
+            output/cloud_transcript.srt
+            output/cloud_aligned_words.json
+            output/cloud_story.ass
+            output/overlay_qa.json
+            output/qa_contact_sheet.jpg
+          retention-days: 1
+          if-no-files-found: error
+
+  # UNMASKED LIP-SYNC STAGE 2C (JOB 2): Parallel 9:16 Reel/Short Render (with 3s Lip-Synced Opener)
+  render_reel_lipsync:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      (contains(github.event.comment.body, '/render_lipsync') || contains(github.event.comment.body, '/preview_lipsync'))
+    runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install FFmpeg & HarfBuzz Tamil Fonts
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          NEEDRESTART_MODE: l
+        run: |
+          echo '$nrconf{restart} = "l";' | sudo tee /etc/needrestart/conf.d/99-disable.conf 2>/dev/null || true
+          sudo apt-get update -y || true
+          command -v ffmpeg >/dev/null 2>&1 || sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y --no-install-recommends ffmpeg || true
+          sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l timeout 180 apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=2 install -y --no-install-recommends fonts-noto-core fonts-noto-ui-core fonts-dejavu-core fontconfig
+          fc-cache -fv || true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache MMS-300M Aligner
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/one_techie_mms_fa
+          key: mms-fa-onnx-u2net-hf-v3
+
+      - name: Install Python dependencies
+        run: |
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi
+
+      - name: Download Voice Bundle & Rendered Lip-Sync Clips from Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p output
+          TAG="lipsync-issue-${{ github.event.issue.number }}"
+          gh release download "$TAG" --repo "${{ github.repository }}" -p "voice_bundle.zip" -p "lipsync_clips.zip" -D output
+          python -c "import zipfile; zipfile.ZipFile('output/voice_bundle.zip').extractall('output'); zipfile.ZipFile('output/lipsync_clips.zip').extractall('output')"
+
+      - name: Render 9:16 Vertical Reel (with 3s Lip-Sync Hook)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TTS_VOICE: 'Enceladus'
+          USE_LIPSYNC: '1'
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          python -u pipeline/cloud_mobile_pipeline.py --mode render_reel --issue ${{ github.event.issue.number }}
+
+      - name: Upload Reel Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-reel-media-${{ github.event.issue.number }}
+          path: |
+            output/cloud_reel.mp4
+            output/cloud_reel_metadata.json
+            output/cloud_reel_data.json
+            output/cloud_reel_voiceover.mp3
+            output/cloud_reel_voiceover.mp3.chunks.json
+            output/cloud_reel_voiceover.mp3.sha256
+            output/cloud_reel_transcript.srt
+          retention-days: 1
+          if-no-files-found: error
+
+  # UNMASKED LIP-SYNC PREVIEW NOTIFICATION
+  notify_preview_lipsync:
+    needs: [render_full_lipsync, render_reel_lipsync]
+    if: >-
+      always() &&
+      github.event_name == 'issue_comment' &&
+      needs.render_full_lipsync.result == 'success' &&
+      contains(github.event.comment.body, '/preview_lipsync')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post Preview Link to Issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          BODY=$(cat <<EOF
+          ### 🎬 Unmasked Lip-Sync Preview Ready (Issue #${{ github.event.issue.number }})
+
+          1. Open [this Actions Run](${RUN_URL}) → **Artifacts** → download \`rendered-full-media-${{ github.event.issue.number }}\` and \`rendered-reel-media-${{ github.event.issue.number }}\`.
+          2. Once verified, comment \`/publish\` (or \`/publish_full\` for long YouTube only).
+          EOF
+          )
+          gh issue comment ${{ github.event.issue.number }} --repo "${{ github.repository }}" --body "$BODY"
 
   # ZERO-ARTIFACT BYPASS: When artifact storage quota is locked (6-12h), comment "/direct" to render + upload in 1 job (0 MB artifacts)
   direct_publish:
@@ -435,6 +712,16 @@ jobs:
           restore-keys: |
             tts-issue-${{ github.event.issue.number }}-
 
+      - name: Download Lip-Sync Release Bundle (when /direct_lipsync)
+        if: contains(github.event.comment.body, '/direct_lipsync')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p output
+          TAG="lipsync-issue-${{ github.event.issue.number }}"
+          gh release download "$TAG" --repo "${{ github.repository }}" -p "voice_bundle.zip" -p "lipsync_clips.zip" -D output
+          python -c "import zipfile; zipfile.ZipFile('output/voice_bundle.zip').extractall('output'); zipfile.ZipFile('output/lipsync_clips.zip').extractall('output')"
+
       - name: Render Full + Reel & Upload Directly (Zero Artifacts)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -450,7 +737,16 @@ jobs:
           INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
           FACEBOOK_PAGE_ACCESS_TOKEN: ${{ secrets.FACEBOOK_PAGE_ACCESS_TOKEN }}
           FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID || '1380310265175414' }}
+          USE_LIPSYNC: ${{ contains(github.event.comment.body, '/direct_lipsync') && '1' || '0' }}
           RENDER_WORKERS: '1'
           COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           python -u pipeline/cloud_mobile_pipeline.py --mode render --issue ${{ github.event.issue.number }}
+
+      - name: Clean up Temp Lip-Sync Release after Direct Publish
+        if: success() && contains(github.event.comment.body, '/direct_lipsync')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="lipsync-issue-${{ github.event.issue.number }}"
+          gh release delete "$TAG" --repo "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true

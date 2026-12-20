@@ -244,13 +244,18 @@ def studio_host_frame(
     elapsed: float = 0.0,
     seg_dur: float = 4.0,
     host_cam: int = 1,
+    is_lipsync: bool = False,
 ) -> Image.Image:
-    """Render ping-pong looped Masked Studio Host with optional 3-layer depth-layered behind-host graphics."""
+    """Render Studio Host (linear 1:1 playback when lip-synced, ping-pong looped otherwise) with behind-host graphics."""
     n = len(frames)
     is_closeup = crop_mode in ("studio_closeup", "tight")
     if n == 1:
         idx = 0
         base = frames[0]
+    elif is_lipsync:
+        # Strict 1:1 linear playback so generated mouth movements match master voiceover timing
+        idx = min(n - 1, max(0, int(round(elapsed * fps))))
+        base = frames[idx]
     else:
         # Offset phase by 37 frames on close-up cuts so camera switches land on a fresh natural expression
         raw_idx = int(global_t * fps) + (37 if is_closeup else 0)
@@ -259,7 +264,18 @@ def studio_host_frame(
         idx = pos if pos < n else cycle - pos
         base = frames[idx]
 
-    if is_closeup:
+    if is_lipsync:
+        if is_closeup:
+            z = 1.18 + 0.02 * math.sin(math.pi * prog)
+            cw, ch = w / z, h / z
+            x0 = (w - cw) * (0.44 if host_cam in (2, 4) else 0.56 if host_cam == 3 else 0.50)
+            y0 = (h - ch) * 0.28
+        else:
+            z = 1.04 + 0.02 * (0.5 - 0.5 * math.cos(math.pi * prog))
+            cw, ch = w / z, h / z
+            x0 = (w - cw) * 0.50
+            y0 = (h - ch) * 0.42
+    elif is_closeup:
         # 1.32x second-camera punch-in centered on host's eyes and mask (zero top/bottom black bars)
         z = 1.32 + 0.025 * math.sin(math.pi * prog)
         cw = w / z
@@ -277,7 +293,15 @@ def studio_host_frame(
     bg_layer = base.transform((w, h), Image.EXTENT, (x0, y0, x0 + cw, y0 + ch), Image.BILINEAR)
 
     if matte_frames:
-        m_idx = min(idx, len(matte_frames) - 1)
+        nm = len(matte_frames)
+        if nm == 1:
+            m_idx = 0
+        elif is_lipsync:
+            m_cyc = 2 * (nm - 1)
+            m_pos = idx % m_cyc
+            m_idx = m_pos if m_pos < nm else m_cyc - m_pos
+        else:
+            m_idx = min(idx, nm - 1)
         # Subtle dynamic multi-cam studio ambient light shift behind host (zero effect on host skin/mask)
         ambient_col = (14, 42, 74) if (host_cam in (1, 3)) else (48, 28, 12)
         pulse_a = 0.08 + 0.04 * (0.5 + 0.5 * math.sin(global_t * 1.6))
@@ -315,6 +339,7 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
                 elapsed=elapsed,
                 seg_dur=seg_dur,
                 host_cam=int(scene_cfg.get("host_cam", 1)),
+                is_lipsync=bool(scene_cfg.get("is_lipsync", False)),
             )
         return camera_frame(scene_media["img"], "zoom_in", prog, w, h, crop_mode="wide")
 
@@ -709,11 +734,16 @@ def _build_scene_context(scenes, meta_for_info, ffmpeg_exe, w, h, load_first_bg_
     first_bg_pil = None
     disclaimer_audio_sources = []
 
-    for s in scenes:
+    for idx_s, s in enumerate(scenes):
         kind = s.get("kind", "scene_video")
         if kind == "infographic":
             scene_media.append({"type": "synthetic"})
             continue
+
+        seg_start = float(s.get("start", 0.0))
+        next_start = float(scenes[idx_s + 1].get("start", seg_start + 12.0)) if (idx_s + 1 < len(scenes)) else (seg_start + 12.0)
+        seg_span = max(2.0, next_start - seg_start)
+        req_frames = max(216, int(math.ceil(seg_span * FPS)) + 24) if (kind == "host_studio" and s.get("is_lipsync")) else 216
 
         mpath = ""
         if kind in ("disclaimer", "disclaimer_video"):
@@ -735,7 +765,7 @@ def _build_scene_context(scenes, meta_for_info, ffmpeg_exe, w, h, load_first_bg_
 
         if vpath and os.path.exists(vpath):
             # Defer decoding 1080p video frames until the scene becomes active (prevents multi-GB OOM on 7GB cloud runners)
-            scene_media.append({"type": "video", "vpath": vpath, "mpath": mpath, "ipath": ipath, "frames": None, "matte_frames": None})
+            scene_media.append({"type": "video", "vpath": vpath, "mpath": mpath, "ipath": ipath, "req_frames": req_frames, "frames": None, "matte_frames": None})
             if first_bg_pil is None and kind == "scene_video" and ipath and os.path.exists(ipath):
                 try:
                     first_bg_pil = Image.open(ipath).convert("RGB").resize((w, h), Image.BILINEAR)
@@ -767,8 +797,9 @@ def _build_scene_context(scenes, meta_for_info, ffmpeg_exe, w, h, load_first_bg_
             return sm
         if sm.get("type") == "video" and sm.get("frames") is None:
             vp = sm.get("vpath", "")
-            if vp not in video_cache:
-                video_cache[vp] = load_scene_video_frames(ffmpeg_exe, vp, w, h, FPS)
+            req_f = int(sm.get("req_frames", 216))
+            if vp not in video_cache or (len(video_cache[vp]) < req_f and req_f > 216):
+                video_cache[vp] = load_scene_video_frames(ffmpeg_exe, vp, w, h, FPS, max_frames=req_f)
             vframes = video_cache[vp]
             if vframes:
                 sm["frames"] = vframes
