@@ -4024,7 +4024,7 @@ def run_draft_stage(issue_number: int):
 
         full_scene_p = (
             "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, "
-            f"smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: {core_shot}"
+            f"smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles, no readable headlines, no legible words on screens or signs: {core_shot}"
         )
         full_scene_p = _sanitize_flow_prompt(full_scene_p)
         sc["image_prompt"] = full_scene_p
@@ -5286,6 +5286,18 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 or STORY_BEATS.get(content_type, STORY_BEATS["general"])[0]
             )
         itv_tag = _clean_stamp(raw_itv, 0, content_type)[:24] or STORY_BEATS.get(content_type, STORY_BEATS["general"])[0]
+        # Keep IN THIS VIDEO pill number consistent with cold-open spoken number (e.g. 700 vs 750)
+        if aligned_story_words:
+            _co_nums = []
+            for _st_c, _et_c, _w_c in aligned_story_words[:45]:
+                if float(_st_c) > 12.0:
+                    break
+                for _nm in re.findall(r"\b(\d{2,4})\b", str(_w_c or "")):
+                    if _nm not in _co_nums:
+                        _co_nums.append(_nm)
+            _pill_num = re.search(r"\b(\d{2,4})\b", itv_tag)
+            if _pill_num and _co_nums and _pill_num.group(1) not in _co_nums:
+                itv_tag = itv_tag.replace(_pill_num.group(1), _co_nums[0], 1)
 
         def _build_host_graphic(mode: str, title: str, sub: str = "", trend_down: bool = False) -> dict:
             t_str = str(title or story_hdr["fact"])
@@ -6092,12 +6104,12 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 if "சப்ஸ்கிரைப்" in str(_w or "") or "subscribe" in str(_w or "").lower():
                     outro_sub_t = _wt
                     break
-        # Clamp start time so the full ~6.0s subscribe_bumper.mp4 plays completely before total_dur ends
-        if outro_sub_t >= outro_start - 18.0:
-            outro_sub_t = max(0.0, min(outro_sub_t, total_dur - 6.2))
+        # Clamp start time so the ~6.0s subscribe_bumper.mp4 finishes BEFORE the final 10.0s End-Screen cards appear
+        if outro_sub_t >= outro_start - 20.0:
+            outro_sub_t = max(0.0, min(outro_sub_t, total_dur - 16.5))
             b_times = [f"{outro_sub_t:.1f}"]
-        elif total_dur > 24.0 and os.path.exists(bumper_path):
-            b_times = [f"{max(0.0, total_dur - 6.4):.1f}"]
+        elif total_dur > 28.0 and os.path.exists(bumper_path):
+            b_times = [f"{max(0.0, total_dur - 16.5):.1f}"]
         else:
             b_times = []
 

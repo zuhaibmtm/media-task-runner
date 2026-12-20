@@ -585,13 +585,12 @@ def _ease_out_cubic(p: float) -> float:
 
 
 def _wing_bounds(host_cam: int, w: int) -> tuple:
-    """Return (left_x0, left_x1, right_x0, right_x1) safe zones outside the host's head silhouette."""
+    """Return (left_x0, left_x1, right_x0, right_x1) safe zones outside the host's head/shoulder silhouette."""
     s = w / 1920.0
     if host_cam in (2, 4):
-        # Mask Man 2 & 4 sit slightly right-of-center -> huge open left studio space!
-        return (int(72 * s), int(840 * s), int(1340 * s), w - int(64 * s))
-    # Mask Man 1 & 3 are dead-center -> symmetric left & right wings
-    return (int(72 * s), int(680 * s), int(1240 * s), w - int(72 * s))
+        # Tighter left wing ceiling (580px) ensures 8-14 char words never slide behind host's ear/shoulder
+        return (int(72 * s), int(580 * s), int(1340 * s), w - int(72 * s))
+    return (int(72 * s), int(560 * s), int(1340 * s), w - int(72 * s))
 
 
 def render_behind_host_neon_chart(
@@ -758,7 +757,8 @@ def render_behind_host_big_stat(
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    f_left, left_lines = _fit_text_wrapped(od, left_txt, l_max_w - int(24 * s), int(185 * s), min_size=max(16, int(22 * s)), max_lines=2, bold=True)
+    left_max_pt = int(128 * s) if len(left_txt.replace("\n", "")) >= 8 else int(185 * s)
+    f_left, left_lines = _fit_text_wrapped(od, left_txt, l_max_w - int(24 * s), left_max_pt, min_size=max(16, int(20 * s)), max_lines=2, bold=True)
     f_right, right_lines = _fit_text_wrapped(od, right_txt, r_max_w - int(24 * s), int(112 * s), min_size=max(16, int(20 * s)), max_lines=2, bold=True)
     left_txt_draw = "\n".join(left_lines)
     right_txt_draw = "\n".join(right_lines)
