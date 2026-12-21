@@ -491,8 +491,8 @@ STRICT RULES FOR 'scenes' (6 TO 8 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER MAT
    - "motion": One of ["drama_push", "pan_right", "zoom_in", "drama_push", "pan_left", "zoom_out"]
    - "image_prompt": MUST start with this EXACT prefix followed by a colon and the specific photorealistic live-action scene description:
      "16:9 widescreen cinematic live-action footage, photorealistic, <specific lighting e.g. natural daylight / warm desk lamp lighting / dramatic overcast lighting>, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific live-action shot description>"
-4. "thumbnail_prompt": MUST be written for Google Flow using the creator's saved Masked Man character with a DYNAMIC, TOPIC-MATCHED POSE (pointing left toward the headline, holding a topic prop like a passport/smartphone/laptop, shocked hands raised near head, skeptical arms-crossed 3/4 angle, warning stop-hand palm forward, or investigative hand-on-chin lean) in this EXACT Rimaz-style multi-line bilingual layout:
-   "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <SPECIFIC DYNAMIC POSE, BODY ANGLE, HAND GESTURE & EYE EXPRESSION>, multi-line bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" stacked on the left mixing numbers, English and Tamil with thick black outline and glowing white and yellow colors (highlight key number in a bright red badge/calendar icon), plus a bold red torn-paper banner at the bottom-left reading \"{thumbnail_tamil_hook}\" in crisp white/yellow Tamil text, realistic background featuring <topic-specific photorealistic landmarks/visuals and subtle glowing chart/icons>, high-contrast commercial thumbnail composition."
+4. "thumbnail_prompt": MUST be written for Google Flow using the creator's saved Unmasked Host character (NO face mask) with a DYNAMIC, TOPIC-MATCHED POSE (pointing left toward the headline, holding a topic prop like a passport/smartphone/laptop, shocked hands raised near head, skeptical arms-crossed 3/4 angle, warning stop-hand palm forward, or investigative hand-on-chin lean) in this EXACT Rimaz-style multi-line bilingual layout:
+   "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Unmasked Host character (realistic expressive South Asian male creator with short dark hair, modern thin-framed glasses, neat trimmed beard, NO face mask, wearing a matte-black crew-neck t-shirt with THE ONE TECHIE TAMIL chest logo) on the right <SPECIFIC DYNAMIC POSE, BODY ANGLE, HAND GESTURE & EYE EXPRESSION>, multi-line bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" stacked on the left mixing numbers, English and Tamil with thick black outline and glowing white and yellow colors (highlight key number in a bright red badge/calendar icon), plus a bold red torn-paper banner at the bottom-left reading \"{thumbnail_tamil_hook}\" in crisp white/yellow Tamil text, realistic background featuring <topic-specific photorealistic landmarks/visuals and subtle glowing chart/icons>, high-contrast commercial thumbnail composition."
 5. "fact_callouts": Array of 6 to 8 short uppercase English data/number highlights (max 34 chars each) matching each entry in 'scenes' in exact order.
 
 Return ONLY valid JSON with keys:
@@ -504,7 +504,7 @@ Return ONLY valid JSON with keys:
   "thumbnail_right_text": "MANDATORY HIGH-CTR CLOSING WORD IN NATIVE TAMIL (தமிழ் எழுத்துகளில்) ending with '?' or '!' (e.g. 'Safe ஆ?', 'சிக்கலா?', 'மாற்றமா?', 'உண்மையா?', 'எச்சரிக்கை!', 'ஆபத்தா?'). Combined headline example: '2027 இல் உங்க Job Safe ஆ?'",
   "thumbnail_tamil_hook": "3-4 word punchy Tamil sub-banner for the bottom red torn-paper strip (e.g. 'வெளியிடப்பட்ட அதிர்ச்சி அறிக்கை!', 'புதிய விதி அமல்!', 'யாருக்கு பெரிய பாதிப்பு?')",
   "video_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Master visual summary of the topic>",
-  "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right <unique dynamic pose, hand gesture, and body angle matching the topic>, multi-line bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" stacked on the left mixing numbers, English and Tamil with thick black outline and glowing white and yellow colors, plus a bold red torn-paper banner at the bottom-left reading \"{thumbnail_tamil_hook}\" in crisp white/yellow Tamil text, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
+  "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Unmasked Host character (realistic expressive South Asian male creator with short dark hair, modern thin-framed glasses, neat trimmed beard, NO face mask, wearing a matte-black crew-neck t-shirt with THE ONE TECHIE TAMIL chest logo) on the right <unique dynamic pose, hand gesture, and body angle matching the topic>, multi-line bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" stacked on the left mixing numbers, English and Tamil with thick black outline and glowing white and yellow colors, plus a bold red torn-paper banner at the bottom-left reading \"{thumbnail_tamil_hook}\" in crisp white/yellow Tamil text, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "pinned_comment": "💬 உங்கள் கருத்து என்ன?\n\nA: <Clear Option A in Tamil + Tanglish>\nB: <Clear Option B in Tamil + Tanglish>\n\nகீழே A அல்லது B என்று கமெண்ட் பண்ணுங்க! 👇🔥",
   "content_type": "One of: crime | policy | tech | finance | geopolitics | science",
@@ -3920,9 +3920,10 @@ def run_draft_stage(issue_number: int):
     selected_pose = thumbnail_poses[int(issue_number) % len(thumbnail_poses)]
 
     sub_banner_ta = (plan.get("thumbnail_tamil_hook") or "வெளியிடப்பட்ட அதிர்ச்சி அறிக்கை!").strip()
+    unmasked_char_desc = "Use my saved Unmasked Host character (realistic expressive South Asian male creator with short dark hair, modern thin-framed glasses, neat trimmed beard, NO face mask, wearing a matte-black crew-neck t-shirt with THE ONE TECHIE TAMIL chest logo)"
     default_thumb_prompt = (
         f"16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: "
-        f"Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right {selected_pose}, "
+        f"{unmasked_char_desc} on the right {selected_pose}, "
         f"multi-line bold giant 3D headline text \"{hook_en}\" stacked on the left mixing numbers, English and Tamil with thick black outline and glowing white and yellow colors (highlight key number in a bright red badge), "
         f"plus a bold red torn-paper banner at the bottom-left reading \"{sub_banner_ta}\" in crisp white/yellow Tamil text, "
         f"realistic dramatic background featuring visual elements for '{plan.get('title', topic_input[:70])}', high-contrast commercial thumbnail composition."
@@ -3931,18 +3932,20 @@ def run_draft_stage(issue_number: int):
     if not thumb_prompt_raw:
         thumb_prompt_raw = default_thumb_prompt
     else:
-        # Strip any legacy cartoon/animated wording and replace generic static stare with this issue's distinct pose
+        # Strip any legacy cartoon/animated/masked wording and enforce unmasked host + dynamic pose
         thumb_prompt_raw = re.sub(r"\b(3D\s+animated|animated|cartoon|illustrated)\b", "photorealistic", thumb_prompt_raw, flags=re.IGNORECASE)
+        thumb_prompt_raw = re.sub(r"\bmasked\s+man\b", "Unmasked Host", thumb_prompt_raw, flags=re.IGNORECASE)
+        thumb_prompt_raw = re.sub(r"\bwearing\s+a\s+black\s+face\s+mask\s+and\s+", "with NO face mask, wearing a ", thumb_prompt_raw, flags=re.IGNORECASE)
         thumb_prompt_raw = re.sub(
             r"looking expressively toward the camera",
             selected_pose,
             thumb_prompt_raw,
             flags=re.IGNORECASE,
         )
-        if "masked man" not in thumb_prompt_raw.lower() and "face mask" not in thumb_prompt_raw.lower():
+        if "unmasked host" not in thumb_prompt_raw.lower():
             thumb_prompt_raw = (
                 f"16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: "
-                f"Use my saved Masked Man character (realistic expressive South Asian male creator wearing a black face mask and black crew-neck t-shirt) on the right {selected_pose}, "
+                f"{unmasked_char_desc} on the right {selected_pose}, "
                 f"{thumb_prompt_raw}"
             )
         elif "16:9" not in thumb_prompt_raw:
@@ -4035,10 +4038,10 @@ def run_draft_stage(issue_number: int):
     thumb_prompt_raw = _sanitize_flow_prompt(thumb_prompt_raw)
 
     order_table_lines.append(
-        f"| **`#{n_draft_scenes + 1}`** | **`THUMBNAIL PHOTO`** | `{hook_en}` | Paste in **Google Flow** using your saved **Masked Man** character |"
+        f"| **`#{n_draft_scenes + 1}`** | **`THUMBNAIL PHOTO`** | `{hook_en}` | Paste in **Google Flow** using your saved **Unmasked Host** photo |"
     )
     all_prompt_lines.append(
-        f"=== THUMBNAIL PHOTO ({hook_en}) - paste in Google Flow (using your saved Masked Man character) ===\n{thumb_prompt_raw}"
+        f"=== THUMBNAIL PHOTO ({hook_en}) - paste in Google Flow (using your saved Unmasked Host photo) ===\n{thumb_prompt_raw}"
     )
     all_prompts_block = "\n\n".join(all_prompt_lines)
     order_table_md = "\n".join(order_table_lines)
@@ -4079,7 +4082,7 @@ def run_draft_stage(issue_number: int):
 
     delete_previous_bot_drafts(issue_number)
 
-    comment_md = f"""### 📝 Tamil Script + 6 Live-Action Google Flow Video Prompts & Masked Man Thumbnail Prompt Ready (`The One Techie Tamil`)
+    comment_md = f"""### 📝 Tamil Script + {n_draft_scenes} Live-Action Google Flow Video Prompts & Unmasked Host Thumbnail Prompt Ready (`The One Techie Tamil`)
 
 - **Proposed Title:** `{meta_payload['title']}`
 - **Script Length:** `{word_count} Tamil words` (Estimated video duration: **`~{est_min}m {est_rem:02d}s`**)
@@ -4092,7 +4095,7 @@ def run_draft_stage(issue_number: int):
 {order_table_md}
 
 #### ✏️ Mobile Workflow:
-1. **Tap the Copy icon (`📋`) on the single box below** to copy all {n_draft_scenes + 1} prompts at once ({n_draft_scenes} live-action video prompts + 1 Masked Man thumbnail prompt).
+1. **Tap the Copy icon (`📋`) on the single box below** to copy all {n_draft_scenes + 1} prompts at once ({n_draft_scenes} live-action video prompts + 1 Unmasked Host thumbnail prompt).
 2. **Generate in Google Flow:** paste `VIDEO 1`–`VIDEO {n_draft_scenes}` into **Google Flow** ({n_draft_scenes} `.mp4` clips) and paste `THUMBNAIL PHOTO` into **Google Flow** selecting your saved **Masked Man** character (1 photo).
 3. **Upload in exact order (`#1` → `#{n_draft_scenes}` videos + `#{n_draft_scenes + 1}` thumbnail photo), then reply `/approve`.**
 
