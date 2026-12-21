@@ -43,6 +43,15 @@ def bake_matte(src_mp4: str, dst_matte_mp4: str, session):
 
     # Mild 3-frame temporal smoothing prevents hair/shoulder edge jitter
     smoothed = []
+    cmd_out = [
+        ff, "-y", "-hide_banner", "-loglevel", "error",
+        "-f", "rawvideo", "-vcodec", "rawvideo",
+        "-s", f"{w}x{h}", "-pix_fmt", "gray", "-r", str(fps),
+        "-i", "-",
+        "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p",
+        "-an", dst_matte_mp4,
+    ]
+    proc = subprocess.Popen(cmd_out, stdin=subprocess.PIPE)
     for i in range(n_frames):
         prev_m = raw_masks[max(0, i - 1)]
         curr_m = raw_masks[i]
@@ -52,19 +61,7 @@ def bake_matte(src_mp4: str, dst_matte_mp4: str, session):
         avg = np.clip((avg - 20.0) * (255.0 / 215.0), 0, 255).astype(np.uint8)
         m_img = Image.fromarray(avg, mode="L").resize((w, h), Image.BICUBIC)
         m_img = m_img.filter(ImageFilter.GaussianBlur(radius=1.2))
-        smoothed.append(m_img.convert("RGB"))
-
-    cmd_out = [
-        ff, "-y", "-hide_banner", "-loglevel", "error",
-        "-f", "rawvideo", "-vcodec", "rawvideo",
-        "-s", f"{w}x{h}", "-pix_fmt", "rgb24", "-r", str(fps),
-        "-i", "-",
-        "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p",
-        "-an", dst_matte_mp4,
-    ]
-    proc = subprocess.Popen(cmd_out, stdin=subprocess.PIPE)
-    for m_rgb in smoothed:
-        proc.stdin.write(m_rgb.tobytes())
+        proc.stdin.write(m_img.tobytes())
     proc.stdin.close()
     ret = proc.wait()
     if ret != 0:

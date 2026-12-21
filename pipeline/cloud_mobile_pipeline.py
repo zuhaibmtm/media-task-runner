@@ -5242,11 +5242,20 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
         disc_vid_rel = "pipeline/assets/studio_host/disclaimer_intro_1080p.mp4"
         if lipsync_mode:
-            _uh_v = "pipeline/assets/studio_host/unmasked_host_studio_1080p.mp4"
-            _uh_m = "pipeline/assets/studio_host/unmasked_host_studio_matte_1080p.mp4"
-            _uh_i = "pipeline/assets/studio_host/unmasked_host_poster.jpg"
-            host_cam_rel_map = {1: (_uh_v, _uh_m, _uh_i), 2: (_uh_v, _uh_m, _uh_i), 3: (_uh_v, _uh_m, _uh_i), 4: (_uh_v, _uh_m, _uh_i)}
-            available_cams = [1, 2, 3, 4]
+            _uh_c1 = (
+                "pipeline/assets/studio_host/unmasked_host_studio_1080p.mp4",
+                "pipeline/assets/studio_host/unmasked_host_studio_matte_1080p.mp4",
+                "pipeline/assets/studio_host/unmasked_host_poster.jpg",
+            )
+            _uh_c2 = (
+                "pipeline/assets/studio_host/unmasked_host_studio_cam2_1080p.mp4",
+                "pipeline/assets/studio_host/unmasked_host_studio_cam2_matte_1080p.mp4",
+                "pipeline/assets/studio_host/unmasked_host_cam2_poster.jpg",
+            )
+            if not os.path.exists(os.path.join(ROOT, _uh_c2[0])):
+                _uh_c2 = _uh_c1
+            host_cam_rel_map = {1: _uh_c1, 2: _uh_c2, 3: _uh_c1, 4: _uh_c2}
+            available_cams = [1, 2] if os.path.exists(os.path.join(ROOT, _uh_c2[0])) else [1]
         else:
             host_cam_rel_map = {
                 1: (
