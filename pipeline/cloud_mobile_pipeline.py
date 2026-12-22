@@ -5297,7 +5297,10 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 or (str(fact_callouts[0]) if fact_callouts else "")
                 or STORY_BEATS.get(content_type, STORY_BEATS["general"])[0]
             )
-        itv_tag = _clean_stamp(raw_itv, 0, content_type)[:24] or STORY_BEATS.get(content_type, STORY_BEATS["general"])[0]
+        itv_tag = _clean_stamp(raw_itv, 0, content_type)
+        if len(itv_tag) > 30:
+            itv_tag = itv_tag[:30].rsplit(" ", 1)[0].strip() or itv_tag[:30]
+        itv_tag = itv_tag or STORY_BEATS.get(content_type, STORY_BEATS["general"])[0]
         # Keep IN THIS VIDEO pill number consistent with cold-open hook number (ignoring opening date dateline e.g. 21, 2026)
         if aligned_story_words:
             _co_nums = []
@@ -5841,7 +5844,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
                         est_sc_m = min(n_scenes - 1, max(0, int((slot_st / max(1.0, total_dur)) * n_scenes)))
                         sc_stamp_m = (raw_scenes[est_sc_m].get("stamp", "") if est_sc_m < len(raw_scenes) else "").split("•")[-1].strip()
-                        m_title = re.sub(r"[^\x20-\x7E]+", " ", sc_stamp_m).strip().upper() or "KEY DATA BREAKDOWN"
+                        m_title = re.sub(r"[^\x20-\x7E£€₹]+", " ", sc_stamp_m).strip().upper() or "KEY DATA BREAKDOWN"
 
                         # 1) Timeline: >= 2 distinct years (2020..2035) spoken in this window
                         years_found = []
@@ -5858,7 +5861,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             v_ascii = re.sub(r"பவுண்ட்\S*", "", v_ascii).strip()
                             if "பவுண்ட்" in raw_v and not v_ascii.startswith("£"):
                                 v_ascii = f"£{v_ascii}"
-                            v_clean = re.sub(r"[^\x20-\x7E]+", "", v_ascii).strip().upper()
+                            v_clean = re.sub(r"[^\x20-\x7E£€₹]+", "", v_ascii).strip().upper()
                             if v_clean and v_clean not in seen_vals_m:
                                 seen_vals_m.add(v_clean)
                                 # Extract nearby English context words before/after the number as the bar label
@@ -5907,12 +5910,12 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             if got_m:
                                 used_manim_modes.add("web")
                         elif has_alert_cue and "alert" not in used_manim_modes:
-                            st_lbl = re.sub(r"[^\x20-\x7E]+", " ", str(fact_callouts[est_sc_m] if est_sc_m < len(fact_callouts) else "POLICY ALERT")).strip().upper()[:20] or "POLICY ALERT"
+                            st_lbl = re.sub(r"[^\x20-\x7E£€₹]+", " ", str(fact_callouts[est_sc_m] if est_sc_m < len(fact_callouts) else "POLICY ALERT")).strip().upper()[:20] or "POLICY ALERT"
                             got_m = render_manim_alert_stamp_clip(m_abs, m_title, st_lbl, width=1920, height=1080, fps=24)
                             if got_m:
                                 used_manim_modes.add("alert")
                         elif has_flow_cue and "flowchart" not in used_manim_modes:
-                            fc_body = re.sub(r"[^\x20-\x7E]+", " ", str(fact_callouts[est_sc_m] if est_sc_m < len(fact_callouts) else "CHECK ELIGIBILITY")).strip().upper()[:22] or "KEY IMPACT"
+                            fc_body = re.sub(r"[^\x20-\x7E£€₹]+", " ", str(fact_callouts[est_sc_m] if est_sc_m < len(fact_callouts) else "CHECK ELIGIBILITY")).strip().upper()[:22] or "KEY IMPACT"
                             fl_steps = [
                                 ("STEP 1: RULE", m_title[:20] or "POLICY CHANGE", "#38BDF8"),
                                 ("STEP 2: IMPACT", fc_body, "#EF4444"),

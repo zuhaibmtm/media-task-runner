@@ -266,12 +266,12 @@ def studio_host_frame(
 
     if is_lipsync:
         if is_closeup:
-            z = 1.18 + 0.02 * math.sin(math.pi * prog)
+            z = 1.10 + 0.015 * math.sin(math.pi * prog)
             cw, ch = w / z, h / z
             x0 = (w - cw) * (0.44 if host_cam in (2, 4) else 0.56 if host_cam == 3 else 0.50)
             y0 = (h - ch) * 0.28
         else:
-            z = 1.04 + 0.02 * (0.5 - 0.5 * math.cos(math.pi * prog))
+            z = 1.00 + 0.015 * (0.5 - 0.5 * math.cos(math.pi * prog))
             cw, ch = w / z, h / z
             x0 = (w - cw) * 0.50
             y0 = (h - ch) * 0.42
@@ -470,9 +470,14 @@ def draw_overlays_rgb(
     if itv_raw and not itv_tag:
         itv_tag = "KEY UPDATE"
     if itv_tag and 0.45 <= elapsed <= 8.5:
-        f_b = _get_overlay_font(20, bold=True)
-        tag_u = itv_tag.upper()[:28]
+        sz_itv = 20
+        f_b = _get_overlay_font(sz_itv, bold=True)
+        tag_u = itv_tag.upper()[:34]
         tw_t = d.textbbox((0, 0), tag_u, font=f_b)[2]
+        while 168 + tw_t + 36 > 760 and sz_itv > 14:
+            sz_itv -= 1
+            f_b = _get_overlay_font(sz_itv, bold=True)
+            tw_t = d.textbbox((0, 0), tag_u, font=f_b)[2]
         total_pw = max(380, 168 + tw_t + 36)
         sp = _slide_progress(elapsed, 0.45, 8.5, 0.35)
         slide_ox = int((1.0 - sp) * -(total_pw + 60))
@@ -1182,14 +1187,18 @@ def _build_ffmpeg_mix_cmd(
                 p_count += 1
 
     v_filter = ""
+    has_lipsync_scene = any(s.get("is_lipsync") for s in (scenes or []))
+    grain_prefix = "noise=alls=3:allf=t+u," if has_lipsync_scene else ""
     if args.ass and os.path.exists(args.ass):
         ass_esc = os.path.abspath(args.ass).replace("\\", "/").replace(":", "\\:")
         fonts_dir = os.path.join(HERE, "assets", "fonts")
         if os.path.isdir(fonts_dir):
             fonts_esc = os.path.abspath(fonts_dir).replace("\\", "/").replace(":", "\\:")
-            v_filter = f"[0:v:0]subtitles=filename='{ass_esc}':fontsdir='{fonts_esc}'[vout]"
+            v_filter = f"[0:v:0]{grain_prefix}subtitles=filename='{ass_esc}':fontsdir='{fonts_esc}'[vout]"
         else:
-            v_filter = f"[0:v:0]subtitles=filename='{ass_esc}'[vout]"
+            v_filter = f"[0:v:0]{grain_prefix}subtitles=filename='{ass_esc}'[vout]"
+    elif grain_prefix:
+        v_filter = f"[0:v:0]{grain_prefix.rstrip(',')}[vout]"
 
     if len(mix_labels) > 1:
         filter_parts.append(

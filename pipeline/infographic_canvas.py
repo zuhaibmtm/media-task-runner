@@ -1268,16 +1268,18 @@ def render_behind_host_studio_neon(
     lx = lx0 + max(0, (l_max_w - int(24 * s) - lw) // 2) + slide_off
     ly = int(h * 0.30)
 
-    # Right Wing: "TECHIE TAMIL" in electric cyan/white neon (slides right out from behind host)
+    # Right Wing: "TECHIE TAMIL" in electric cyan/white neon (shifted +30px right away from host hair)
     r_clean = "\n".join(ln.strip() for ln in str(right_label or "TECHIE\nTAMIL").split("\n") if ln.strip())
     f_right, r_fit = _fit_text_wrapped(
-        td, r_clean.replace("\n", " "), r_max_w - int(48 * s), int(102 * s),
-        min_size=max(22, int(34 * s)), max_lines=2, bold=True,
+        td, r_clean.replace("\n", " "), max(120, r_max_w - int(76 * s)), int(98 * s),
+        min_size=max(22, int(32 * s)), max_lines=2, bold=True,
     )
     r_draw = "\n".join(r_fit)
     br = td.multiline_textbbox((0, 0), r_draw, font=f_right, spacing=int(10 * s))
     rw = br[2] - br[0]
-    rx = rx0 + int(24 * s) + max(0, (r_max_w - int(24 * s) - rw) // 2) - slide_off
+    rx_floor = rx0 + int(52 * s)
+    rx = min(w - int(72 * s) - rw, rx_floor + max(0, (rx1 - rx_floor - rw) // 2)) - slide_off
+    rx = max(rx_floor, rx)
     ry = int(h * 0.30)
 
     # Soft studio-wall neon bloom (blurred)
