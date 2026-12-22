@@ -5298,15 +5298,20 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 or STORY_BEATS.get(content_type, STORY_BEATS["general"])[0]
             )
         itv_tag = _clean_stamp(raw_itv, 0, content_type)[:24] or STORY_BEATS.get(content_type, STORY_BEATS["general"])[0]
-        # Keep IN THIS VIDEO pill number consistent with cold-open spoken number (e.g. 700 vs 750)
+        # Keep IN THIS VIDEO pill number consistent with cold-open hook number (ignoring opening date dateline e.g. 21, 2026)
         if aligned_story_words:
             _co_nums = []
+            _prev_w = ""
+            _month_re = re.compile(r"(?:ஜனவரி|பெப்ரவரி|மார்ச்|ஏப்ரல்|மே|ஜூன்|ஜூலை|ஆகஸ்ட்|செப்டம்பர்|அக்டோபர்|நவம்பர்|டிசம்பர்|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", re.IGNORECASE)
             for _st_c, _et_c, _w_c in aligned_story_words[:45]:
                 if float(_st_c) > 12.0:
                     break
-                for _nm in re.findall(r"\b(\d{2,4})\b", str(_w_c or "")):
-                    if _nm not in _co_nums:
-                        _co_nums.append(_nm)
+                _ws = str(_w_c or "").strip()
+                if float(_st_c) >= 2.2 and not _month_re.search(_prev_w):
+                    for _nm in re.findall(r"\b(\d{2,4})\b", _ws):
+                        if not re.match(r"^202\d$", _nm) and _nm not in _co_nums:
+                            _co_nums.append(_nm)
+                _prev_w = _ws
             _pill_num = re.search(r"\b(\d{2,4})\b", itv_tag)
             if _pill_num and _co_nums and _pill_num.group(1) not in _co_nums:
                 itv_tag = itv_tag.replace(_pill_num.group(1), _co_nums[0], 1)
