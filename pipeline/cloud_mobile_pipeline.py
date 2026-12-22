@@ -477,14 +477,16 @@ LANGUAGE & TONE:
 - SUBTLE TTS EXPRESSION TAGS: Sparingly insert 1–2 subtle Gemini TTS pacing cues per paragraph at hooks, twists, or dramatic reveals using ONLY <short pause>, <long pause>, or <breath> (e.g. "இனிமே 10 வருஷம் வெயிட் பண்ணனும். <short pause> ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு."). NEVER use square brackets [...] or tone words like [serious] or <serious>.
 - NUMBER CONSISTENCY: Double-check all currency figures, percentages, and dates so old figures (e.g. £180) and new figures (e.g. £150) are never swapped, contradicted, or duplicated across the script or fact_callouts.
 
-STRICT RULES FOR 'scenes' (6 TO 8 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER MATCHING THE TOPIC BEATS), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY MATCHING 'scenes' LENGTH):
+STRICT RULES FOR 'scenes' (DEFAULT TO 8 DISTINCT SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER, NEVER REPEATING THE SAME SHOT), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY 8 MATCHING ITEMS):
 1. ZERO AI ANIMATED / CARTOON CHARACTERS: NEVER use '3D animated', 'cartoon', 'illustrated', or 'CGI character'. Every single prompt MUST be 100% photorealistic live-action cinema footage.
 1b. GOOGLE FLOW POLICY-SAFE VISUALS: NEVER name real living people or politicians (e.g., never write 'Keir Starmer', 'Vladimir Putin', 'Andy Burnham', 'Donald Trump', 'Elon Musk'—use generic descriptions like 'a senior British leader in a dark suit' or 'a city mayor at a podium'). NEVER use violence, weapon, crime, injury, hacker/attack, protest/riot, or extreme distress words (avoid 'attack', 'hack', 'hacker', 'weapon', 'blood', 'dead', 'kill', 'riot', 'protest', 'prison', 'shocked', 'crying'). Use safe documentary visuals (e.g., 'glowing red network alert screen in a modern operations room', 'concerned commuter checking a smartphone', 'quiet government building exterior').
-2. DYNAMIC TOPIC-MATCHED CHRONOLOGICAL ORDER (6 scenes for standard topics; 7 or 8 scenes when the script covers 7–8 distinct sub-topics/locations/items):
-   - Scene 1 (VIDEO 1): Matches Act 3 (The main event / data / announcement).
-   - Scene 2..N-2: Matches each distinct sub-topic, rule change, financial impact, or comparison in exact spoken order (1 dedicated scene per distinct topic so B-roll never spills into the wrong topic!).
-   - Scene N-1: Matches behind-the-scenes investigation / institutional impact.
-   - Scene N: Matches the final practical action plan / global alternatives.
+2. EVENLY SPACED 8-SCENE CHRONOLOGICAL COVERAGE (PREVENT REPETITIVE B-ROLL):
+   - Always generate **8 distinct scenes** spread evenly every ~35–45 seconds across the entire 5–6 minute script (never leave a 90+ second middle section covered by only 1 scene!).
+   - Split big acts into distinct visual angles/props (e.g. instead of 1 parking clip for 100s, split into: Scene 1 = ticket on windshield, Scene 2 = pay-and-display machine, Scene 3 = car park barrier/camera; never repeat the same subject or setting across two scenes).
+   - Scene 1 (VIDEO 1): Act 3 opening event / data / announcement.
+   - Scenes 2–6: Dedicated distinct sub-beats across the middle investigation, rule changes, and financial impact (each with unique visual subjects and zero readable fake AI text/headlines).
+   - Scene 7: Institutional response / behind-the-scenes / system angle.
+   - Scene 8: Practical action plan / future outlook.
 3. Each scene object in 'scenes' must have:
    - "stamp": Short uppercase English location/topic badge (e.g. "UK HOME OFFICE • VISA DATA 2024" or "POLICY CHANGE • DEPENDANT BAN")
    - "sync_keywords": Array of 4-6 EXACT Tamil and English words/numbers actually spoken in THAT scene's paragraph (e.g. ["பஸ்", "bus", "இலவசம்", "free", "Manchester"]) so the video timeline locks each B-roll clip to the exact spoken word timestamp.
@@ -493,7 +495,7 @@ STRICT RULES FOR 'scenes' (6 TO 8 SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER MAT
      "16:9 widescreen cinematic live-action footage, photorealistic, <specific lighting e.g. natural daylight / warm desk lamp lighting / dramatic overcast lighting>, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Specific live-action shot description>"
 4. "thumbnail_prompt": MUST be written for Google Flow using the creator's saved Unmasked Host character (NO face mask) with a DYNAMIC, TOPIC-MATCHED POSE (pointing left toward the headline, holding a topic prop like a passport/smartphone/laptop, shocked hands raised near head, skeptical arms-crossed 3/4 angle, warning stop-hand palm forward, or investigative hand-on-chin lean) in this EXACT Rimaz-style multi-line bilingual layout:
    "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Unmasked Host character (realistic expressive South Asian male creator with short dark hair, modern thin-framed glasses, neat trimmed beard, NO face mask, wearing a matte-black crew-neck t-shirt with THE ONE TECHIE TAMIL chest logo) on the right <SPECIFIC DYNAMIC POSE, BODY ANGLE, HAND GESTURE & EYE EXPRESSION>, multi-line bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" stacked on the left mixing numbers, English and Tamil with thick black outline and glowing white and yellow colors (highlight key number in a bright red badge/calendar icon), plus a bold red torn-paper banner at the bottom-left reading \"{thumbnail_tamil_hook}\" in crisp white/yellow Tamil text, realistic background featuring <topic-specific photorealistic landmarks/visuals and subtle glowing chart/icons>, high-contrast commercial thumbnail composition."
-5. "fact_callouts": Array of 6 to 8 short uppercase English data/number highlights (max 34 chars each) matching each entry in 'scenes' in exact order.
+5. "fact_callouts": Array of 8 short uppercase English data/number highlights (max 34 chars each) matching each entry in 'scenes' in exact order.
 
 Return ONLY valid JSON with keys:
 {
@@ -508,7 +510,7 @@ Return ONLY valid JSON with keys:
   "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "pinned_comment": "💬 உங்கள் கருத்து என்ன?\n\nA: <Clear Option A in Tamil + Tanglish>\nB: <Clear Option B in Tamil + Tanglish>\n\nகீழே A அல்லது B என்று கமெண்ட் பண்ணுங்க! 👇🔥",
   "content_type": "One of: crime | policy | tech | finance | geopolitics | science",
-  "fact_callouts": ["FACT 1 (chronological beat 1)", "FACT 2 (beat 2)", "FACT 3 (beat 3)", "FACT 4 (beat 4)", "FACT 5 (beat 5)", "FACT 6 (beat 6)"],
+  "fact_callouts": ["FACT 1 (beat 1)", "FACT 2 (beat 2)", "FACT 3 (beat 3)", "FACT 4 (beat 4)", "FACT 5 (beat 5)", "FACT 6 (beat 6)", "FACT 7 (beat 7)", "FACT 8 (beat 8)"],
   "cutout_entities": [
     { "keyword_ta": "<exact Tamil or English word as spoken in script_tamil, e.g. Shabana Mahmood, ட்ரம்ப், ஆப்பிள்>", "query": "<exact English Wikipedia/Wikimedia title, e.g. Shabana Mahmood, Donald Trump, Apple Inc.>", "kind": "person (for politicians/CEOs/people) or logo (for company/brand logos ONLY — NEVER buildings or ministries)" }
   ],
