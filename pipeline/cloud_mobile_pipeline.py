@@ -237,11 +237,14 @@ def fetch_grounded_video_summary(vid: str, video_title: str, author_name: str, t
         subject = f"Current Web News / Article:\n{web_context[:1000]}"
     else:
         subject = f"Topic: {topic_text}"
+    from datetime import datetime as _dt_now
+    today_str = _dt_now.now().strftime("%B %d, %Y")
     query_prompt = (
+        f"Current Date: {today_str}.\n"
         f"Conduct a deep investigative factual research breakdown on: {subject}.\n"
         f"Additional user context: {topic_text}\n\n"
         "Provide an exhaustive 700-word investigative research dossier covering:\n"
-        "1. EXACT TRIGGER EVENT & TIMELINE: Exact dates, official bodies (e.g., government departments, companies, regulators, committees, CEO/minister names), and session/announcement details.\n"
+        f"1. EXACT TRIGGER EVENT & TIMELINE: Exact dates, official bodies (e.g., government departments, companies, regulators, committees, CURRENT CEO/minister names as of {today_str} — verify via live Google Search and NEVER use outdated 2024/2025 officeholders), and session/announcement details.\n"
         "2. EXACT NUMBERS & THRESHOLDS: Real figures, statistics, currency (£/$/₹), impacted users/records, percentages, before-vs-after comparisons.\n"
         "3. KEY QUESTIONS ASKED & ANSWERS GIVEN: What specific questions, debates, or issues were raised, official statements given, and any notable contradictions or security gaps.\n"
         "4. WHO IS AFFECTED VS. EXEMPT: Specific user cohorts, impacted public services, customers, employees, or systems, and what remains unaffected/safe.\n"
@@ -541,9 +544,11 @@ Return ONLY valid JSON with keys:
   "script_tamil": "Full 9-paragraph conversational spoken Tamil script (950-1,300 words)..."
 }"""
 
-    user_content = f"USER TOPIC / INPUT:\n{topic_text}\n\n"
+    from datetime import datetime as _dt_cur
+    _cur_date_str = _dt_cur.now().strftime("%B %d, %Y")
+    user_content = f"CURRENT DATE: {_cur_date_str}\nUSER TOPIC / INPUT:\n{topic_text}\n\n"
     if ref_transcript:
-        user_content += f"REFERENCE CONTEXT / SCRAPED ARTICLE / TRANSCRIPT:\n{ref_transcript}\n\nCRITICAL INSTRUCTION: You MUST anchor your entire script, title, fact callouts, and visuals strictly in the specific facts, entities, incident, and theme of the USER TOPIC and REFERENCE CONTEXT above. Do NOT default to unrelated UK immigration or visa topics unless the input is explicitly about visas.\n"
+        user_content += f"REFERENCE CONTEXT / SCRAPED ARTICLE / TRANSCRIPT:\n{ref_transcript}\n\nCRITICAL INSTRUCTION: You MUST anchor your entire script, title, fact callouts, and visuals strictly in the specific facts, entities, incident, and CURRENT {_cur_date_str[:4]} officeholders from USER TOPIC and REFERENCE CONTEXT above (never fall back to outdated 2024 politicians like Yvette Cooper when a newer minister such as Shabana Mahmood holds the office). Do NOT default to unrelated UK immigration or visa topics unless the input is explicitly about visas.\n"
 
     last_err = None
 
@@ -5679,6 +5684,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
         # HARD MICRO-VISUALS ENFORCER: Guarantee NO B-roll or host beat stays > 7.0s without a rotating cut + graphic!
         paced_entries = []
+        broll_use_counts = {}
         rot_modes = ("big_stat", "neon_chart", "bar_compare", "key_bullets", "neon_box")
         rot_idx = 0
         cam_rot_idx = 0
@@ -5729,6 +5735,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 ent["host_graphic"] = _pick_rotating_graphic(cur_st, min(nxt_st, cur_st + 3.0), est_sc)
 
             paced_entries.append(ent)
+            _v_key = str(ent.get("video") or "")
+            if kind_e == "scene_video" and _v_key and "cloud_motion_clips" not in _v_key:
+                broll_use_counts[_v_key] = broll_use_counts.get(_v_key, 0) + 1
 
             # Split any B-roll (scene_video) longer than 7.0s into <= 5.2s B-roll + Host cuts (4.5s lipsync / 2.8s masked)
             _split_host_dur = 4.5 if lipsync_mode else 2.8
@@ -5752,6 +5761,11 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     )
                     cursor = round(cursor + _split_host_dur, 2)
                     if nxt_st - cursor >= _split_guard:
+                        # Hard cap: never show the same B-roll clip more than 3 times; switch to alternating Host Cam 1/2 instead
+                        if _v_key and "cloud_motion_clips" not in _v_key and broll_use_counts.get(_v_key, 0) >= 3:
+                            continue
+                        if _v_key and "cloud_motion_clips" not in _v_key:
+                            broll_use_counts[_v_key] = broll_use_counts.get(_v_key, 0) + 1
                         alt_crop = "tight" if (cam_rot_idx % 2 == 1) else "wide"
                         paced_entries.append(
                             {
