@@ -2400,7 +2400,7 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
     # Load 3.0s Vertical Studio Host opener: prefer rendered MuseTalk reel_hook.mp4 when available
     lipsync_reel_hook = os.path.join(OUT_DIR, "lipsync_clips", "reel_hook.mp4")
     reel_hook_is_lipsync = os.path.exists(lipsync_reel_hook)
-    unmasked_matte = os.path.join(HERE, "assets", "studio_host", "unmasked_host_studio_matte_1080p.mp4")
+    unmasked_matte = os.path.join(HERE, "assets", "studio_host", "unmasked_host_studio_cam2_matte_1080p.mp4")
     host_reel_mp4 = lipsync_reel_hook if reel_hook_is_lipsync else os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
     host_reel_m1 = unmasked_matte if (reel_hook_is_lipsync and os.path.exists(unmasked_matte)) else os.path.join(HERE, "assets", "studio_host", "masked_host_studio_matte_1080p.mp4")
     host_reel_cam2_mp4 = "" if reel_hook_is_lipsync else os.path.join(HERE, "assets", "studio_host", "masked_host_studio_cam2_1080p.mp4")
@@ -5252,20 +5252,13 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
         disc_vid_rel = "pipeline/assets/studio_host/disclaimer_intro_1080p.mp4"
         if lipsync_mode:
-            _uh_c1 = (
-                "pipeline/assets/studio_host/unmasked_host_studio_1080p.mp4",
-                "pipeline/assets/studio_host/unmasked_host_studio_matte_1080p.mp4",
-                "pipeline/assets/studio_host/unmasked_host_poster.jpg",
-            )
             _uh_c2 = (
                 "pipeline/assets/studio_host/unmasked_host_studio_cam2_1080p.mp4",
                 "pipeline/assets/studio_host/unmasked_host_studio_cam2_matte_1080p.mp4",
                 "pipeline/assets/studio_host/unmasked_host_cam2_poster.jpg",
             )
-            if not os.path.exists(os.path.join(ROOT, _uh_c2[0])):
-                _uh_c2 = _uh_c1
-            host_cam_rel_map = {1: _uh_c1, 2: _uh_c2, 3: _uh_c1, 4: _uh_c2}
-            available_cams = [1, 2] if os.path.exists(os.path.join(ROOT, _uh_c2[0])) else [1]
+            host_cam_rel_map = {1: _uh_c2, 2: _uh_c2, 3: _uh_c2, 4: _uh_c2}
+            available_cams = [2]
         else:
             host_cam_rel_map = {
                 1: (
