@@ -15,8 +15,11 @@ jobs:
   # STAGE 1: When you create an Issue (or comment "/draft") from GitHub Mobile -> Draft Tamil Script & Reply
   draft_script:
     if: >-
-      github.event_name == 'issues' ||
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/draft'))
+      github.actor == 'zuhaibmtm' &&
+      (
+        github.event_name == 'issues' ||
+        (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/draft'))
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -49,6 +52,7 @@ jobs:
   # STAGE 2 - JOB 1: Render 1080p Storyboard Video & Custom Thumbnail (Parallel with Job 2)
   render_full_video:
     if: >-
+      github.actor == 'zuhaibmtm' &&
       github.event_name == 'issue_comment' &&
       !contains(github.event.comment.body, '_lipsync') &&
       (contains(github.event.comment.body, '/approve') || contains(github.event.comment.body, '/render') || contains(github.event.comment.body, '/preview'))
@@ -165,6 +169,7 @@ jobs:
   # STAGE 2 - JOB 2: Render 9:16 Companion Reel / Short with Knox Voiceover (Parallel with Job 1)
   render_reel:
     if: >-
+      github.actor == 'zuhaibmtm' &&
       github.event_name == 'issue_comment' &&
       !contains(github.event.comment.body, '_lipsync') &&
       (contains(github.event.comment.body, '/approve') || (contains(github.event.comment.body, '/render') && !contains(github.event.comment.body, '/render_full')))
@@ -255,6 +260,7 @@ jobs:
     needs: [render_full_video, render_reel]
     if: >-
       always() &&
+      github.actor == 'zuhaibmtm' &&
       github.event_name == 'issue_comment' &&
       needs.render_full_video.result == 'success' &&
       (contains(github.event.comment.body, '/render') || contains(github.event.comment.body, '/preview')) &&
@@ -284,6 +290,7 @@ jobs:
     needs: [render_full_video, render_reel, render_full_lipsync, render_reel_lipsync]
     if: >-
       always() &&
+      github.actor == 'zuhaibmtm' &&
       github.event_name == 'issue_comment' &&
       (
         (contains(github.event.comment.body, '/approve') &&
@@ -380,6 +387,7 @@ jobs:
   # UNMASKED LIP-SYNC STAGE 2A: Comment "/lipsync" -> Generate Enceladus Voiceover, Slice Host Segments, Upload Release Bundle
   prep_lipsync:
     if: >-
+      github.actor == 'zuhaibmtm' &&
       github.event_name == 'issue_comment' &&
       contains(github.event.comment.body, '/lipsync')
     runs-on: ubuntu-latest
@@ -446,6 +454,7 @@ jobs:
   # UNMASKED LIP-SYNC STAGE 2C (JOB 1): Final 1080p Render using Colab Lip-Sync Clips
   render_full_lipsync:
     if: >-
+      github.actor == 'zuhaibmtm' &&
       github.event_name == 'issue_comment' &&
       (contains(github.event.comment.body, '/render_lipsync') || contains(github.event.comment.body, '/preview_lipsync'))
     runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
@@ -552,6 +561,7 @@ jobs:
   # UNMASKED LIP-SYNC STAGE 2C (JOB 2): Parallel 9:16 Reel/Short Render (with 3s Lip-Synced Opener)
   render_reel_lipsync:
     if: >-
+      github.actor == 'zuhaibmtm' &&
       github.event_name == 'issue_comment' &&
       (contains(github.event.comment.body, '/render_lipsync') || contains(github.event.comment.body, '/preview_lipsync'))
     runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
@@ -628,6 +638,7 @@ jobs:
     needs: [render_full_lipsync, render_reel_lipsync]
     if: >-
       always() &&
+      github.actor == 'zuhaibmtm' &&
       github.event_name == 'issue_comment' &&
       needs.render_full_lipsync.result == 'success' &&
       contains(github.event.comment.body, '/preview_lipsync')
@@ -650,6 +661,7 @@ jobs:
   # ZERO-ARTIFACT BYPASS: When artifact storage quota is locked (6-12h), comment "/direct" to render + upload in 1 job (0 MB artifacts)
   direct_publish:
     if: >-
+      github.actor == 'zuhaibmtm' &&
       github.event_name == 'issue_comment' &&
       contains(github.event.comment.body, '/direct')
     runs-on: ${{ vars.PIPELINE_RUNNER || 'ubuntu-latest' }}
