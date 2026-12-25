@@ -762,6 +762,104 @@ def _build_serrated_stamp_frame(pip_w: int, pip_h: int, border: int = 20, tooth_
     return frame, outer_mask
 
 
+def _load_looped_media(media_path: str, duration: float, size: Tuple[int, int]) -> VideoClip:
+    """Load an image or video, loop/trim to ``duration``, and resize to ``size``."""
+    ext = os.path.splitext(media_path)[1].lower()
+    if ext in {".png", ".jpg", ".jpeg", ".webp"}:
+        src = Image.open(media_path).convert("RGB").resize(size, Image.Resampling.LANCZOS)
+        return ImageClip(np.array(src)).with_duration(duration)
+    raw_vid = VideoFileClip(media_path).without_audio()
+    if raw_vid.duration < duration:
+        from moviepy import concatenate_videoclips
+        loops = int(np.ceil(duration / max(0.1, raw_vid.duration)))
+        raw_vid = concatenate_videoclips([raw_vid] * loops)
+    return raw_vid.subclipped(0, duration).resized(size)
+
+
+def _corner_xy(corner: str, w: int, h: int, theme: BlueprintTheme, bottom_pad: int = 175) -> Tuple[int, int]:
+    if corner == "bottom_left":
+        return 46, theme.height - h - bottom_pad
+    if corner == "top_right":
+        return theme.width - w - 46, 46
+    if corner == "top_left":
+        return 46, 46
+    return theme.width - w - 46, theme.height - h - bottom_pad
+
+
+def presenter_pip(
+    base_clip: VideoClip,
+    presenter_path: str,
+    style: str = "cutout",
+    matte_path: Optional[str] = None,
+    corner: str = "bottom_right",
+    angle: float = -4.0,
+    pip_size: Optional[Tuple[int, int]] = None,
+    theme: BlueprintTheme = BlueprintTheme(),
+) -> VideoClip:
+    """Overlay the MuseTalk presenter clip in ``cutout``, ``glass_card``, ``circle_badge``, or ``stamp`` style."""
+    mode = (style or "cutout").lower()
+    if mode == "cutout" and matte_path and os.path.exists(matte_path):
+        cw, ch = pip_size or (460, 259)
+        pres = _load_looped_media(presenter_path, base_clip.duration, (cw, ch))
+        matte = _load_looped_media(matte_path, base_clip.duration, (cw, ch)).to_mask()
+        px, py = _corner_xy(corner, cw, ch, theme, bottom_pad=168)
+        masked = pres.with_mask(matte).with_position((px, py))
+        return CompositeVideoClip([base_clip, masked], size=(theme.width, theme.height)).with_duration(base_clip.duration)
+
+    if mode == "glass_card" or (mode == "cutout" and not (matte_path and os.path.exists(matte_path))):
+        cw, ch = pip_size or (340, 230)
+        border = 8
+        tw, th = cw + border * 2, ch + border * 2
+        frame = Image.new("RGBA", (tw + 24, th + 24), (0, 0, 0, 0))
+        _draw_shadow_round_rect(frame, [12, 8, 12 + tw, 8 + th], radius=24, fill=(9, 23, 40, 240), shadow_offset=(0, 8), shadow_blur=14)
+        ImageDraw.Draw(frame).rounded_rectangle([12, 8, 12 + tw, 8 + th], radius=24, outline=theme.yellow_accent, width=3)
+        px, py = _corner_xy(corner, tw, th, theme, bottom_pad=175)
+        frame_clip = ImageClip(np.array(frame), transparent=True).with_duration(base_clip.duration).with_position((px - 12, py - 8))
+        pres = _load_looped_media(presenter_path, base_clip.duration, (cw, ch))
+        inner_mask = Image.new("L", (cw, ch), 0)
+        ImageDraw.Draw(inner_mask).rounded_rectangle([0, 0, cw, ch], radius=18, fill=255)
+        mask_clip = ImageClip(np.array(inner_mask) / 255.0, is_mask=True).with_duration(base_clip.duration)
+        pres = pres.with_mask(mask_clip).with_position((px + border, py + border))
+        return CompositeVideoClip([base_clip, frame_clip, pres], size=(theme.width, theme.height)).with_duration(base_clip.duration)
+
+    if mode == "circle_badge":
+        d_size = (pip_size[0] if pip_size else 260)
+        border = 8
+        tw = d_size + border * 2
+        ring = Image.new("RGBA", (tw + 24, tw + 24), (0, 0, 0, 0))
+        sh = Image.new("RGBA", ring.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sh).ellipse([14, 16, 14 + tw, 16 + tw], fill=(0, 0, 0, 140))
+        ring.alpha_composite(sh.filter(ImageFilter.GaussianBlur(12)))
+        ImageDraw.Draw(ring).ellipse([12, 8, 12 + tw, 8 + tw], fill=(9, 23, 40, 255), outline=theme.yellow_accent, width=5)
+        px, py = _corner_xy(corner, tw, tw, theme, bottom_pad=175)
+        ring_clip = ImageClip(np.array(ring), transparent=True).with_duration(base_clip.duration).with_position((px - 12, py - 8))
+        pres = _load_looped_media(presenter_path, base_clip.duration, (int(d_size * 1.35), d_size))
+        crop_x = (pres.w - d_size) // 2
+        pres = pres.cropped(x1=crop_x, y1=0, x2=crop_x + d_size, y2=d_size)
+        cmask = Image.new("L", (d_size, d_size), 0)
+        ImageDraw.Draw(cmask).ellipse([0, 0, d_size, d_size], fill=255)
+        pres = pres.with_mask(ImageClip(np.array(cmask) / 255.0, is_mask=True).with_duration(base_clip.duration)).with_position((px + border, py + border))
+        return CompositeVideoClip([base_clip, ring_clip, pres], size=(theme.width, theme.height)).with_duration(base_clip.duration)
+
+    # Default: "stamp"
+    pip_w, pip_h = pip_size or (330, 240)
+    border = 20
+    stamp_frame, _ = _build_serrated_stamp_frame(pip_w, pip_h, border=border)
+    rot_frame = stamp_frame.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
+    rw, rh = rot_frame.size
+    shadow = Image.new("RGBA", (rw + 24, rh + 24), (0, 0, 0, 0))
+    shadow.paste((0, 0, 0, 150), (14, 18), rot_frame.getchannel("A"))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(12))
+    px, py = _corner_xy(corner, rw, rh, theme, bottom_pad=175)
+
+    pres_clip = _load_looped_media(presenter_path, base_clip.duration, (pip_w, pip_h))
+    rot_pres = pres_clip.rotated(angle)
+    shadow_clip = ImageClip(np.array(shadow), transparent=True).with_duration(base_clip.duration).with_position((px - 6, py - 6))
+    frame_clip = ImageClip(np.array(rot_frame), transparent=True).with_duration(base_clip.duration).with_position((px, py))
+    rot_pres = rot_pres.with_position((px + (rw - rot_pres.w) // 2, py + (rh - rot_pres.h) // 2))
+    return CompositeVideoClip([base_clip, shadow_clip, frame_clip, rot_pres], size=(theme.width, theme.height)).with_duration(base_clip.duration)
+
+
 def stamp_pip(
     base_clip: VideoClip,
     presenter_path: str,
@@ -771,47 +869,12 @@ def stamp_pip(
     theme: BlueprintTheme = BlueprintTheme(),
 ) -> VideoClip:
     """Overlay a MuseTalk presenter clip inside a tilted serrated postage-stamp border."""
-    pip_w, pip_h = pip_size
-    border = 20
-    stamp_frame, _ = _build_serrated_stamp_frame(pip_w, pip_h, border=border)
-
-    # Pre-render tilted stamp frame + soft drop shadow as a static RGBA layer
-    rot_frame = stamp_frame.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
-    rw, rh = rot_frame.size
-    shadow = Image.new("RGBA", (rw + 24, rh + 24), (0, 0, 0, 0))
-    shadow.paste((0, 0, 0, 150), (14, 18), rot_frame.getchannel("A"))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(12))
-
-    if corner == "bottom_left":
-        px, py = 46, theme.height - rh - 175
-    elif corner == "top_right":
-        px, py = theme.width - rw - 46, 46
-    elif corner == "top_left":
-        px, py = 46, 46
-    else:  # bottom_right (clears bottom subtitle bar)
-        px, py = theme.width - rw - 46, theme.height - rh - 175
-
-    # Load presenter video (or static image fallback) and loop/trim to base_clip duration
-    ext = os.path.splitext(presenter_path)[1].lower()
-    if ext in {".png", ".jpg", ".jpeg", ".webp"}:
-        src = Image.open(presenter_path).convert("RGB").resize((pip_w, pip_h), Image.Resampling.LANCZOS)
-        pres_clip = ImageClip(np.array(src)).with_duration(base_clip.duration)
-    else:
-        raw_vid = VideoFileClip(presenter_path).without_audio()
-        if raw_vid.duration < base_clip.duration:
-            loops = int(np.ceil(base_clip.duration / max(0.1, raw_vid.duration)))
-            from moviepy import concatenate_videoclips
-            raw_vid = concatenate_videoclips([raw_vid] * loops)
-        pres_clip = raw_vid.subclipped(0, base_clip.duration).resized((pip_w, pip_h))
-
-    # Build a static tilted white frame + shadow composite and place rotated presenter inside
-    rot_pres = pres_clip.rotated(angle)
-    shadow_clip = ImageClip(np.array(shadow), transparent=True).with_duration(base_clip.duration).with_position((px - 6, py - 6))
-    frame_clip = ImageClip(np.array(rot_frame), transparent=True).with_duration(base_clip.duration).with_position((px, py))
-
-    # Center rotated presenter clip inside rotated stamp frame
-    pres_x = px + (rw - rot_pres.w) // 2
-    pres_y = py + (rh - rot_pres.h) // 2
-    rot_pres = rot_pres.with_position((pres_x, pres_y))
-
-    return CompositeVideoClip([base_clip, shadow_clip, frame_clip, rot_pres], size=(theme.width, theme.height)).with_duration(base_clip.duration)
+    return presenter_pip(
+        base_clip,
+        presenter_path,
+        style="stamp",
+        corner=corner,
+        angle=angle,
+        pip_size=pip_size,
+        theme=theme,
+    )

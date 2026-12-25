@@ -12,6 +12,7 @@ from src.explainer_cards import (
     comparison_cards,
     document_stamp,
     extract_whisper_timestamps,
+    presenter_pip,
     resolve_tamil_font,
     stamp_pip,
 )
@@ -28,6 +29,7 @@ __all__ = [
     "comparison_cards",
     "document_stamp",
     "extract_whisper_timestamps",
+    "presenter_pip",
     "resolve_tamil_font",
     "stamp_pip",
 ]

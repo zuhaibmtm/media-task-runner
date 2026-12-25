@@ -16,6 +16,7 @@ from src.explainer_cards import (
     checklist_stack,
     comparison_cards,
     document_stamp,
+    presenter_pip,
     resolve_cue_times,
     resolve_tamil_font,
     stamp_pip,
@@ -23,6 +24,7 @@ from src.explainer_cards import (
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CAM2_VIDEO = os.path.join(REPO_ROOT, "pipeline", "assets", "studio_host", "unmasked_host_studio_cam2_1080p.mp4")
+CAM2_MATTE = os.path.join(REPO_ROOT, "pipeline", "assets", "studio_host", "unmasked_host_studio_cam2_matte_1080p.mp4")
 CAM2_POSTER = os.path.join(REPO_ROOT, "pipeline", "assets", "studio_host", "unmasked_host_cam2_poster.jpg")
 
 
@@ -105,6 +107,17 @@ class TestExplainerCards(unittest.TestCase):
         self.assertEqual(before_stamp.shape, (1080, 1920, 3))
         self.assertFalse(np.array_equal(before_stamp, after_stamp))
         clip.close()
+
+    def test_presenter_pip_styles(self):
+        cards = [ComparisonCardData("பிழைகள்", "பழைய விதி", "£100", "புதிய விதி", "£20", time=0.1)]
+        base = comparison_cards(cards, duration=1.5, theme=self.theme)
+        presenter = CAM2_VIDEO if os.path.exists(CAM2_VIDEO) else CAM2_POSTER
+        for style in ("cutout", "glass_card", "circle_badge"):
+            pip = presenter_pip(base, presenter, style=style, matte_path=CAM2_MATTE, theme=self.theme)
+            frame = pip.get_frame(0.8)
+            self.assertEqual(frame.shape, (1080, 1920, 3))
+            pip.close()
+        base.close()
 
 
 if __name__ == "__main__":
