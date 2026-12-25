@@ -878,3 +878,81 @@ def stamp_pip(
         pip_size=pip_size,
         theme=theme,
     )
+
+
+def render_explainer_slot_mp4(
+    out_mp4: str,
+    slot_kind: str,
+    title: str,
+    duration: float,
+    presenter_path: Optional[str] = None,
+    matte_path: Optional[str] = None,
+    checklist_items: Optional[Sequence[ChecklistItem]] = None,
+    comparison_items: Optional[Sequence[ComparisonCardData]] = None,
+    doc_header: str = "",
+    doc_fields: Optional[Sequence[DocumentField]] = None,
+    stamp_text: str = "",
+    whisper_words: Optional[Sequence[Union[WhisperWord, dict]]] = None,
+    subtitle: str = "",
+    theme: BlueprintTheme = BlueprintTheme(fps=24),
+) -> str:
+    """Render an explainer card template (+ transparent presenter cutout) to an MP4 file."""
+    os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
+    dur = max(2.5, float(duration))
+    kind = (slot_kind or "checklist").lower()
+
+    if kind == "comparison" and comparison_items:
+        clip = comparison_cards(
+            comparison_items,
+            duration=dur,
+            title=title,
+            subtitle=subtitle,
+            whisper_words=whisper_words,
+            theme=theme,
+        )
+    elif kind == "document" and doc_fields:
+        clip = document_stamp(
+            doc_header=doc_header or title,
+            fields=doc_fields,
+            stamp_text=stamp_text or "முக்கியம்!",
+            duration=dur,
+            title=title,
+            subtitle=subtitle,
+            whisper_words=whisper_words,
+            theme=theme,
+        )
+    else:
+        items = list(checklist_items or [])
+        clip = checklist_stack(
+            items,
+            duration=dur,
+            title=title,
+            subtitle=subtitle,
+            whisper_words=whisper_words,
+            theme=theme,
+        )
+
+    final_clip = clip
+    if presenter_path and os.path.exists(presenter_path):
+        final_clip = presenter_pip(
+            clip,
+            presenter_path,
+            style="cutout",
+            matte_path=matte_path,
+            corner="bottom_right",
+            theme=theme,
+        )
+
+    final_clip.write_videofile(
+        out_mp4,
+        fps=theme.fps,
+        codec="libx264",
+        audio=False,
+        preset="veryfast",
+        ffmpeg_params=["-pix_fmt", "yuv420p"],
+        logger=None,
+    )
+    final_clip.close()
+    if final_clip is not clip:
+        clip.close()
+    return out_mp4

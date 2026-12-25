@@ -98,7 +98,7 @@ jobs:
 
       - name: Install Python & HyperFrames dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim moviepy
           if [ ! -d "pipeline/motion_templates/node_modules/hyperframes" ]; then
             npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
           fi
@@ -215,7 +215,7 @@ jobs:
 
       - name: Install Python & HyperFrames dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim moviepy
           if [ ! -d "pipeline/motion_templates/node_modules/hyperframes" ]; then
             npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
           fi
@@ -498,7 +498,7 @@ jobs:
 
       - name: Install Python & HyperFrames dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim moviepy
           if [ ! -d "pipeline/motion_templates/node_modules/hyperframes" ]; then
             npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
           fi
@@ -705,7 +705,7 @@ jobs:
 
       - name: Install Python & HyperFrames dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim moviepy
           if [ ! -d "pipeline/motion_templates/node_modules/hyperframes" ]; then
             npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
           fi

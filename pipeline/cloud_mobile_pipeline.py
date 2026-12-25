@@ -5812,6 +5812,143 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 e["chapter_num"] = _ch_idx
                 e["chapter_total"] = max(1, _ch_total)
 
+        # Tamil Motion Explainer Cards (Pillow + MoviePy + HarfBuzz Nirmala):
+        # Replaces repeated B-roll slots (>=4.0s) with animated checklist_stack, comparison_cards,
+        # or document_stamp + transparent Cam 2 presenter cutout synced to aligned_story_words.
+        if (
+            os.environ.get("PREVIEW_MODE", "").strip() != "1"
+            and not prep_only
+            and os.environ.get("ENABLE_EXPLAINER_CARDS", "1").strip() == "1"
+            and aligned_story_words
+        ):
+            try:
+                if ROOT not in sys.path:
+                    sys.path.insert(0, ROOT)
+                from src.explainer_cards import (
+                    ChecklistItem,
+                    ComparisonCardData,
+                    DocumentField,
+                    WhisperWord,
+                    render_explainer_slot_mp4,
+                )
+
+                _pres_cam2 = os.path.join(ROOT, "pipeline", "assets", "studio_host", "unmasked_host_studio_cam2_1080p.mp4")
+                _matte_cam2 = os.path.join(ROOT, "pipeline", "assets", "studio_host", "unmasked_host_studio_cam2_matte_1080p.mp4")
+                _seen_vids_ec = set()
+                _ec_slots = []
+                for idx_e, ent in enumerate(scene_entries):
+                    if ent.get("kind") != "scene_video":
+                        continue
+                    v_p = str(ent.get("video") or "")
+                    if not v_p or "cloud_motion_clips" in v_p:
+                        continue
+                    nxt_e = float(scene_entries[idx_e + 1]["start"]) if idx_e + 1 < len(scene_entries) else total_dur
+                    if v_p in _seen_vids_ec and (nxt_e - float(ent["start"])) >= 4.0 and not ent.get("stamp"):
+                        _ec_slots.append((idx_e, float(ent["start"]), nxt_e))
+                    _seen_vids_ec.add(v_p)
+
+                _ec_used = 0
+                _used_ec_kinds = set()
+                for slot_idx, slot_st, slot_en in _ec_slots:
+                    if _ec_used >= 3:
+                        break
+                    slot_dur = max(3.0, slot_en - slot_st)
+                    lo_w = max(0.0, slot_st - speech_delay - 2.0)
+                    hi_w = max(lo_w + 2.0, slot_en - speech_delay + 2.0)
+                    local_words = [
+                        WhisperWord(str(w or "").strip(".,!?()[]"), max(0.0, float(st_w) - (slot_st - speech_delay)), max(0.1, float(et_w) - (slot_st - speech_delay)))
+                        for st_w, et_w, w in aligned_story_words
+                        if lo_w <= float(st_w) <= hi_w and str(w or "").strip()
+                    ]
+                    local_txt = " ".join(w.word for w in local_words)
+                    est_sc = min(n_scenes - 1, max(0, int((slot_st / max(1.0, total_dur)) * n_scenes)))
+                    sc_stamp = (raw_scenes[est_sc].get("stamp", "") if est_sc < len(raw_scenes) else "").split("•")[-1].strip()
+                    card_title = sc_stamp or "முக்கிய விவரம்"
+                    callout = str(fact_callouts[est_sc] if est_sc < len(fact_callouts) else "").strip()
+
+                    # Extract numeric/currency facts in this window for comparison/document/checklist
+                    nums_found = []
+                    for m_n in re.finditer(r"([£$€₹]\s*\d[\d,\.]*|\b\d[\d,\.]*%|\b\d[\d,\.]*\s*(?:வருஷ\S*|ஆண்டு\S*|year\S*|பவுண்ட்\S*))", local_txt, re.IGNORECASE):
+                        val = m_n.group(1).strip()
+                        if val and val not in nums_found:
+                            nums_found.append(val)
+
+                    ec_rel = f"output/cloud_motion_clips/explainer_card_{_ec_used + 1:02d}.mp4"
+                    ec_abs = os.path.join(ROOT, ec_rel)
+
+                    if len(nums_found) >= 2 and "comparison" not in _used_ec_kinds:
+                        _used_ec_kinds.add("comparison")
+                        old_lbl = str(meta_payload.get("old_label") or "பழைய விதி")
+                        new_lbl = str(meta_payload.get("new_label") or "புதிய விதி")
+                        comp_items = [
+                            ComparisonCardData(
+                                title=callout or card_title,
+                                left_badge=old_lbl,
+                                left_value=nums_found[0],
+                                right_badge=new_lbl,
+                                right_value=nums_found[1],
+                                delta_badge="மாற்றம்",
+                                trigger=nums_found[0],
+                            )
+                        ]
+                        render_explainer_slot_mp4(
+                            ec_abs,
+                            slot_kind="comparison",
+                            title=card_title,
+                            duration=slot_dur,
+                            presenter_path=_pres_cam2,
+                            matte_path=_matte_cam2,
+                            comparison_items=comp_items,
+                            whisper_words=local_words,
+                        )
+                    elif "document" not in _used_ec_kinds and any(k in local_txt.lower() for k in ("rule", "policy", "report", "visa", "fine", "விதி", "அறிக்கை", "அபராதம்", "சட்டம்")):
+                        _used_ec_kinds.add("document")
+                        fields = [
+                            DocumentField("முக்கிய தலைப்பு", card_title, time=0.2),
+                            DocumentField("அறிவிப்பு விவரம்", callout or (local_txt[:48] + ("…" if len(local_txt) > 48 else "")), time=max(0.6, slot_dur * 0.25)),
+                            DocumentField("குறிப்பிடப்பட்ட எண்", nums_found[0] if nums_found else "புதிய நடைமுறை", time=max(1.0, slot_dur * 0.5)),
+                        ]
+                        render_explainer_slot_mp4(
+                            ec_abs,
+                            slot_kind="document",
+                            title="அதிகாரப்பூர்வ அறிவிப்பு விவரம்",
+                            duration=slot_dur,
+                            presenter_path=_pres_cam2,
+                            matte_path=_matte_cam2,
+                            doc_header=card_title,
+                            doc_fields=fields,
+                            stamp_text=(nums_found[0] if nums_found else "முக்கியம்!"),
+                            whisper_words=local_words,
+                        )
+                    else:
+                        _used_ec_kinds.add("checklist")
+                        phrases = [p.strip() for p in re.split(r"[,\.!?]+", local_txt) if len(p.strip()) >= 6][:3]
+                        if not phrases:
+                            phrases = [callout or card_title]
+                        icons = ("pound", "clock", "shield", "check")
+                        ck_items = [
+                            ChecklistItem(ph[:52], icon=icons[k % len(icons)], time=round(0.2 + k * min(1.0, (slot_dur - 0.8) / max(1, len(phrases))), 2))
+                            for k, ph in enumerate(phrases)
+                        ]
+                        render_explainer_slot_mp4(
+                            ec_abs,
+                            slot_kind="checklist",
+                            title=card_title,
+                            duration=slot_dur,
+                            presenter_path=_pres_cam2,
+                            matte_path=_matte_cam2,
+                            checklist_items=ck_items,
+                            whisper_words=local_words,
+                        )
+
+                    if os.path.exists(ec_abs):
+                        _ec_used += 1
+                        scene_entries[slot_idx]["video"] = ec_rel
+                        scene_entries[slot_idx]["crop_mode"] = "wide"
+                        print(f"[✓] Replaced repeated B-roll slot #{slot_idx} with Tamil Explainer Card -> {ec_rel}")
+            except Exception as _ece:
+                print(f"Note: Tamil Explainer Cards pass skipped: {_ece}")
+
         # Optional Manim 2D Explainer Clips (CPU-only): ONLY where a repeated B-roll window
         # genuinely benefits from a Timeline (>=2 years), Comparison (>=2 numbers), or Flowchart (steps/action)!
         if os.environ.get("PREVIEW_MODE", "").strip() != "1" and os.environ.get("ENABLE_MANIM_CLIPS", "1").strip() == "1":

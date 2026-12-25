@@ -13,6 +13,7 @@ from src.explainer_cards import (
     document_stamp,
     extract_whisper_timestamps,
     presenter_pip,
+    render_explainer_slot_mp4,
     resolve_tamil_font,
     stamp_pip,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "document_stamp",
     "extract_whisper_timestamps",
     "presenter_pip",
+    "render_explainer_slot_mp4",
     "resolve_tamil_font",
     "stamp_pip",
 ]
