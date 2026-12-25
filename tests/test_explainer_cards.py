@@ -1,0 +1,111 @@
+"""Tests for src.explainer_cards motion-graphics templates."""
+
+import os
+import unittest
+
+import numpy as np
+
+from src.explainer_cards import (
+    BlueprintTheme,
+    ChecklistItem,
+    ComparisonCardData,
+    DocumentField,
+    SubtitleCue,
+    WhisperWord,
+    build_blueprint_background,
+    checklist_stack,
+    comparison_cards,
+    document_stamp,
+    resolve_cue_times,
+    resolve_tamil_font,
+    stamp_pip,
+)
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CAM2_VIDEO = os.path.join(REPO_ROOT, "pipeline", "assets", "studio_host", "unmasked_host_studio_cam2_1080p.mp4")
+CAM2_POSTER = os.path.join(REPO_ROOT, "pipeline", "assets", "studio_host", "unmasked_host_cam2_poster.jpg")
+
+
+class TestExplainerCards(unittest.TestCase):
+    def setUp(self):
+        self.theme = BlueprintTheme(fps=10)
+        self.words = [
+            WhisperWord("புதிய", 0.2, 0.5),
+            WhisperWord("£150", 0.8, 1.2),
+            WhisperWord("10", 1.6, 2.0),
+            WhisperWord("ரத்து", 2.4, 2.9),
+        ]
+
+    def test_blueprint_background_and_font(self):
+        bg = build_blueprint_background(self.theme)
+        self.assertEqual(bg.size, (1920, 1080))
+        # Off-grid pixel should be exact #0E2238
+        self.assertEqual(bg.getpixel((5, 5))[:3], (14, 34, 56))
+        # On-grid pixel (0, 5) should be brighter than off-grid due to 15% white grid line
+        self.assertGreater(bg.getpixel((0, 5))[0], 14)
+        font_path = resolve_tamil_font()
+        self.assertTrue(os.path.exists(font_path))
+
+    def test_resolve_cue_times_matches_whisper_triggers(self):
+        cues = [
+            ChecklistItem("Fine capped", trigger="£150"),
+            ChecklistItem("Grace period", trigger="10"),
+            ChecklistItem("Auto cancel", trigger="ரத்து"),
+        ]
+        times = resolve_cue_times(cues, self.words)
+        self.assertEqual(times, [0.8, 1.6, 2.4])
+
+    def test_checklist_stack_and_stamp_pip_frames(self):
+        items = [
+            ChecklistItem("அபராதம் £150 ஆக குறைப்பு", icon="pound", trigger="£150"),
+            ChecklistItem("10 நிமிடம் சலுகை நேரம்", icon="clock", trigger="10"),
+        ]
+        subs = [SubtitleCue("புதிய விதிப்படி £150 வரை சலுகை!", 0.0, 2.5, keywords=("£150",))]
+        clip = checklist_stack(
+            items,
+            duration=2.5,
+            title="முக்கிய புதிய விதிகள்",
+            whisper_words=self.words,
+            subtitles=subs,
+            theme=self.theme,
+        )
+        presenter = CAM2_VIDEO if os.path.exists(CAM2_VIDEO) else CAM2_POSTER
+        pip_clip = stamp_pip(clip, presenter, theme=self.theme)
+        frame = pip_clip.get_frame(1.8)
+        self.assertEqual(frame.shape, (1080, 1920, 3))
+        self.assertEqual(frame.dtype, np.uint8)
+        pip_clip.close()
+        clip.close()
+
+    def test_comparison_cards_frames(self):
+        cards = [
+            ComparisonCardData("சிறிய பிழைகள்", "பழைய விதி", "£100", "புதிய விதி", "£20", "80% குறைவு", time=0.2),
+            ComparisonCardData("வதிவிடக் காலம்", "தற்போது", "5 வருடம்", "புதிய திட்டம்", "10 வருடம்", "2 மடங்கு", time=0.8),
+        ]
+        clip = comparison_cards(cards, duration=2.0, title="பழைய vs புதிய கணக்கு", theme=self.theme)
+        frame = clip.get_frame(1.5)
+        self.assertEqual(frame.shape, (1080, 1920, 3))
+        clip.close()
+
+    def test_document_stamp_frames(self):
+        fields = [
+            DocumentField("விண்ணப்பப் பிரிவு", "Skilled Worker விசா", time=0.2),
+            DocumentField("புதிய பரிந்துரை", "10 ஆண்டுகள் வதிவிடம்", time=0.6),
+        ]
+        clip = document_stamp(
+            "உள்துறை அமைச்சகம் • #2026-UK",
+            fields,
+            stamp_text="10 வருடம்!",
+            duration=2.0,
+            stamp_time=1.0,
+            theme=self.theme,
+        )
+        before_stamp = clip.get_frame(0.8)
+        after_stamp = clip.get_frame(1.5)
+        self.assertEqual(before_stamp.shape, (1080, 1920, 3))
+        self.assertFalse(np.array_equal(before_stamp, after_stamp))
+        clip.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
