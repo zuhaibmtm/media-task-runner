@@ -5490,10 +5490,12 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         broll_dir = os.path.join(OUT_DIR, "cloud_broll_photos")
         os.makedirs(motion_clips_dir, exist_ok=True)
         os.makedirs(broll_dir, exist_ok=True)
-        try:
-            from motion_templates.render_motion_clip import render_hyperframes_clip
-        except Exception:
-            render_hyperframes_clip = None
+        render_hyperframes_clip = None
+        if os.environ.get("ENABLE_HYPERFRAMES", "0").strip() == "1":
+            try:
+                from motion_templates.render_motion_clip import render_hyperframes_clip
+            except Exception:
+                render_hyperframes_clip = None
         used_hf_styles = set()
         hf_cues_meta = list(meta_payload.get("hyperframe_cues") or [])
         hf_pending_tasks = []
@@ -5957,7 +5959,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
         # Optional Manim 2D Explainer Clips (CPU-only): ONLY where a repeated B-roll window
         # genuinely benefits from a Timeline (>=2 years), Comparison (>=2 numbers), or Flowchart (steps/action)!
-        if os.environ.get("PREVIEW_MODE", "").strip() != "1" and os.environ.get("ENABLE_MANIM_CLIPS", "1").strip() == "1":
+        if os.environ.get("PREVIEW_MODE", "").strip() != "1" and os.environ.get("ENABLE_MANIM_CLIPS", "0").strip() == "1":
             try:
                 from manim_explainer import (
                     is_manim_available,
