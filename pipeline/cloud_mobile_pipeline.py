@@ -1160,17 +1160,27 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     bytes_per_sec = sample_rate * 2  # 16-bit mono PCM
 
     VALID_GEMINI_VOICES = {"Enceladus", "Charon", "Puck", "Knox", "Aoede", "Kore", "Fenrir", "Orus"}
+    CUSTOM_VOICE_ALIASES = {"zuhaib 3": "voice_aern70v5n8dv", "zuhaib3": "voice_aern70v5n8dv"}
+    DEFAULT_CUSTOM_VOICE_ID = "voice_aern70v5n8dv"
     voice_env = os.environ.get("GEMINI_TTS_VOICE", "").strip()
-    voice_name = voice_env if voice_env in VALID_GEMINI_VOICES else "Enceladus"
+    if voice_env.lower() in CUSTOM_VOICE_ALIASES:
+        voice_name = CUSTOM_VOICE_ALIASES[voice_env.lower()]
+    elif voice_env.startswith(("voice_", "voicekey_")) or voice_env in VALID_GEMINI_VOICES:
+        voice_name = voice_env
+    else:
+        voice_name = DEFAULT_CUSTOM_VOICE_ID
 
-    # Google AI Studio Gemini TTS models supporting prebuilt voice
-    # gemini-3.8-flash-lite-tts has highest RPM quota and lowest latency
-    tts_models = [
-        "gemini-3.8-flash-lite-tts",
-        "gemini-3.8-flash-tts",
-    ]
-    # Only include 2.5 preview if voice is compatible (2.5 does NOT support Knox)
-    if voice_name != "Knox":
+    is_custom_voice = voice_name.startswith(("voice_", "voicekey_"))
+    voice_cfg = {"voice": voice_name} if is_custom_voice else {"prebuiltVoiceConfig": {"voiceName": voice_name}}
+
+    # Google AI Studio Gemini TTS models
+    # Custom voices (Zuhaib 3 / voice_*) run on gemini-3.8-flash-tts; prebuilt voices can also fall back to 2.5 preview
+    tts_models = (
+        ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
+        if is_custom_voice
+        else ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]
+    )
+    if not is_custom_voice and voice_name != "Knox":
         tts_models.extend(["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"])
 
     active_tts_model = None
@@ -1178,11 +1188,11 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     for idx, para in enumerate(paragraphs):
         para_starts.append(cum_offset)
         if idx == 0:
-            tts_style = "serious, urgent, and gripping Tamil investigative documentary tone"
+            tts_style = "Friendly, warm, and energetic conversational Tamil creator tone with clear articulation on every syllable, number, and English loanword."
         elif idx == len(paragraphs) - 1 and len(paragraphs) > 2:
-            tts_style = "warm, conversational, and engaging Tamil storyteller tone"
+            tts_style = "Friendly, warm, and engaging conversational Tamil storyteller tone."
         else:
-            tts_style = "serious, engaging, and clear Tamil investigative documentary tone"
+            tts_style = "Friendly, natural, and clear conversational Tamil creator tone with steady pacing and crisp articulation."
 
         chunk_success = False
         last_chunk_err = None
@@ -1202,9 +1212,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                 "generationConfig": {
                     "responseModalities": ["AUDIO"],
                     "speechConfig": {
-                        "voiceConfig": {
-                            "prebuiltVoiceConfig": {"voiceName": voice_name}
-                        }
+                        "voiceConfig": voice_cfg
                     },
                 },
             }
@@ -1281,9 +1289,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
                                 "generationConfig": {
                                     "responseModalities": ["AUDIO"],
                                     "speechConfig": {
-                                        "voiceConfig": {
-                                            "prebuiltVoiceConfig": {"voiceName": voice_name if voice_name in VALID_GEMINI_VOICES else "Enceladus"}
-                                        }
+                                        "voiceConfig": voice_cfg
                                     },
                                 },
                             }
@@ -1380,7 +1386,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
     except Exception as e:
         print(f"Note: could not save TTS chunk timings ({e})")
     intro_t, mid_t = _detect_paragraph_sub_times(paragraphs, para_starts)
-    voice_desc = "Friendly Conversational" if voice_name in ("Enceladus", "Charon", "Puck") else "Conversational"
+    voice_desc = "Zuhaib 3 (Friendly)" if is_custom_voice else ("Friendly Conversational" if voice_name in ("Enceladus", "Charon", "Puck") else "Conversational")
     print(f"Generated Google AI Studio Gemini TTS '{voice_name}' ({voice_desc}, {tts_tempo:.2f}x) Tamil voiceover ({final_dur:.1f}s, {len(paragraphs)} paragraphs, model={active_tts_model})")
     return _finalize_word_events_to_srt(
         word_events, srt_path, fallback_dur=final_dur, exact_intro_time=intro_t, exact_mid_time=mid_t
