@@ -127,6 +127,29 @@ class TimelineStep:
     time: Optional[float] = None
 
 
+@dataclass(frozen=True)
+class BarCompareData:
+    """Data for 16:9 ``bar_compare`` (coral-red tall bar vs green short bar + big yellow callout)."""
+
+    header: str
+    left_label: str
+    left_value_text: str
+    left_ratio: float
+    right_label: str
+    right_value_text: str
+    right_ratio: float
+    impact_big: str
+    impact_sub: str = ""
+
+
+WIPE_COLORS_16X9 = (
+    (250, 204, 21, 255),   # Yellow
+    (14, 34, 56, 255),     # Navy
+    (253, 246, 227, 255),  # Cream
+    (239, 68, 68, 255),    # Coral-Red
+)
+
+
 # ---------------------------------------------------------------------------
 # Easing & Font Helpers
 # ---------------------------------------------------------------------------
@@ -236,8 +259,8 @@ def _cached_tiled_grid_and_glow(
 
     glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    cx, cy = int(width * 0.42), int(height * 0.52)
-    gd.ellipse([cx - 520, cy - 360, cx + 520, cy + 360], fill=(37, 99, 235, 42))
+    cx, cy = int(width * 0.50), int(height * 0.52)
+    gd.ellipse([cx - 560, cy - 380, cx + 560, cy + 380], fill=(37, 99, 235, 42))
     glow = glow.filter(ImageFilter.GaussianBlur(110))
     return tiled, glow
 
@@ -246,12 +269,13 @@ def _build_header_overlay(title: str, subtitle: str, theme: BlueprintTheme) -> O
     if not title and not subtitle:
         return None
     ov = Image.new("RGBA", (theme.width, theme.height), (0, 0, 0, 0))
+    cx = theme.width // 2
     if title:
         t_txt, t_fs = _fit_text_and_size(title, max_chars=44, base_size=50, min_size=34)
-        draw_shaped_text(ov, (120, 66), t_txt, t_fs, (255, 255, 255, 255), theme.font_path, anchor="lt")
+        draw_shaped_text(ov, (cx, 66), t_txt, t_fs, (255, 255, 255, 255), theme.font_path, anchor="mt")
     if subtitle:
         s_txt, s_fs = _fit_text_and_size(subtitle, max_chars=64, base_size=28, min_size=20)
-        draw_shaped_text(ov, (120, 136), s_txt, s_fs, (179, 245, 253, 255), theme.font_path, anchor="lt")
+        draw_shaped_text(ov, (cx, 136), s_txt, s_fs, (179, 245, 253, 255), theme.font_path, anchor="mt")
     return ov
 
 
@@ -628,17 +652,18 @@ def _fit_text_and_size(text: str, max_chars: int = 42, base_size: int = 32, min_
     return clean, size
 
 
-def _build_checklist_pill_sprite(item: ChecklistItem, theme: BlueprintTheme, width: int = 1240, height: int = 124) -> Image.Image:
+def _build_checklist_pill_sprite(item: ChecklistItem, theme: BlueprintTheme, width: int = 1320, height: int = 124) -> Image.Image:
     pad = 24
     sprite = Image.new("RGBA", (width + pad * 2, height + pad * 2), (0, 0, 0, 0))
-    _draw_shadow_round_rect(sprite, [pad, pad, pad + width, pad + height], radius=28, fill=theme.cream_pill)
+    _draw_shadow_round_rect(sprite, [pad, pad, pad + width, pad + height], radius=28, fill=theme.cream_card)
     d = ImageDraw.Draw(sprite)
-    d.ellipse([pad + 24, pad + 22, pad + 104, pad + 102], fill=theme.yellow_accent)
-    _draw_vector_icon(d, item.icon, pad + 64, pad + 62, 34, color=theme.bg_color)
-    d.rounded_rectangle([pad + width - 96, pad + 28, pad + width - 26, pad + 96], radius=20, fill=(*theme.bg_color, 255))
-    pill_txt, pill_fs = _fit_text_and_size(item.text, max_chars=42, base_size=31, min_size=22)
-    draw_shaped_text(sprite, (pad + 132, pad + 62), pill_txt, pill_fs, (*theme.bg_color, 255), theme.font_path, anchor="lm")
-    draw_shaped_text(sprite, (pad + width - 61, pad + 62), "+", 42, theme.yellow_accent, theme.font_path, anchor="mm")
+    # Sarhoon-style yellow icon square on the left
+    d.rounded_rectangle([pad, pad, pad + 116, pad + height], radius=28, fill=theme.yellow_accent)
+    d.rectangle([pad + 86, pad, pad + 116, pad + height], fill=theme.yellow_accent)
+    _draw_vector_icon(d, item.icon, pad + 58, pad + height // 2, 36, color=theme.bg_color)
+    pill_txt, pill_fs = _fit_text_and_size(item.text, max_chars=42, base_size=34, min_size=24)
+    draw_shaped_text(sprite, (pad + 150, pad + height // 2), pill_txt, pill_fs, (*theme.bg_color, 255), theme.font_path, anchor="lm")
+    draw_shaped_text(sprite, (pad + width - 54, pad + height // 2), "+", 48, (239, 68, 68, 255), theme.font_path, anchor="mm")
     return sprite
 
 
@@ -651,14 +676,14 @@ def checklist_stack(
     subtitles: Optional[Sequence[SubtitleCue]] = None,
     theme: BlueprintTheme = BlueprintTheme(),
 ) -> VideoClip:
-    """Animate yellow/cream rounded pills with icon + ``+`` badge, one per timestamp."""
+    """Animate Sarhoon-style yellow-icon cream pills with red ``+``, one per timestamp."""
     header_ov = _build_header_overlay(title, subtitle, theme)
     cue_times = resolve_cue_times(items, whisper_words, default_start=0.35, default_step=1.4)
     sprites = [_build_checklist_pill_sprite(it, theme) for it in items]
 
     def make_frame(t: float) -> np.ndarray:
         frame = render_animated_blueprint_bg(t, theme, header_ov)
-        y_base = 196
+        y_base = 205
         for idx, (sp, reveal_t) in enumerate(zip(sprites, cue_times)):
             if t < reveal_t:
                 continue
@@ -668,7 +693,7 @@ def checklist_stack(
             sw = max(1, int(sp.width * scale))
             sh = max(1, int(sp.height * scale))
             scaled = sp.resize((sw, sh), Image.Resampling.BILINEAR) if p < 1.0 else sp
-            px = 96 + (sp.width - sw) // 2
+            px = (theme.width - sw) // 2
             py = y_base + idx * 148 + y_off + (sp.height - sh) // 2
             frame.alpha_composite(scaled, (px, py))
         return np.array(frame.convert("RGB"))
@@ -682,33 +707,33 @@ def checklist_stack(
 # ---------------------------------------------------------------------------
 
 
-def _build_comparison_card_sprite(card: ComparisonCardData, theme: BlueprintTheme, width: int = 1260, height: int = 265) -> Image.Image:
+def _build_comparison_card_sprite(card: ComparisonCardData, theme: BlueprintTheme, width: int = 1400, height: int = 265) -> Image.Image:
     pad = 24
     sp = Image.new("RGBA", (width + pad * 2, height + pad * 2), (0, 0, 0, 0))
     _draw_shadow_round_rect(sp, [pad, pad, pad + width, pad + height], radius=28, fill=theme.cream_card)
     d = ImageDraw.Draw(sp)
 
     c_title, c_title_fs = _fit_text_and_size(card.title, max_chars=48, base_size=28, min_size=21)
-    draw_shaped_text(sp, (pad + 40, pad + 30), c_title, c_title_fs, (51, 65, 85, 255), theme.font_path, anchor="lt")
+    draw_shaped_text(sp, (pad + 48, pad + 30), c_title, c_title_fs, (51, 65, 85, 255), theme.font_path, anchor="lt")
 
     # Left (Red badge + figure)
-    d.rounded_rectangle([pad + 40, pad + 92, pad + 240, pad + 138], radius=18, fill=theme.red_badge)
-    draw_shaped_text(sp, (pad + 140, pad + 115), card.left_badge, 24, (255, 255, 255, 255), theme.font_path, anchor="mm")
-    lv_txt, lv_fs = _fit_text_and_size(card.left_value, max_chars=18, base_size=54, min_size=34)
-    draw_shaped_text(sp, (pad + 40, pad + 195), lv_txt, lv_fs, (185, 28, 28, 255), theme.font_path, anchor="lm")
+    d.rounded_rectangle([pad + 48, pad + 92, pad + 260, pad + 138], radius=18, fill=theme.red_badge)
+    draw_shaped_text(sp, (pad + 154, pad + 115), card.left_badge, 24, (255, 255, 255, 255), theme.font_path, anchor="mm")
+    lv_txt, lv_fs = _fit_text_and_size(card.left_value, max_chars=18, base_size=56, min_size=34)
+    draw_shaped_text(sp, (pad + 48, pad + 195), lv_txt, lv_fs, (185, 28, 28, 255), theme.font_path, anchor="lm")
 
     # Arrow
-    draw_shaped_text(sp, (pad + 520, pad + 165), "→", 54, (100, 116, 139, 255), theme.font_path, anchor="mm")
+    draw_shaped_text(sp, (pad + 585, pad + 165), "→", 58, (100, 116, 139, 255), theme.font_path, anchor="mm")
 
     # Right (Green badge + figure)
-    d.rounded_rectangle([pad + 620, pad + 92, pad + 840, pad + 138], radius=18, fill=theme.green_badge)
-    draw_shaped_text(sp, (pad + 730, pad + 115), card.right_badge, 24, (255, 255, 255, 255), theme.font_path, anchor="mm")
-    rv_txt, rv_fs = _fit_text_and_size(card.right_value, max_chars=18, base_size=54, min_size=34)
-    draw_shaped_text(sp, (pad + 620, pad + 195), rv_txt, rv_fs, (21, 128, 61, 255), theme.font_path, anchor="lm")
+    d.rounded_rectangle([pad + 700, pad + 92, pad + 925, pad + 138], radius=18, fill=theme.green_badge)
+    draw_shaped_text(sp, (pad + 812, pad + 115), card.right_badge, 24, (255, 255, 255, 255), theme.font_path, anchor="mm")
+    rv_txt, rv_fs = _fit_text_and_size(card.right_value, max_chars=18, base_size=56, min_size=34)
+    draw_shaped_text(sp, (pad + 700, pad + 195), rv_txt, rv_fs, (21, 128, 61, 255), theme.font_path, anchor="lm")
 
     if card.delta_badge:
-        d.rounded_rectangle([pad + width - 265, pad + 135, pad + width - 38, pad + 198], radius=22, fill=(*theme.bg_color, 255))
-        draw_shaped_text(sp, (pad + width - 151, pad + 166), card.delta_badge, 28, theme.yellow_accent, theme.font_path, anchor="mm")
+        d.rounded_rectangle([pad + width - 290, pad + 135, pad + width - 48, pad + 198], radius=22, fill=(*theme.bg_color, 255))
+        draw_shaped_text(sp, (pad + width - 169, pad + 166), card.delta_badge, 28, theme.yellow_accent, theme.font_path, anchor="mm")
     return sp
 
 
@@ -721,7 +746,7 @@ def comparison_cards(
     subtitles: Optional[Sequence[SubtitleCue]] = None,
     theme: BlueprintTheme = BlueprintTheme(),
 ) -> VideoClip:
-    """Animate two stacked cream cards showing side-by-side math with red/green badges."""
+    """Animate two stacked centered cream cards showing side-by-side math with red/green badges."""
     header_ov = _build_header_overlay(title, subtitle, theme)
     cue_times = resolve_cue_times(cards, whisper_words, default_start=0.35, default_step=1.8)
     sprites = [_build_comparison_card_sprite(c, theme) for c in cards[:2]]
@@ -733,7 +758,8 @@ def comparison_cards(
                 continue
             p = clamp01((t - reveal_t) / 0.38)
             x_off = int((1.0 - ease_out_cubic(p)) * -60)
-            frame.alpha_composite(sp, (96 + x_off, 200 + idx * 305))
+            cx = (theme.width - sp.width) // 2 + x_off
+            frame.alpha_composite(sp, (cx, 210 + idx * 310))
         return np.array(frame.convert("RGB"))
 
     clip = VideoClip(make_frame, duration=duration).with_fps(theme.fps)
@@ -778,17 +804,17 @@ def document_stamp(
 ) -> VideoClip:
     """Mock official document card revealing fields line by line, then popping a yellow stamp."""
     header_ov = _build_header_overlay(title, subtitle, theme) or Image.new("RGBA", (theme.width, theme.height), (0, 0, 0, 0))
-    x0, y0, x1, y1 = 150, 215, 1290, 845
+    x0, y0, x1, y1 = 320, 215, 1600, 845
     _draw_shadow_round_rect(header_ov, [x0, y0, x1, y1], radius=22, fill=(250, 246, 235, 255))
     d = ImageDraw.Draw(header_ov)
     d.rounded_rectangle([x0, y0, x1, y0 + 86], radius=22, fill=(30, 58, 95, 255))
     d.rectangle([x0, y0 + 50, x1, y0 + 86], fill=(30, 58, 95, 255))
     dh_txt, dh_fs = _fit_text_and_size(doc_header, max_chars=48, base_size=30, min_size=22)
-    draw_shaped_text(header_ov, (x0 + 42, y0 + 43), dh_txt, dh_fs, (255, 255, 255, 255), theme.font_path, anchor="lm")
+    draw_shaped_text(header_ov, (x0 + 48, y0 + 43), dh_txt, dh_fs, (255, 255, 255, 255), theme.font_path, anchor="lm")
 
     cue_times = resolve_cue_times(fields, whisper_words, default_start=0.4, default_step=1.1)
     if stamp_time is None:
-        stamp_time = (cue_times[-1] + 0.8) if cue_times else 2.5
+        stamp_time = min(max(0.8, duration - 1.1), duration * 0.52)
 
     row_sprites: List[Tuple[Image.Image, int]] = []
     ry = y0 + 124
@@ -983,7 +1009,7 @@ def stat_counter(
 ) -> VideoClip:
     """Animate a big rolling numeric counter + progress gauge bar + Tamil takeaway card."""
     header_ov = _build_header_overlay(title, subtitle, theme) or Image.new("RGBA", (theme.width, theme.height), (0, 0, 0, 0))
-    x0, y0, x1, y1 = 140, 230, 1320, 770
+    x0, y0, x1, y1 = 300, 230, 1620, 770
     _draw_shadow_round_rect(header_ov, [x0, y0, x1, y1], radius=32, fill=theme.cream_card)
     lbl_txt, lbl_fs = _fit_text_and_size(stat.label, max_chars=44, base_size=34, min_size=24)
     draw_shaped_text(header_ov, (x0 + 52, y0 + 58), lbl_txt, lbl_fs, (51, 65, 85, 255), theme.font_path, anchor="lt")
@@ -1029,7 +1055,7 @@ def timeline_steps(
     header_ov = _build_header_overlay(title, subtitle, theme)
     cue_times = resolve_cue_times(steps, whisper_words, default_start=0.25, default_step=0.95)
     n = max(1, len(steps))
-    x_positions = [230 + int(i * (1080 / max(1, n - 1))) for i in range(n)] if n > 1 else [720]
+    x_positions = [300 + int(i * (1320 / max(1, n - 1))) for i in range(n)] if n > 1 else [theme.width // 2]
     line_y = 330
 
     node_cards: List[Image.Image] = []
@@ -1075,6 +1101,97 @@ def timeline_steps(
     return attach_subtitle_bar(clip, subtitles, theme)
 
 
+# ---------------------------------------------------------------------------
+# Template 7: bar_compare & Diagonal Wipe Edges (16:9 Sarhoon Style)
+# ---------------------------------------------------------------------------
+
+
+def bar_compare(
+    data: BarCompareData,
+    duration: float,
+    title: str = "",
+    subtitle: str = "",
+    subtitles: Optional[Sequence[SubtitleCue]] = None,
+    theme: BlueprintTheme = BlueprintTheme(),
+) -> VideoClip:
+    """Animate 16:9 Sarhoon-style tall coral-red bar vs short green bar + big yellow callout."""
+    header_ov = _build_header_overlay(title or data.header, subtitle, theme) or Image.new("RGBA", (theme.width, theme.height), (0, 0, 0, 0))
+    base_y = 840
+    max_bar_h = 440
+    d_hdr = ImageDraw.Draw(header_ov)
+    d_hdr.line([(320, base_y), (1020, base_y)], fill=(255, 255, 255, 215), width=5)
+
+    ll_txt, ll_fs = _fit_text_and_size(data.left_label, max_chars=16, base_size=34, min_size=24)
+    rl_txt, rl_fs = _fit_text_and_size(data.right_label, max_chars=16, base_size=34, min_size=24)
+    draw_shaped_text(header_ov, (500, base_y + 46), ll_txt, ll_fs, (255, 255, 255, 255), theme.font_path, anchor="mm")
+    draw_shaped_text(header_ov, (840, base_y + 46), rl_txt, rl_fs, (255, 255, 255, 255), theme.font_path, anchor="mm")
+
+    lv_sp = Image.new("RGBA", (theme.width, theme.height), (0, 0, 0, 0))
+    draw_shaped_text(lv_sp, (500, base_y - int(max_bar_h * clamp01(data.left_ratio)) - 44), data.left_value_text, 48, (255, 255, 255, 255), theme.font_path, anchor="mm")
+    draw_shaped_text(lv_sp, (840, base_y - max(24, int(max_bar_h * clamp01(data.right_ratio))) - 38), data.right_value_text, 38, (203, 213, 225, 255), theme.font_path, anchor="mm")
+
+    impact_sp = Image.new("RGBA", (theme.width, theme.height), (0, 0, 0, 0))
+    ib_txt, ib_fs = _fit_text_and_size(data.impact_big, max_chars=12, base_size=120, min_size=64)
+    draw_shaped_text(impact_sp, (1340, 560), ib_txt, ib_fs, theme.yellow_accent, theme.font_path, anchor="mm")
+    if data.impact_sub:
+        is_txt, is_fs = _fit_text_and_size(data.impact_sub, max_chars=18, base_size=50, min_size=30)
+        draw_shaped_text(impact_sp, (1340, 675), is_txt, is_fs, theme.yellow_accent, theme.font_path, anchor="mm")
+
+    def make_frame(t: float) -> np.ndarray:
+        frame = render_animated_blueprint_bg(t, theme, header_ov)
+        p = ease_out_cubic(clamp01((t - 0.15) / 0.85))
+        lh = max(14, int(max_bar_h * clamp01(data.left_ratio) * p))
+        rh = max(10, int(max_bar_h * clamp01(data.right_ratio) * p))
+        d = ImageDraw.Draw(frame)
+        d.rounded_rectangle([380, base_y - lh, 620, base_y], radius=16, fill=(239, 68, 68, 255))
+        d.rounded_rectangle([720, base_y - rh, 960, base_y], radius=10, fill=(22, 163, 74, 255))
+        if p > 0.80:
+            frame.alpha_composite(lv_sp)
+        if t >= min(0.95, duration * 0.42):
+            frame.alpha_composite(impact_sp)
+        return np.array(frame.convert("RGB"))
+
+    clip = VideoClip(make_frame, duration=duration).with_fps(theme.fps)
+    return attach_subtitle_bar(clip, subtitles, theme)
+
+
+def apply_diagonal_wipe_edges(
+    clip: VideoClip,
+    wipe_dur: float = 0.35,
+    theme: BlueprintTheme = BlueprintTheme(),
+) -> VideoClip:
+    """Sweep the 4-color Sarhoon diagonal stripe bands across intro and outro of a 16:9 clip."""
+    dur = float(clip.duration)
+    wd = min(wipe_dur, dur * 0.25)
+    if wd <= 0.04:
+        return clip
+    w, h = theme.width, theme.height
+    band_w = 240
+    slant = 340
+    span = w + slant + band_w * len(WIPE_COLORS_16X9) + 220
+
+    def _draw_wipe(arr: np.ndarray, p: float) -> np.ndarray:
+        frame = Image.fromarray(arr).convert("RGBA")
+        ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(ov)
+        lead_x = int(-band_w * len(WIPE_COLORS_16X9) - 110 + clamp01(p) * span)
+        for idx, col in enumerate(WIPE_COLORS_16X9):
+            bx = lead_x + idx * band_w
+            pts = [(bx + slant, 0), (bx + slant + band_w + 4, 0), (bx + band_w + 4, h), (bx, h)]
+            d.polygon(pts, fill=col)
+        return np.array(Image.alpha_composite(frame, ov).convert("RGB"))
+
+    def make_frame(t: float) -> np.ndarray:
+        arr = clip.get_frame(t)
+        if t < wd:
+            return _draw_wipe(arr, t / wd)
+        if t > dur - wd:
+            return _draw_wipe(arr, (t - (dur - wd)) / wd)
+        return arr
+
+    return VideoClip(make_frame, duration=dur).with_fps(theme.fps)
+
+
 def render_explainer_slot_mp4(
     out_mp4: str,
     slot_kind: str,
@@ -1089,16 +1206,20 @@ def render_explainer_slot_mp4(
     stamp_text: str = "",
     stat_data: Optional[StatCounterData] = None,
     timeline_items: Optional[Sequence[TimelineStep]] = None,
+    bar_data: Optional[BarCompareData] = None,
+    wipe_edges: bool = True,
     whisper_words: Optional[Sequence[Union[WhisperWord, dict]]] = None,
     subtitle: str = "",
     theme: BlueprintTheme = BlueprintTheme(fps=24),
 ) -> str:
-    """Render an explainer card template (+ transparent presenter cutout) to an MP4 file."""
+    """Render an explainer card template (optional presenter cutout + diagonal wipe edges) to MP4."""
     os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
     dur = max(2.5, float(duration))
     kind = (slot_kind or "checklist").lower()
 
-    if kind == "stat_counter" and stat_data is not None:
+    if kind == "bar_compare" and bar_data is not None:
+        clip = bar_compare(bar_data, duration=dur, title=title, subtitle=subtitle, theme=theme)
+    elif kind == "stat_counter" and stat_data is not None:
         clip = stat_counter(stat_data, duration=dur, title=title, subtitle=subtitle, theme=theme)
     elif kind == "timeline" and timeline_items:
         clip = timeline_steps(timeline_items, duration=dur, title=title, subtitle=subtitle, whisper_words=whisper_words, theme=theme)
@@ -1143,6 +1264,8 @@ def render_explainer_slot_mp4(
             corner="bottom_right",
             theme=theme,
         )
+    if wipe_edges:
+        final_clip = apply_diagonal_wipe_edges(final_clip, wipe_dur=0.35, theme=theme)
 
     final_clip.write_videofile(
         out_mp4,

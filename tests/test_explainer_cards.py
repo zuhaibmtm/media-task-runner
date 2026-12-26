@@ -6,6 +6,7 @@ import unittest
 import numpy as np
 
 from src.explainer_cards import (
+    BarCompareData,
     BlueprintTheme,
     ChecklistItem,
     ComparisonCardData,
@@ -14,12 +15,15 @@ from src.explainer_cards import (
     SubtitleCue,
     TimelineStep,
     WhisperWord,
+    apply_diagonal_wipe_edges,
+    bar_compare,
     build_blueprint_background,
     checklist_stack,
     comparison_cards,
     document_stamp,
     presenter_pip,
     render_animated_blueprint_bg,
+    render_explainer_slot_mp4,
     resolve_cue_times,
     resolve_tamil_font,
     stamp_pip,
@@ -172,6 +176,50 @@ class TestExplainerCards(unittest.TestCase):
             host_cam=2,
         )
         self.assertFalse(np.array_equal(np.array(base), np.array(out)))
+
+    def test_bar_compare_wipe_and_no_host_export(self):
+        import tempfile
+
+        bdata = BarCompareData(
+            header="ஒரே கட்டணம்: £1,500",
+            left_label="சிறியவர்",
+            left_value_text="£15",
+            left_ratio=0.92,
+            right_label="பெரியவர்",
+            right_value_text="15p",
+            right_ratio=0.14,
+            impact_big="100",
+            impact_sub="மடங்கு",
+        )
+        bc = bar_compare(bdata, duration=2.5, title="ஒரே கட்டணம்: £1,500", theme=self.theme)
+        f_early = bc.get_frame(0.1)
+        f_late = bc.get_frame(1.8)
+        self.assertEqual(f_late.shape, (1080, 1920, 3))
+        self.assertFalse(np.array_equal(f_early, f_late))
+
+        wiped = apply_diagonal_wipe_edges(bc, wipe_dur=0.35, theme=self.theme)
+        mid_intro = wiped.get_frame(0.18)
+        # Should contain yellow diagonal stripe pixels during intro wipe
+        yellow_mask = (mid_intro[:, :, 0] > 235) & (mid_intro[:, :, 1] > 190) & (mid_intro[:, :, 2] < 45)
+        self.assertTrue(np.any(yellow_mask))
+        wiped.close()
+        bc.close()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_mp4 = os.path.join(tmp, "bar_no_host.mp4")
+            saved = render_explainer_slot_mp4(
+                out_mp4,
+                slot_kind="bar_compare",
+                title="ஒரே கட்டணம்: £1,500",
+                duration=2.5,
+                presenter_path=None,
+                matte_path=None,
+                bar_data=bdata,
+                wipe_edges=True,
+                theme=BlueprintTheme(fps=8),
+            )
+            self.assertTrue(os.path.exists(saved))
+            self.assertGreater(os.path.getsize(saved), 5000)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 """Modular motion-graphics explainer card generator."""
 
 from src.explainer_cards import (
+    BarCompareData,
     BlueprintTheme,
     ChecklistItem,
     ComparisonCardData,
@@ -9,6 +10,8 @@ from src.explainer_cards import (
     SubtitleCue,
     TimelineStep,
     WhisperWord,
+    apply_diagonal_wipe_edges,
+    bar_compare,
     build_blueprint_background,
     checklist_stack,
     comparison_cards,
@@ -22,8 +25,24 @@ from src.explainer_cards import (
     stat_counter,
     timeline_steps,
 )
+from src.sarhoon_reel import (
+    REEL_THEME,
+    ReelBarCompareData,
+    ReelMathCard,
+    attach_reel_subtitles,
+    build_sarhoon_reel_from_payload,
+    build_sarhoon_style_reel_mp4,
+    chain_with_diagonal_wipes,
+    diagonal_wipe_transition,
+    reel_bar_compare,
+    reel_checklist,
+    reel_comparison_math,
+    reel_document_card,
+    reel_talking_head,
+)
 
 __all__ = [
+    "BarCompareData",
     "BlueprintTheme",
     "ChecklistItem",
     "ComparisonCardData",
@@ -32,6 +51,8 @@ __all__ = [
     "SubtitleCue",
     "TimelineStep",
     "WhisperWord",
+    "apply_diagonal_wipe_edges",
+    "bar_compare",
     "build_blueprint_background",
     "checklist_stack",
     "comparison_cards",
@@ -44,4 +65,17 @@ __all__ = [
     "stamp_pip",
     "stat_counter",
     "timeline_steps",
+    "REEL_THEME",
+    "ReelBarCompareData",
+    "ReelMathCard",
+    "attach_reel_subtitles",
+    "build_sarhoon_reel_from_payload",
+    "build_sarhoon_style_reel_mp4",
+    "chain_with_diagonal_wipes",
+    "diagonal_wipe_transition",
+    "reel_bar_compare",
+    "reel_checklist",
+    "reel_comparison_math",
+    "reel_document_card",
+    "reel_talking_head",
 ]

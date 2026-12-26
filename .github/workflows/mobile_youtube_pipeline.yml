@@ -587,7 +587,7 @@ jobs:
 
       - name: Install Python dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi "moviepy>=2.1.0"
 
       - name: Download Voice Bundle & Rendered Lip-Sync Clips from Release
         env:
