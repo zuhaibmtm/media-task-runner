@@ -10,16 +10,21 @@ from src.explainer_cards import (
     ChecklistItem,
     ComparisonCardData,
     DocumentField,
+    StatCounterData,
     SubtitleCue,
+    TimelineStep,
     WhisperWord,
     build_blueprint_background,
     checklist_stack,
     comparison_cards,
     document_stamp,
     presenter_pip,
+    render_animated_blueprint_bg,
     resolve_cue_times,
     resolve_tamil_font,
     stamp_pip,
+    stat_counter,
+    timeline_steps,
 )
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -118,6 +123,55 @@ class TestExplainerCards(unittest.TestCase):
             self.assertEqual(frame.shape, (1080, 1920, 3))
             pip.close()
         base.close()
+
+    def test_stat_counter_and_timeline_steps(self):
+        sc = stat_counter(
+            StatCounterData("பாக்ஸிங் டே விற்பனை", 3.73, prefix="£", suffix="B", decimals=2, badge="2026 DATA", subtext="முந்தைய ஆண்டை விட குறைவு"),
+            duration=1.8,
+            title="முக்கியப் புள்ளிவிவரம்",
+            theme=self.theme,
+        )
+        f0 = sc.get_frame(0.2)
+        f1 = sc.get_frame(1.4)
+        self.assertEqual(f1.shape, (1080, 1920, 3))
+        self.assertFalse(np.array_equal(f0, f1))
+        sc.close()
+
+        tl = timeline_steps(
+            [
+                TimelineStep("2024", "முதல் அறிவிப்பு", time=0.2),
+                TimelineStep("2025", "மசோதா தாக்கல்", time=0.7),
+                TimelineStep("2026", "புதிய விதி அமல்", time=1.2),
+            ],
+            duration=1.8,
+            title="காலவரிசை",
+            theme=self.theme,
+        )
+        t0 = tl.get_frame(0.3)
+        t1 = tl.get_frame(1.5)
+        self.assertEqual(t1.shape, (1080, 1920, 3))
+        self.assertFalse(np.array_equal(t0, t1))
+        tl.close()
+
+    def test_animated_grid_and_floating_behind_host(self):
+        g0 = np.array(render_animated_blueprint_bg(0.0, self.theme))
+        g1 = np.array(render_animated_blueprint_bg(1.2, self.theme))
+        self.assertFalse(np.array_equal(g0, g1))
+
+        import sys
+        sys.path.insert(0, os.path.join(REPO_ROOT, "pipeline"))
+        from infographic_canvas import render_behind_host_layer
+        from PIL import Image
+
+        base = Image.new("RGB", (1920, 1080), (18, 24, 34))
+        out = render_behind_host_layer(
+            base,
+            {"mode": "floating_card", "title": "RIGHT TO REST", "sub": "New UK 2026 Rule", "color": [250, 204, 21]},
+            elapsed=0.6,
+            seg_dur=3.0,
+            host_cam=2,
+        )
+        self.assertFalse(np.array_equal(np.array(base), np.array(out)))
 
 
 if __name__ == "__main__":

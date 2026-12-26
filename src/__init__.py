@@ -5,7 +5,9 @@ from src.explainer_cards import (
     ChecklistItem,
     ComparisonCardData,
     DocumentField,
+    StatCounterData,
     SubtitleCue,
+    TimelineStep,
     WhisperWord,
     build_blueprint_background,
     checklist_stack,
@@ -13,9 +15,12 @@ from src.explainer_cards import (
     document_stamp,
     extract_whisper_timestamps,
     presenter_pip,
+    render_animated_blueprint_bg,
     render_explainer_slot_mp4,
     resolve_tamil_font,
     stamp_pip,
+    stat_counter,
+    timeline_steps,
 )
 
 __all__ = [
@@ -23,7 +28,9 @@ __all__ = [
     "ChecklistItem",
     "ComparisonCardData",
     "DocumentField",
+    "StatCounterData",
     "SubtitleCue",
+    "TimelineStep",
     "WhisperWord",
     "build_blueprint_background",
     "checklist_stack",
@@ -31,7 +38,10 @@ __all__ = [
     "document_stamp",
     "extract_whisper_timestamps",
     "presenter_pip",
+    "render_animated_blueprint_bg",
     "render_explainer_slot_mp4",
     "resolve_tamil_font",
     "stamp_pip",
+    "stat_counter",
+    "timeline_steps",
 ]

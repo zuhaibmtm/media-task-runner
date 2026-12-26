@@ -1344,6 +1344,61 @@ def render_behind_host_studio_neon(
     return out.convert("RGB")
 
 
+def render_behind_host_floating_card(
+    base_rgb: Image.Image,
+    elapsed: float,
+    title: str,
+    sub_text: str = "",
+    accent_color: tuple = (250, 204, 21),
+    host_cam: int = 2,
+    w: int = 1920,
+    h: int = 1080,
+) -> Image.Image:
+    """Animated translucent dark-navy floating card in the wide left studio wing behind/beside Cam 2."""
+    p = _ease_out_cubic(elapsed / 0.38)
+    if p <= 0.01:
+        return base_rgb
+
+    t_clean = _strip_non_ascii_clean(title, 28).upper()
+    s_clean = _strip_non_ascii_clean(sub_text, 44)
+    if not t_clean:
+        return base_rgb
+
+    s = w / 1920.0
+    lx0, lx1, _rx0, _rx1 = _wing_bounds(host_cam, w)
+    x0 = max(int(64 * s), lx0)
+    card_w = min(int(480 * s), max(int(300 * s), lx1 - x0 - int(18 * s)))
+    card_h = int(240 * s) if s_clean else int(170 * s)
+    x_slide = int((1.0 - p) * -70 * s)
+    y_bob = int(math.sin(elapsed * 2.4) * 3 * s)
+    cx0 = x0 + x_slide
+    cy0 = int(h * 0.24) + y_bob
+    cx1 = cx0 + card_w
+    cy1 = cy0 + card_h
+
+    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sh = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle(
+        [cx0 + int(6 * s), cy0 + int(10 * s), cx1 + int(6 * s), cy1 + int(10 * s)],
+        radius=int(24 * s),
+        fill=(0, 0, 0, int(130 * p)),
+    )
+    ov = Image.alpha_composite(ov, sh.filter(ImageFilter.GaussianBlur(radius=max(6, int(12 * s)))))
+
+    od = ImageDraw.Draw(ov)
+    od.rounded_rectangle([cx0, cy0, cx1, cy1], radius=int(24 * s), fill=(14, 34, 56, int(232 * p)), outline=(*accent_color[:3], int(230 * p)), width=max(2, int(3 * s)))
+    od.rounded_rectangle([cx0 + int(18 * s), cy0 + int(16 * s), cx0 + int(120 * s), cy0 + int(24 * s)], radius=int(4 * s), fill=(*accent_color[:3], int(255 * p)))
+
+    f_title, t_lines = _fit_text_wrapped(od, t_clean, card_w - int(44 * s), int(54 * s), min_size=max(20, int(24 * s)), max_lines=2, bold=True)
+    od.multiline_text((cx0 + int(22 * s), cy0 + int(42 * s)), "\n".join(t_lines), font=f_title, fill=(255, 255, 255, int(255 * p)), spacing=int(6 * s))
+
+    if s_clean:
+        f_sub, s_lines = _fit_text_wrapped(od, s_clean, card_w - int(44 * s), int(28 * s), min_size=max(16, int(18 * s)), max_lines=2, bold=False)
+        od.multiline_text((cx0 + int(22 * s), cy0 + int(146 * s)), "\n".join(s_lines), font=f_sub, fill=(186, 230, 253, int(245 * p)), spacing=int(4 * s))
+
+    return Image.alpha_composite(base_rgb.convert("RGBA"), ov).convert("RGB")
+
+
 def render_behind_host_layer(
     base_rgb: Image.Image,
     host_graphic: dict,
@@ -1377,6 +1432,17 @@ def render_behind_host_layer(
             seg_dur,
             label=chart_lbl,
             trend_down=bool(host_graphic.get("trend_down", False)),
+            host_cam=host_cam,
+            w=w,
+            h=h,
+        )
+    elif host_graphic.get("mode") == "floating_card":
+        out_rgb = render_behind_host_floating_card(
+            base_rgb,
+            elapsed,
+            title=str(host_graphic.get("title") or ""),
+            sub_text=str(host_graphic.get("sub") or ""),
+            accent_color=tuple(host_graphic.get("color", (250, 204, 21))),
             host_cam=host_cam,
             w=w,
             h=h,
