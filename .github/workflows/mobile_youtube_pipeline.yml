@@ -96,9 +96,12 @@ jobs:
             pipeline/motion_templates/node_modules
           key: mms-fa-onnx-u2net-hf-v3
 
-      - name: Install Python dependencies
+      - name: Install Python & HyperFrames dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg "moviepy>=2.1.0"
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim
+          if [ ! -d "pipeline/motion_templates/node_modules/hyperframes" ]; then
+            npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
+          fi
 
       - name: Restore Cached Full Voiceover from Previous Render (if available)
         env:
@@ -210,9 +213,12 @@ jobs:
             pipeline/motion_templates/node_modules
           key: mms-fa-onnx-u2net-hf-v3
 
-      - name: Install Python dependencies
+      - name: Install Python & HyperFrames dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg "moviepy>=2.1.0"
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim
+          if [ ! -d "pipeline/motion_templates/node_modules/hyperframes" ]; then
+            npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
+          fi
 
       - name: Restore Cached Reel Voiceover from Previous Render (if available)
         env:
@@ -490,9 +496,12 @@ jobs:
             pipeline/motion_templates/node_modules
           key: mms-fa-onnx-u2net-hf-v3
 
-      - name: Install Python dependencies
+      - name: Install Python & HyperFrames dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg "moviepy>=2.1.0"
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim
+          if [ ! -d "pipeline/motion_templates/node_modules/hyperframes" ]; then
+            npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
+          fi
 
       - name: Clean up previous runs' artifacts (keep current run)
         env:
@@ -587,7 +596,7 @@ jobs:
 
       - name: Install Python dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi "moviepy>=2.1.0"
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi
 
       - name: Download Voice Bundle & Rendered Lip-Sync Clips from Release
         env:
@@ -694,9 +703,12 @@ jobs:
             pipeline/motion_templates/node_modules
           key: mms-fa-onnx-u2net-hf-v3
 
-      - name: Install Python dependencies
+      - name: Install Python & HyperFrames dependencies
         run: |
-          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg "moviepy>=2.1.0"
+          pip install --quiet edge-tts pillow imageio-ffmpeg youtube-transcript-api google-api-python-client google-auth-oauthlib onnxruntime uroman numpy certifi rembg manim
+          if [ ! -d "pipeline/motion_templates/node_modules/hyperframes" ]; then
+            npm install --prefix pipeline/motion_templates --no-save hyperframes@0.9.104
+          fi
 
       - name: Cache Voiceover TTS per Issue (10 GB cache, 0 MB artifact quota)
         uses: actions/cache@v4
@@ -743,8 +755,8 @@ jobs:
         run: |
           python -u pipeline/cloud_mobile_pipeline.py --mode render --issue ${{ github.event.issue.number }}
 
-      - name: Clean up Temp Lip-Sync Release after Direct Publish
-        if: success() && contains(github.event.comment.body, '/direct_lipsync')
+      - name: Clean up Temp Lip-Sync Release on Demand (when /cleanup_lipsync)
+        if: success() && contains(github.event.comment.body, '/cleanup_lipsync')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

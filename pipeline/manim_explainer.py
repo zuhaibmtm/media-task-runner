@@ -21,7 +21,7 @@ def is_manim_available() -> bool:
 
 
 def _clean_ascii_label(txt: str, max_len: int = 34) -> str:
-    s = re.sub(r"[^\x20-\x7E]+", " ", str(txt or "")).strip()
+    s = re.sub(r"[^\x20-\x7E£€₹•–—]+", " ", str(txt or "")).strip()
     s = re.sub(r"\s+", " ", s)
     return s[:max_len].strip()
 

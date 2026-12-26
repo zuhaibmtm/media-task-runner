@@ -1427,6 +1427,331 @@ def _find_ffmpeg_bin_dir(work_dir: str) -> str:
     return bin_dir
 
 
+# ---------------------------------------------------------------------------
+# Sarhoon-style Tamil HTML/CSS/SVG + GSAP HyperFrames Cards (with Diagonal Wipe)
+# ---------------------------------------------------------------------------
+
+_TAMIL_CARD_SVGS = {
+    "doc": '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
+    "user": '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 20c0-4 3.1-7 7-7s7 3 7 7"/></svg>',
+    "clock": '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>',
+    "truck": '<svg viewBox="0 0 24 24"><rect x="1" y="6" width="15" height="10" rx="2"/><path d="M16 10h4l3 3v3h-7z"/><circle cx="5.5" cy="18" r="2"/><circle cx="18.5" cy="18" r="2"/></svg>',
+    "shield": '<svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/></svg>',
+    "pound": '<svg viewBox="0 0 24 24"><path d="M17 7a4 4 0 0 0-7-2.6C8.8 5.6 9 7.8 9 10v7H6m3 0h8M6 12h7"/></svg>',
+    "check": '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
+}
+
+
+def _sarhoon_base_css() -> str:
+    return (
+        "* { box-sizing: border-box; margin: 0; padding: 0; }\n"
+        "#scene-root {\n"
+        "  position: absolute; inset: 0; overflow: hidden;\n"
+        "  background-color: #0E2238;\n"
+        "  background-image:\n"
+        "    radial-gradient(ellipse 60% 55% at 50% 52%, rgba(37, 99, 235, 0.25), transparent 75%),\n"
+        "    linear-gradient(to right, rgba(255,255,255,0.09) 1px, transparent 1px),\n"
+        "    linear-gradient(to bottom, rgba(255,255,255,0.09) 1px, transparent 1px);\n"
+        "  background-size: 100% 100%, 40px 40px, 40px 40px;\n"
+        "  font-family: 'Noto Sans Tamil', 'Noto Sans Tamil UI', 'Nirmala UI', sans-serif;\n"
+        "  display: flex; flex-direction: column; align-items: center; justify-content: center;\n"
+        "}\n"
+        ".ott-badge { position: absolute; top: 44px; left: 64px; display: flex; align-items: center; gap: 14px; z-index: 10; }\n"
+        ".ott-bar { width: 8px; height: 42px; background: #FACC15; border-radius: 4px; }\n"
+        ".ott-txt { background: rgba(9,23,40,0.88); color: #fff; padding: 8px 20px; border-radius: 10px; font-size: 22px; font-weight: 700; border: 1px solid rgba(255,255,255,0.14); }\n"
+        "#wipe-wrap { position: absolute; inset: 0; pointer-events: none; z-index: 50; overflow: hidden; }\n"
+        ".wipe-band { position: absolute; top: -60px; bottom: -60px; width: 280px; transform: skewX(-18deg); }\n"
+        ".wb0 { background: #FACC15; left: -1480px; }\n"
+        ".wb1 { background: #0E2238; left: -1204px; }\n"
+        ".wb2 { background: #FFF9E8; left: -928px; }\n"
+        ".wb3 { background: #EF4444; left: -652px; }\n"
+    )
+
+
+def _sarhoon_wipe_html() -> str:
+    return (
+        '<div id="wipe-wrap">'
+        '<div class="wipe-band wb0"></div>'
+        '<div class="wipe-band wb1"></div>'
+        '<div class="wipe-band wb2"></div>'
+        '<div class="wipe-band wb3"></div>'
+        '</div>'
+    )
+
+
+def _sarhoon_wipe_js() -> str:
+    return (
+        'tl.fromTo(".wipe-band", { x: 0 }, { x: 3850, duration: 0.42, ease: "power2.inOut" }, 0.0);\n'
+        'tl.fromTo(".wipe-band", { x: 0 }, { x: 3850, duration: 0.42, ease: "power2.inOut" }, Math.max(0.5, DUR - 0.44));\n'
+    )
+
+
+def _build_tamil_comparison_cards_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Sarhoon-style 1-2 stacked cream comparison math cards with red/green pills & diagonal wipe."""
+    title = html.escape(_lbl(cfg.get("title") or "ஒப்பீடு", 42))
+    subtitle = html.escape(_lbl(cfg.get("subtitle") or "", 56))
+    raw_cards = cfg.get("cards") if isinstance(cfg.get("cards"), list) and cfg.get("cards") else [cfg]
+    cards_html = []
+    for idx, c in enumerate(raw_cards[:2]):
+        if not isinstance(c, dict):
+            continue
+        lb = html.escape(_lbl(c.get("left_badge") or "பழைய விதி", 22))
+        lv = html.escape(_lbl(c.get("left_value") or "", 18))
+        ls = html.escape(_lbl(c.get("left_sub") or "", 32))
+        rb = html.escape(_lbl(c.get("right_badge") or "புதிய நிலை", 22))
+        rv = html.escape(_lbl(c.get("right_value") or "", 18))
+        rs = html.escape(_lbl(c.get("right_sub") or "", 32))
+        dl = html.escape(_lbl(c.get("delta") or "மாற்றம்", 14))
+        ds = html.escape(_lbl(c.get("delta_sub") or "", 16))
+        cards_html.append(
+            f'<div class="card" id="cc{idx}">'
+            f'  <div class="side"><div class="pill red">{lb}</div><div class="val red">{lv}</div><div class="sub">{ls}</div></div>'
+            f'  <div class="arrow">→</div>'
+            f'  <div class="side"><div class="pill green">{rb}</div><div class="val green">{rv}</div><div class="sub">{rs}</div></div>'
+            f'  <div class="delta">{dl}<span>{ds}</span></div>'
+            f'</div>'
+        )
+    sub_el = f"<p>{subtitle}</p>" if subtitle else ""
+    scene = f"""<template>
+  <style>
+{_sarhoon_base_css()}
+    .hdr {{ text-align: center; margin-bottom: 42px; opacity: 0; }}
+    .hdr h1 {{ font-size: 56px; font-weight: 800; color: #FFFFFF; }}
+    .hdr p {{ font-size: 26px; font-weight: 600; color: #BAE6FD; margin-top: 10px; }}
+    .stack {{ width: 1420px; display: flex; flex-direction: column; gap: 36px; }}
+    .card {{ background: #FFF9E8; border-radius: 28px; padding: 36px 52px; box-shadow: 0 22px 48px rgba(0,0,0,0.38); display: flex; align-items: center; justify-content: space-between; border: 2px solid rgba(255,255,255,0.65); opacity: 0; }}
+    .side {{ flex: 1; display: flex; flex-direction: column; gap: 16px; }}
+    .pill {{ display: inline-block; width: fit-content; padding: 9px 26px; border-radius: 999px; font-size: 24px; font-weight: 800; color: #fff; }}
+    .pill.red {{ background: #DC2626; }}
+    .pill.green {{ background: #16A34A; }}
+    .val {{ font-size: 66px; font-weight: 900; line-height: 1.05; }}
+    .val.red {{ color: #B91C1C; }}
+    .val.green {{ color: #15803D; }}
+    .sub {{ font-size: 26px; font-weight: 700; color: #475569; }}
+    .arrow {{ font-size: 64px; font-weight: 900; color: #64748B; padding: 0 42px; }}
+    .delta {{ background: #0E2238; color: #FACC15; font-size: 32px; font-weight: 900; padding: 20px 36px; border-radius: 22px; text-align: center; min-width: 240px; box-shadow: 0 10px 24px rgba(0,0,0,0.28); }}
+    .delta span {{ display: block; font-size: 20px; color: #CBD5E1; font-weight: 700; margin-top: 4px; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div class="ott-badge"><div class="ott-bar"></div><div class="ott-txt">THE ONE TECHIE TAMIL</div></div>
+    <div class="hdr" id="hdr"><h1>{title}</h1>{sub_el}</div>
+    <div class="stack">{''.join(cards_html)}</div>
+    {_sarhoon_wipe_html()}
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      {_sarhoon_wipe_js()}
+      tl.fromTo("#hdr", {{ y: -24, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.4, ease: "power2.out" }}, 0.28);
+      document.querySelectorAll(".card").forEach((el, i) => {{
+        tl.fromTo(el, {{ y: 36, opacity: 0, scale: 0.96 }}, {{ y: 0, opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.2)" }}, 0.48 + i * 0.95);
+      }});
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_tamil_bar_compare_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Sarhoon-style coral-red vs green rising bar chart + giant yellow impact callout & diagonal wipe."""
+    title = html.escape(_lbl(cfg.get("title") or "நேரடி ஒப்பீடு", 42))
+    subtitle = html.escape(_lbl(cfg.get("subtitle") or "", 56))
+    ll = html.escape(_lbl(cfg.get("left_label") or "முன்பு", 18))
+    lv = html.escape(_lbl(cfg.get("left_value") or "", 14))
+    rl = html.escape(_lbl(cfg.get("right_label") or "இப்போது", 18))
+    rv = html.escape(_lbl(cfg.get("right_value") or "", 14))
+    l_ratio = max(0.18, min(1.0, float(cfg.get("left_ratio", 0.92) or 0.92)))
+    r_ratio = max(0.10, min(1.0, float(cfg.get("right_ratio", 0.20) or 0.20)))
+    ib = html.escape(_lbl(cfg.get("impact_big") or rv or lv or "NEW", 12))
+    isub = html.escape(_lbl(cfg.get("impact_sub") or "", 18))
+    inote = html.escape(_lbl(cfg.get("impact_note") or "", 28))
+    lh_px = int(420 * l_ratio)
+    rh_px = int(420 * r_ratio)
+    sub_el = f"<p>{subtitle}</p>" if subtitle else ""
+    note_el = f'<div class="note">{inote}</div>' if inote else ""
+
+    scene = f"""<template>
+  <style>
+{_sarhoon_base_css()}
+    .hdr {{ text-align: center; margin-bottom: 48px; opacity: 0; }}
+    .hdr h1 {{ font-size: 58px; font-weight: 800; color: #FFFFFF; }}
+    .hdr p {{ font-size: 26px; font-weight: 600; color: #BAE6FD; margin-top: 10px; }}
+    .main {{ display: flex; align-items: flex-end; gap: 140px; padding: 0 80px; }}
+    .chart {{ display: flex; align-items: flex-end; gap: 110px; border-bottom: 6px solid rgba(255,255,255,0.88); padding: 0 60px; height: 500px; }}
+    .col {{ display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; position: relative; }}
+    .bar-val {{ font-size: 52px; font-weight: 900; color: #fff; margin-bottom: 16px; opacity: 0; }}
+    .bar-val.sm {{ color: #CBD5E1; font-size: 44px; }}
+    .bar {{ width: 220px; border-radius: 20px 20px 0 0; box-shadow: 0 18px 40px rgba(0,0,0,0.35); transform-origin: bottom center; }}
+    .bar.red {{ height: {lh_px}px; background: linear-gradient(180deg, #F87171, #DC2626); }}
+    .bar.green {{ height: {rh_px}px; background: linear-gradient(180deg, #4ADE80, #16A34A); }}
+    .lbl {{ position: absolute; bottom: -66px; font-size: 36px; font-weight: 800; color: #F8FAFC; white-space: nowrap; }}
+    .impact {{ background: rgba(9, 23, 40, 0.78); border: 3px solid rgba(250, 204, 21, 0.70); border-radius: 32px; padding: 50px 70px; text-align: center; box-shadow: 0 24px 54px rgba(0,0,0,0.42); margin-bottom: 56px; opacity: 0; }}
+    .impact .big {{ font-size: 136px; font-weight: 900; color: #FACC15; line-height: 0.95; }}
+    .impact .unit {{ font-size: 52px; font-weight: 800; color: #FACC15; margin-top: 8px; }}
+    .impact .note {{ font-size: 28px; font-weight: 700; color: #E2E8F0; margin-top: 18px; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div class="ott-badge"><div class="ott-bar"></div><div class="ott-txt">THE ONE TECHIE TAMIL</div></div>
+    <div class="hdr" id="hdr"><h1>{title}</h1>{sub_el}</div>
+    <div class="main">
+      <div class="chart">
+        <div class="col"><div class="bar-val" id="bv0">{lv}</div><div class="bar red" id="br0"></div><div class="lbl">{ll}</div></div>
+        <div class="col"><div class="bar-val sm" id="bv1">{rv}</div><div class="bar green" id="br1"></div><div class="lbl">{rl}</div></div>
+      </div>
+      <div class="impact" id="imp"><div class="big">{ib}</div><div class="unit">{isub}</div>{note_el}</div>
+    </div>
+    {_sarhoon_wipe_html()}
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      {_sarhoon_wipe_js()}
+      tl.fromTo("#hdr", {{ y: -22, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.4, ease: "power2.out" }}, 0.28);
+      tl.fromTo("#br0", {{ scaleY: 0 }}, {{ scaleY: 1, duration: 0.75, ease: "power3.out" }}, 0.42);
+      tl.fromTo("#br1", {{ scaleY: 0 }}, {{ scaleY: 1, duration: 0.55, ease: "power3.out" }}, 0.72);
+      tl.fromTo("#bv0", {{ y: 14, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.35 }}, 1.05);
+      tl.fromTo("#bv1", {{ y: 14, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.35 }}, 1.18);
+      tl.fromTo("#imp", {{ scale: 0.72, opacity: 0 }}, {{ scale: 1, opacity: 1, duration: 0.5, ease: "back.out(1.6)" }}, 1.35);
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_tamil_checklist_pills_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Sarhoon-style compact 3-4 item cream checklist with yellow SVG icon square & coral-red '+'."""
+    title = html.escape(_lbl(cfg.get("title") or "முக்கியப் புள்ளிகள்", 40))
+    subtitle = html.escape(_lbl(cfg.get("subtitle") or "", 52))
+    raw_items = [x for x in (cfg.get("items") or []) if str(x).strip()][:4]
+    icon_cycle = ("doc", "user", "clock", "truck")
+    pills_html = []
+    for idx, item in enumerate(raw_items):
+        if isinstance(item, dict):
+            ik = str(item.get("icon") or icon_cycle[idx % len(icon_cycle)]).lower()
+            lbl_s = html.escape(_lbl(item.get("text") or item.get("label") or "", 30))
+        else:
+            ik = icon_cycle[idx % len(icon_cycle)]
+            lbl_s = html.escape(_lbl(str(item), 30))
+        svg = _TAMIL_CARD_SVGS.get(ik, _TAMIL_CARD_SVGS["check"])
+        pills_html.append(
+            f'<div class="pill" id="cp{idx}">'
+            f'  <div class="icon-box">{svg}</div>'
+            f'  <div class="txt">{lbl_s}</div>'
+            f'  <div class="plus">+</div>'
+            f'</div>'
+        )
+    sub_el = f"<p>{subtitle}</p>" if subtitle else ""
+    step_s = max(0.35, min(0.65, (dur - 1.4) / max(1, len(pills_html))))
+
+    scene = f"""<template>
+  <style>
+{_sarhoon_base_css()}
+    .hdr {{ text-align: center; margin-bottom: 48px; opacity: 0; }}
+    .hdr h1 {{ font-size: 58px; font-weight: 800; color: #FACC15; }}
+    .hdr p {{ font-size: 26px; font-weight: 600; color: #BAE6FD; margin-top: 10px; }}
+    .list {{ width: 1220px; display: flex; flex-direction: column; gap: 28px; }}
+    .pill {{ display: flex; align-items: center; background: #FFF9E8; border-radius: 26px; overflow: hidden; height: 130px; box-shadow: 0 18px 42px rgba(0,0,0,0.36); opacity: 0; }}
+    .icon-box {{ width: 138px; height: 100%; background: #FACC15; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }}
+    .icon-box svg {{ width: 58px; height: 58px; stroke: #0E2238; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }}
+    .txt {{ flex: 1; padding: 0 42px; font-size: 44px; font-weight: 800; color: #0F172A; }}
+    .plus {{ width: 110px; text-align: center; font-size: 58px; font-weight: 900; color: #EF4444; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div class="ott-badge"><div class="ott-bar"></div><div class="ott-txt">THE ONE TECHIE TAMIL</div></div>
+    <div class="hdr" id="hdr"><h1>{title}</h1>{sub_el}</div>
+    <div class="list">{''.join(pills_html)}</div>
+    {_sarhoon_wipe_html()}
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      {_sarhoon_wipe_js()}
+      tl.fromTo("#hdr", {{ y: -22, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.38, ease: "power2.out" }}, 0.28);
+      document.querySelectorAll(".pill").forEach((el, i) => {{
+        tl.fromTo(el, {{ x: -55, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.42, ease: "power3.out" }}, 0.48 + i * {step_s:.2f});
+      }});
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
+def _build_tamil_document_stamp_html(cfg: dict, dur: float, w: int = 1920, h: int = 1080) -> tuple:
+    """Sarhoon-style official cream document card with non-overlapping tilted yellow stamp & diagonal wipe."""
+    title = html.escape(_lbl(cfg.get("title") or "அதிகாரப்பூர்வ அறிவிப்பு", 42))
+    subtitle = html.escape(_lbl(cfg.get("subtitle") or "", 52))
+    doc_header = html.escape(_lbl(cfg.get("doc_header") or title, 48))
+    doc_code = html.escape(_lbl(cfg.get("doc_code") or "OFFICIAL NOTICE", 20))
+    stamp = html.escape(_lbl(cfg.get("stamp") or "முக்கியம்!", 16))
+    rows_html = []
+    for idx, f in enumerate((cfg.get("fields") or [])[:4]):
+        if not isinstance(f, dict):
+            continue
+        k = html.escape(_lbl(f.get("label") or "", 26))
+        v = html.escape(_lbl(f.get("value") or "", 36))
+        rows_html.append(f'<div class="row" id="dr{idx}"><div class="k">{k}</div><div class="v">{v}</div></div>')
+    sub_el = f"<p>{subtitle}</p>" if subtitle else ""
+    step_s = max(0.32, min(0.55, (dur - 1.8) / max(1, len(rows_html))))
+    stamp_at = max(1.1, min(dur - 1.2, 0.52 + len(rows_html) * step_s + 0.25))
+
+    scene = f"""<template>
+  <style>
+{_sarhoon_base_css()}
+    .hdr {{ text-align: center; margin-bottom: 34px; opacity: 0; }}
+    .hdr h1 {{ font-size: 56px; font-weight: 800; color: #FFFFFF; }}
+    .hdr p {{ font-size: 25px; font-weight: 600; color: #BAE6FD; margin-top: 8px; }}
+    .doc {{ position: relative; width: 1280px; background: #FAF6EB; border-radius: 26px; box-shadow: 0 28px 60px rgba(0,0,0,0.46); overflow: hidden; }}
+    .doc-top {{ background: #1E3A5F; color: #fff; padding: 28px 54px; font-size: 32px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }}
+    .doc-top span {{ font-size: 22px; color: #FACC15; }}
+    .doc-body {{ padding: 34px 58px 46px; }}
+    .row {{ border-bottom: 2px solid #CBD5E1; padding: 22px 430px 22px 0; opacity: 0; }}
+    .row:last-child {{ border-bottom: none; }}
+    .k {{ font-size: 24px; font-weight: 700; color: #64748B; margin-bottom: 8px; }}
+    .v {{ font-size: 38px; font-weight: 800; color: #0F172A; }}
+    .stamp {{ position: absolute; right: 52px; bottom: 44px; transform: rotate(-10deg); background: #FACC15; color: #0E2238; font-size: 50px; font-weight: 900; padding: 24px 42px; border-radius: 22px; border: 8px solid #0E2238; outline: 4px solid rgba(185, 28, 28, 0.85); outline-offset: -16px; box-shadow: 0 18px 34px rgba(0,0,0,0.34); opacity: 0; }}
+  </style>
+  <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
+    <div class="ott-badge"><div class="ott-bar"></div><div class="ott-txt">THE ONE TECHIE TAMIL</div></div>
+    <div class="hdr" id="hdr"><h1>{title}</h1>{sub_el}</div>
+    <div class="doc" id="doc">
+      <div class="doc-top"><div>{doc_header}</div><span>{doc_code}</span></div>
+      <div class="doc-body">{''.join(rows_html)}</div>
+      <div class="stamp" id="st">{stamp}</div>
+    </div>
+    {_sarhoon_wipe_html()}
+  </div>
+  <script>
+    (function () {{
+      const DUR = {dur};
+      const tl = gsap.timeline({{ paused: true }});
+      {_sarhoon_wipe_js()}
+      tl.fromTo("#hdr", {{ y: -22, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.38, ease: "power2.out" }}, 0.28);
+      tl.fromTo("#doc", {{ y: 30, opacity: 0 }}, {{ y: 0, opacity: 1, duration: 0.42, ease: "power2.out" }}, 0.34);
+      document.querySelectorAll(".row").forEach((el, i) => {{
+        tl.fromTo(el, {{ x: -24, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.38, ease: "power2.out" }}, 0.56 + i * {step_s:.2f});
+      }});
+      tl.fromTo("#st", {{ scale: 1.8, opacity: 0 }}, {{ scale: 1, opacity: 1, duration: 0.42, ease: "back.out(1.5)" }}, {stamp_at:.2f});
+      tl.set({{}}, {{}}, DUR - 0.001);
+      window.__timelines = window.__timelines || {{}};
+      window.__timelines["scene"] = tl;
+    }})();
+  </script>
+</template>"""
+    return _wrap_index_html(dur, w, h), scene
+
+
 def render_hyperframes_clip(
     style: str,
     cfg: dict,
@@ -1438,7 +1763,7 @@ def render_hyperframes_clip(
     """Render a HyperFrames HTML+GSAP motion-graphic MP4 clip; returns True on success, False if unavailable."""
     if not shutil.which("node"):
         return False
-    dur = max(3.5, min(8.0, float(duration)))
+    dur = max(3.5, min(9.0, float(duration)))
     work_dir = tempfile.mkdtemp(prefix="hf_clip_")
     try:
         os.makedirs(os.path.join(work_dir, "compositions"), exist_ok=True)
@@ -1446,7 +1771,15 @@ def render_hyperframes_clip(
         with open(os.path.join(work_dir, "hyperframes.json"), "w", encoding="utf-8") as f:
             json.dump({"paths": {"blocks": "compositions", "components": "compositions/components", "assets": "assets"}}, f)
 
-        if style == "visual_orbit_3d":
+        if style == "tamil_comparison_cards":
+            index_html, scene_html = _build_tamil_comparison_cards_html(cfg, dur, width, height)
+        elif style == "tamil_bar_compare":
+            index_html, scene_html = _build_tamil_bar_compare_html(cfg, dur, width, height)
+        elif style == "tamil_checklist_pills":
+            index_html, scene_html = _build_tamil_checklist_pills_html(cfg, dur, width, height)
+        elif style == "tamil_document_stamp":
+            index_html, scene_html = _build_tamil_document_stamp_html(cfg, dur, width, height)
+        elif style == "visual_orbit_3d":
             index_html, scene_html = _build_visual_orbit_3d_html(cfg, dur, width, height)
         elif style == "visual_filmstrip_3d":
             index_html, scene_html = _build_visual_filmstrip_3d_html(cfg, dur, width, height)

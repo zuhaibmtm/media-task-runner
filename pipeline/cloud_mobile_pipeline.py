@@ -533,29 +533,31 @@ Return ONLY valid JSON with keys:
   "host_beats": [
     { "before": "OLD STAT (ONLY if real measurable comparison exists, else empty string '')", "after": "NEW STAT", "before_pct": 0.45, "after_pct": 0.82, "trend": "up", "myth": "SHORT RUMOR CLAIM", "fact": "SHORT OFFICIAL TRUTH", "bullets": ["POINT 1", "POINT 2", "POINT 3"], "warning": "1 CRITICAL MISTAKE" }
   ],
-  "explainer_cards": [
+  "tamil_card_cues": [
     {
-      "kind": "One of: stat_counter | timeline | comparison | bar_compare | document | checklist (generate 5-6 varied cards across the video, keep ALL text pure Tamil and ultra-short 2-4 words)",
-      "trigger_word": "<exact spoken Tamil or English word/number from script_tamil>",
-      "title": "<short 2-4 word Tamil card heading, max 26 chars>",
-      "items": ["<for checklist: 3-4 short 2-3 word Tamil points max 24 chars each, NO sentences>"],
-      "left_badge": "<for comparison: e.g. பழைய விதி>",
-      "left_value": "<for comparison: e.g. £3.81B>",
-      "right_badge": "<for comparison: e.g. புதிய விதி>",
-      "right_value": "<for comparison: e.g. £3.73B>",
-      "delta": "<for comparison: e.g. -2.1% குறைவு>",
-      "left_label": "<for bar_compare: short 1-2 word Tamil label e.g. சிறியவர்>",
-      "right_label": "<for bar_compare: short 1-2 word Tamil label e.g. பெரியவர்>",
-      "impact_big": "<for bar_compare: big yellow figure e.g. 100>",
-      "impact_sub": "<for bar_compare: short Tamil unit e.g. மடங்கு>",
-      "target_value": 3.73,
-      "prefix": "£",
-      "suffix": "B",
-      "decimals": 2,
-      "subtext": "<for stat_counter: short Tamil takeaway max 30 chars>",
-      "steps": [{"badge": "2024", "label": "<short Tamil milestone max 18 chars>"}],
+      "style": "One of: tamil_comparison_cards | tamil_bar_compare | tamil_checklist_pills | tamil_document_stamp (emit 0-4 cards ONLY where the script genuinely has concrete comparative numbers, a sharp ratio, a 3-4 item short list, or an official policy notice; return [] if not needed)",
+      "trigger_word": "<exact spoken Tamil or English word/number in script_tamil where this card should appear>",
+      "title": "<short 2-4 word pure Tamil heading, max 28 chars, NO sentences>",
+      "subtitle": "<optional 2-5 word Tamil subheading>",
+      "left_badge": "<comparison: e.g. பழைய விதி>",
+      "left_value": "<comparison/bar: e.g. £3.81B or £15>",
+      "left_sub": "<comparison: 2-4 word Tamil note>",
+      "right_badge": "<comparison: e.g. புதிய நிலை>",
+      "right_value": "<comparison/bar: e.g. £3.73B or 15p>",
+      "right_sub": "<comparison: 2-4 word Tamil note>",
+      "delta": "<comparison: e.g. -£80M>",
+      "delta_sub": "<comparison: e.g. சரிவு>",
+      "left_label": "<bar_compare: 1-2 word Tamil label e.g. சிறியவர்>",
+      "right_label": "<bar_compare: 1-2 word Tamil label e.g. பெரியவர்>",
+      "left_ratio": 0.92,
+      "right_ratio": 0.16,
+      "impact_big": "<bar_compare: big yellow figure e.g. 100>",
+      "impact_sub": "<bar_compare: e.g. மடங்கு>",
+      "impact_note": "<bar_compare: short 2-4 word note>",
+      "items": ["<checklist: 3-4 short 2-3 word pure Tamil labels max 22 chars each, e.g. ஆவணச் செலவு, முகவர் கட்டணம்>"],
+      "doc_header": "<document: short official notice header>",
       "fields": [{"label": "<short Tamil key>", "value": "<short Tamil value max 30 chars>"}],
-      "stamp": "<for document: e.g. 10 வருடம்!>"
+      "stamp": "<document: e.g. 10 வருடம்!>"
     }
   ],
   "scenes": [
@@ -2105,7 +2107,6 @@ def build_vertical_reel(
     right_txt: str,
     music_path: str,
     out_mp4: str,
-    meta_payload: dict = None,
 ) -> float:
     """Render a 1080x1920 (9:16) ~35s vertical Tamil YouTube Short / Reel with HarfBuzz ASS viral subtitles & SFX."""
     W, H, FPS = 1080, 1920, 24
@@ -2173,31 +2174,6 @@ Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக�
         reel_aligned_words = align_chunks_to_words(reel_chunks, reel_mp3, ffmpeg_bin)
     except Exception as e:
         print(f"Note: Reel forced aligner unavailable ({e}); using prosody fallback.")
-
-    if os.environ.get("ENABLE_SARHOON_REEL", "1").strip() == "1":
-        try:
-            if ROOT not in sys.path:
-                sys.path.insert(0, ROOT)
-            from src.sarhoon_reel import build_sarhoon_reel_from_payload
-
-            _pres_cam2 = os.path.join(ROOT, "pipeline", "assets", "studio_host", "unmasked_host_studio_cam2_1080p.mp4")
-            _matte_cam2 = os.path.join(ROOT, "pipeline", "assets", "studio_host", "unmasked_host_studio_cam2_matte_1080p.mp4")
-            _reel_hook = os.path.join(OUT_DIR, "lipsync_clips", "reel_hook.mp4")
-            sarhoon_dur = build_sarhoon_reel_from_payload(
-                out_mp4=out_mp4,
-                audio_path=reel_mp3,
-                total_dur=total_dur,
-                reel_script=reel_script,
-                aligned_words=reel_aligned_words,
-                meta_payload=meta_payload or {},
-                presenter_path=_pres_cam2,
-                matte_path=_matte_cam2,
-                hook_video_path=_reel_hook if os.path.exists(_reel_hook) else None,
-            )
-            print(f"[✓] Rendered Sarhoon-style 9:16 Reel ({sarhoon_dur:.1f}s) -> {out_mp4}")
-            return sarhoon_dur
-        except Exception as _sre:
-            print(f"Note: Sarhoon-style Reel failed ({_sre}); falling back to legacy Reel builder.")
 
     if reel_aligned_words:
         dialogue_lines = _aligned_words_to_ass_dialogues(
@@ -3614,16 +3590,77 @@ def _extract_strict_spoken_behind_text(
                         res3 = _try_claim(f"{tok} {tok2} {tok3}")
                         if res3 is not None:
                             seen_once.add(re.sub(r"[^A-Z0-9]", "", tok.upper()))
+                            seen_once.add(re.sub(r"[^A-Z0-9]", "", tok3.upper()))
                             return res3
                 if re.match(r"^[A-Za-z][A-Za-z0-9\-]{1,16}$", tok2) and tok2.lower() not in _STRICT_STOP_WORDS and tok2.lower() not in _CONNECTORS:
                     res2 = _try_claim(f"{tok} {tok2}")
                     if res2 is not None:
                         seen_once.add(re.sub(r"[^A-Z0-9]", "", tok.upper()))
+                        seen_once.add(re.sub(r"[^A-Z0-9]", "", tok2.upper()))
                         return res2
             res = _try_claim(tok)
             if res is not None:
                 return res
 
+    return None
+
+
+_TAMIL_CARD_STYLES = {
+    "tamil_comparison_cards",
+    "tamil_bar_compare",
+    "tamil_checklist_pills",
+    "tamil_document_stamp",
+}
+
+
+def _is_valid_tamil_card(style: str, cue: dict) -> bool:
+    """Strict gate so Tamil HyperFrames cards only render when structured data is genuinely complete."""
+    if style not in _TAMIL_CARD_STYLES or not isinstance(cue, dict):
+        return False
+    if style == "tamil_comparison_cards":
+        if isinstance(cue.get("cards"), list) and cue.get("cards"):
+            return any(
+                isinstance(c, dict) and str(c.get("left_value") or "").strip() and str(c.get("right_value") or "").strip()
+                for c in cue["cards"]
+            )
+        return bool(str(cue.get("left_value") or "").strip() and str(cue.get("right_value") or "").strip())
+    if style == "tamil_bar_compare":
+        return bool(str(cue.get("left_value") or "").strip() and str(cue.get("right_value") or "").strip())
+    if style == "tamil_checklist_pills":
+        items = [x for x in (cue.get("items") or []) if str(x).strip()]
+        return len(items) >= 2
+    if style == "tamil_document_stamp":
+        fields = [f for f in (cue.get("fields") or []) if isinstance(f, dict) and str(f.get("value") or "").strip()]
+        return len(fields) >= 2
+    return False
+
+
+def _find_synced_tamil_card_cue(
+    aligned_words: list,
+    speech_delay: float,
+    win_lo: float,
+    win_hi: float,
+    used_indices: set,
+    tamil_cues: list = None,
+    card_dur: float = 5.2,
+) -> tuple:
+    """Strictly match an unused Gemini tamil_card_cues item to its exact spoken word inside [win_lo, win_hi]."""
+    if not tamil_cues or not aligned_words or (win_hi - win_lo) < card_dur + 0.5:
+        return None
+    for ci, cue in enumerate(tamil_cues):
+        if ci in used_indices or not isinstance(cue, dict):
+            continue
+        style = str(cue.get("style") or "").strip()
+        trig = str(cue.get("trigger_word") or "").strip().lower().strip(".,!?\"'()[]")
+        if not trig or not _is_valid_tamil_card(style, cue):
+            continue
+        for st, _en, w in aligned_words:
+            wt = float(st) + speech_delay
+            if win_lo <= wt <= win_hi - 2.0:
+                w_clean = str(w or "").lower().strip(".,!?\"'()[]")
+                if w_clean and (trig in w_clean or w_clean in trig):
+                    clamped_t = round(max(win_lo, min(win_hi - card_dur, wt - 0.12)), 2)
+                    return (clamped_t, style, dict(cue), ci, card_dur)
     return None
 
 
@@ -5549,18 +5586,19 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         broll_dir = os.path.join(OUT_DIR, "cloud_broll_photos")
         os.makedirs(motion_clips_dir, exist_ok=True)
         os.makedirs(broll_dir, exist_ok=True)
-        render_hyperframes_clip = None
-        if os.environ.get("ENABLE_HYPERFRAMES", "0").strip() == "1":
-            try:
-                from motion_templates.render_motion_clip import render_hyperframes_clip
-            except Exception:
-                render_hyperframes_clip = None
+        try:
+            from motion_templates.render_motion_clip import render_hyperframes_clip
+        except Exception:
+            render_hyperframes_clip = None
         used_hf_styles = set()
         hf_cues_meta = list(meta_payload.get("hyperframe_cues") or [])
+        tamil_card_cues_meta = list(meta_payload.get("tamil_card_cues") or [])
+        used_tamil_card_idxs = set()
         hf_pending_tasks = []
 
-        def _queue_visual_hf(hf_t: float, hf_style: str, hf_cfg: dict, idx_sc: int, suffix: str = "a"):
-            used_hf_styles.add(hf_style)
+        def _queue_visual_hf(hf_t: float, hf_style: str, hf_cfg: dict, idx_sc: int, suffix: str = "a", hf_dur: float = 3.8):
+            if hf_style not in _TAMIL_CARD_STYLES:
+                used_hf_styles.add(hf_style)
             hf_rel = f"output/cloud_motion_clips/visual_{idx_sc + 1:02d}_{suffix}_{hf_style}.mp4"
             hf_abs = os.path.join(ROOT, hf_rel)
             entry_idx = len(scene_entries)
@@ -5573,8 +5611,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 "hf_cfg": hf_cfg,
                 "hf_abs": hf_abs,
                 "hf_rel": hf_rel,
+                "hf_dur": float(hf_dur),
             })
-            print(f"[✓] Script-synced HyperFrame '{hf_style}' locked at {hf_t:.2f}s (Scene {idx_sc + 1})")
+            print(f"[✓] Script-synced HyperFrame '{hf_style}' ({hf_dur:.1f}s) locked at {hf_t:.2f}s (Scene {idx_sc + 1})")
 
         # Flow-First + Script-Synced Zero-Text Visual HyperFrames Documentary Body:
         # 6 uploaded Google Flow clips + quick 2.5s rotating cuts across all 4 Masked Host cameras
@@ -5593,22 +5632,41 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     os.path.join(ROOT, base_scene_images[(idx_sc + off) % len(base_scene_images)])
                     for off in range(min(4, len(base_scene_images)))
                 ]
-                synced_cue = (
-                    _find_script_synced_hf_cue(
+                tc_match = (
+                    _find_synced_tamil_card_cue(
                         aligned_story_words or [],
                         speech_delay,
-                        sc_st + 5.5,
-                        slot_end - 2.5,
-                        used_hf_styles,
-                        cues_list=hf_cues_meta,
-                        idx_sc=idx_sc,
-                        fallback_imgs=img_pool,
-                        broll_dir=broll_dir,
-                        content_type=content_type,
+                        sc_st + 5.0,
+                        slot_end - 2.0,
+                        used_tamil_card_idxs,
+                        tamil_cues=tamil_card_cues_meta,
+                        card_dur=5.2,
                     )
                     if render_hyperframes_clip
                     else None
                 )
+                synced_hf_dur = 3.8
+                if tc_match is not None:
+                    hf_t, hf_style, hf_cfg, tc_idx, synced_hf_dur = tc_match
+                    used_tamil_card_idxs.add(tc_idx)
+                    synced_cue = (hf_t, hf_style, hf_cfg)
+                else:
+                    synced_cue = (
+                        _find_script_synced_hf_cue(
+                            aligned_story_words or [],
+                            speech_delay,
+                            sc_st + 5.5,
+                            slot_end - 2.5,
+                            used_hf_styles,
+                            cues_list=hf_cues_meta,
+                            idx_sc=idx_sc,
+                            fallback_imgs=img_pool,
+                            broll_dir=broll_dir,
+                            content_type=content_type,
+                        )
+                        if render_hyperframes_clip
+                        else None
+                    )
 
                 if synced_cue is not None:
                     hf_t, hf_style, hf_cfg = synced_cue
@@ -5632,9 +5690,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         if hf_t - (pre_host_t + _body_step) >= 3.0:
                             scene_entries.append({"start": round(pre_host_t + _body_step, 2), **_sc_item(idx_sc, "tight", False)})
 
-                    # 2) Script-Synced Zero-Text HyperFrame locked directly at spoken hf_t!
-                    _queue_visual_hf(hf_t, hf_style, hf_cfg, idx_sc, "a")
-                    cur_t = round(hf_t + 3.8, 2)
+                    # 2) Script-Synced HyperFrame (Tamil card 5.2s or Zero-Text 3D 3.8s) locked at spoken hf_t!
+                    _queue_visual_hf(hf_t, hf_style, hf_cfg, idx_sc, "a", hf_dur=synced_hf_dur)
+                    cur_t = round(hf_t + synced_hf_dur, 2)
                 else:
                     cur_t = round(sc_st + min(7.0, slot_span * 0.45), 2)
 
@@ -5660,25 +5718,40 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
 
                     rem_left = slot_end - cur_t
                     if not second_hf_done and slot_span >= 45.0 and rem_left >= 18.0 and len(hf_pending_tasks) < 10 and render_hyperframes_clip:
-                        cue2 = _find_script_synced_hf_cue(
+                        tc2 = _find_synced_tamil_card_cue(
                             aligned_story_words or [],
                             speech_delay,
-                            cur_t + 3.0,
-                            slot_end - 3.0,
-                            used_hf_styles,
-                            cues_list=hf_cues_meta,
-                            idx_sc=idx_sc,
-                            fallback_imgs=img_pool,
-                            broll_dir=broll_dir,
-                            content_type=content_type,
+                            cur_t + 2.5,
+                            slot_end - 2.5,
+                            used_tamil_card_idxs,
+                            tamil_cues=tamil_card_cues_meta,
+                            card_dur=5.2,
                         )
+                        cue2_dur = 3.8
+                        if tc2 is not None:
+                            hf2_t, hf2_style, hf2_cfg, tc2_idx, cue2_dur = tc2
+                            used_tamil_card_idxs.add(tc2_idx)
+                            cue2 = (hf2_t, hf2_style, hf2_cfg)
+                        else:
+                            cue2 = _find_script_synced_hf_cue(
+                                aligned_story_words or [],
+                                speech_delay,
+                                cur_t + 3.0,
+                                slot_end - 3.0,
+                                used_hf_styles,
+                                cues_list=hf_cues_meta,
+                                idx_sc=idx_sc,
+                                fallback_imgs=img_pool,
+                                broll_dir=broll_dir,
+                                content_type=content_type,
+                            )
                         if cue2 is not None:
                             hf2_t, hf2_style, hf2_cfg = cue2
                             if hf2_t - cur_t >= 3.0:
                                 scene_entries.append({"start": cur_t, **_sc_item(idx_sc, "tight", False)})
-                            _queue_visual_hf(hf2_t, hf2_style, hf2_cfg, idx_sc, "b")
+                            _queue_visual_hf(hf2_t, hf2_style, hf2_cfg, idx_sc, "b", hf_dur=cue2_dur)
                             second_hf_done = True
-                            cur_t = round(hf2_t + 3.8, 2)
+                            cur_t = round(hf2_t + cue2_dur, 2)
                             continue
 
                     if rem_left >= 2.5:
@@ -5693,7 +5766,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             print(f"Rendering {len(hf_pending_tasks)} Zero-Text Visual HyperFrames in parallel (2 workers)...")
 
             def _run_hf_task(ht):
-                ok = bool(render_hyperframes_clip(ht["hf_style"], ht["hf_cfg"], ht["hf_abs"], duration=3.8))
+                ok = bool(render_hyperframes_clip(ht["hf_style"], ht["hf_cfg"], ht["hf_abs"], duration=float(ht.get("hf_dur", 3.8))))
                 return ht, ok
 
             with _HFThreadPool(max_workers=2) as _hf_pool:
@@ -5756,20 +5829,12 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 aligned_story_words or [], speech_delay, t0, t1, seen_behind_texts
             )
             if spoken_hg:
-                rot_idx += 1
-                if rot_idx % 2 == 0 and spoken_hg.get("mode") == "big_stat":
-                    spoken_hg["mode"] = "floating_card"
-                    spoken_hg["color"] = [250, 204, 21]
                 return spoken_hg
             # 2) Tight causal neighborhood [t0 - 1.5, t1 + 1.0] (never pull unrelated future/past fact_callouts!)
             spoken_near = _extract_strict_spoken_behind_text(
                 aligned_story_words or [], speech_delay, max(0.0, t0 - 1.5), t1 + 1.0, seen_behind_texts
             )
             if spoken_near:
-                rot_idx += 1
-                if rot_idx % 2 == 0 and spoken_near.get("mode") == "big_stat":
-                    spoken_near["mode"] = "floating_card"
-                    spoken_near["color"] = [250, 204, 21]
                 return spoken_near
             # 3) If no concrete number/entity is spoken here, show Studio Neon at most ONCE;
             # otherwise alternate between a clean text-free neon_chart and a clean host punch-in (None).
@@ -5887,289 +5952,9 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 e["chapter_num"] = _ch_idx
                 e["chapter_total"] = max(1, _ch_total)
 
-        # Tamil Motion Explainer Cards (Pillow + MoviePy + HarfBuzz Nirmala):
-        # Replaces repeated B-roll slots (>=4.0s) with animated checklist_stack, comparison_cards,
-        # or document_stamp + transparent Cam 2 presenter cutout synced to aligned_story_words.
-        if (
-            os.environ.get("PREVIEW_MODE", "").strip() != "1"
-            and not prep_only
-            and os.environ.get("ENABLE_EXPLAINER_CARDS", "1").strip() == "1"
-            and aligned_story_words
-        ):
-            try:
-                if ROOT not in sys.path:
-                    sys.path.insert(0, ROOT)
-                from src.explainer_cards import (
-                    BarCompareData,
-                    ChecklistItem,
-                    ComparisonCardData,
-                    DocumentField,
-                    StatCounterData,
-                    TimelineStep,
-                    WhisperWord,
-                    render_explainer_slot_mp4,
-                )
-
-                # Explainer cards are full-screen centered graphics without a host cutout overlay
-                _pres_cam2 = None
-                _matte_cam2 = None
-                _seen_vids_ec = set()
-                _ec_slots = []
-                _fallback_slots = []
-                for idx_e, ent in enumerate(scene_entries):
-                    if ent.get("kind") != "scene_video":
-                        continue
-                    v_p = str(ent.get("video") or "")
-                    if not v_p or "cloud_motion_clips" in v_p:
-                        continue
-                    nxt_e = float(scene_entries[idx_e + 1]["start"]) if idx_e + 1 < len(scene_entries) else total_dur
-                    seg_d = nxt_e - float(ent["start"])
-                    if v_p in _seen_vids_ec and seg_d >= 3.4 and not ent.get("stamp"):
-                        _ec_slots.append((idx_e, float(ent["start"]), nxt_e))
-                    elif seg_d >= 3.6 and not ent.get("stamp") and float(ent["start"]) > 15.0:
-                        _fallback_slots.append((idx_e, float(ent["start"]), nxt_e))
-                    _seen_vids_ec.add(v_p)
-
-                # Ensure up to 6 well-spaced explainer cards across the video
-                for fb_slot in _fallback_slots:
-                    if len(_ec_slots) >= 6:
-                        break
-                    if all(abs(fb_slot[1] - existing[1]) >= 15.0 for existing in _ec_slots):
-                        _ec_slots.append(fb_slot)
-                _ec_slots.sort(key=lambda x: x[1])
-
-                _gemini_cards = list(meta_payload.get("explainer_cards") or [])
-                _ec_used = 0
-                _used_ec_kinds = set()
-                for slot_idx, slot_st, slot_en in _ec_slots:
-                    if _ec_used >= 6:
-                        break
-                    slot_dur = max(3.0, slot_en - slot_st)
-                    lo_w = max(0.0, slot_st - speech_delay - 2.0)
-                    hi_w = max(lo_w + 2.0, slot_en - speech_delay + 2.0)
-                    local_words = [
-                        WhisperWord(str(w or "").strip(",!?()[]").rstrip("."), max(0.0, float(st_w) - (slot_st - speech_delay)), max(0.1, float(et_w) - (slot_st - speech_delay)))
-                        for st_w, et_w, w in aligned_story_words
-                        if lo_w <= float(st_w) <= hi_w and str(w or "").strip()
-                    ]
-                    local_txt = " ".join(w.word for w in local_words)
-                    est_sc = min(n_scenes - 1, max(0, int((slot_st / max(1.0, total_dur)) * n_scenes)))
-                    sc_stamp = (raw_scenes[est_sc].get("stamp", "") if est_sc < len(raw_scenes) else "").split("•")[-1].strip()
-                    card_title = sc_stamp or "முக்கிய விவரம்"
-                    callout = str(fact_callouts[est_sc] if est_sc < len(fact_callouts) else "").strip()
-
-                    ec_rel = f"output/cloud_motion_clips/explainer_card_{_ec_used + 1:02d}.mp4"
-                    ec_abs = os.path.join(ROOT, ec_rel)
-
-                    # Prefer Gemini-structured Tamil card if available for this slot
-                    g_card = _gemini_cards[_ec_used] if _ec_used < len(_gemini_cards) and isinstance(_gemini_cards[_ec_used], dict) else None
-                    if g_card:
-                        gk = str(g_card.get("kind") or "checklist").lower()
-                        gt = str(g_card.get("title") or card_title).strip()
-                        if gk == "bar_compare" and g_card.get("left_value") and g_card.get("right_value"):
-                            bc_obj = BarCompareData(
-                                header=gt,
-                                left_label=str(g_card.get("left_label") or g_card.get("left_badge") or "பழைய நிலை"),
-                                left_value_text=str(g_card.get("left_value")),
-                                left_ratio=0.90,
-                                right_label=str(g_card.get("right_label") or g_card.get("right_badge") or "புதிய நிலை"),
-                                right_value_text=str(g_card.get("right_value")),
-                                right_ratio=0.22,
-                                impact_big=str(g_card.get("impact_big") or g_card.get("delta") or "NEW"),
-                                impact_sub=str(g_card.get("impact_sub") or "மாற்றம்"),
-                            )
-                            render_explainer_slot_mp4(ec_abs, "bar_compare", gt, slot_dur, None, None, bar_data=bc_obj, whisper_words=local_words)
-                        elif gk == "stat_counter" and g_card.get("target_value") is not None:
-                            sc_obj = StatCounterData(
-                                label=gt,
-                                target_value=float(g_card.get("target_value") or 0),
-                                prefix=str(g_card.get("prefix") or ""),
-                                suffix=str(g_card.get("suffix") or ""),
-                                decimals=int(g_card.get("decimals") or 0),
-                                badge=str(g_card.get("delta") or "முக்கிய எண்"),
-                                subtext=str(g_card.get("subtext") or callout),
-                            )
-                            render_explainer_slot_mp4(ec_abs, "stat_counter", gt, slot_dur, None, None, stat_data=sc_obj, whisper_words=local_words)
-                        elif gk == "timeline" and g_card.get("steps"):
-                            tl_steps = [
-                                TimelineStep(
-                                    badge=str(st.get("badge") or f"0{k+1}"),
-                                    label=str(st.get("label") or ""),
-                                    sublabel=str(st.get("sublabel") or ""),
-                                    time=round(0.2 + k * min(0.9, (slot_dur - 0.7) / max(1, len(g_card["steps"]))), 2),
-                                )
-                                for k, st in enumerate(g_card["steps"][:4])
-                                if isinstance(st, dict)
-                            ]
-                            render_explainer_slot_mp4(ec_abs, "timeline", gt, slot_dur, None, None, timeline_items=tl_steps, whisper_words=local_words)
-                        elif gk == "comparison" and g_card.get("left_value") and g_card.get("right_value"):
-                            comp_items = [
-                                ComparisonCardData(
-                                    title=gt,
-                                    left_badge=str(g_card.get("left_badge") or "பழைய விதி"),
-                                    left_value=str(g_card.get("left_value")),
-                                    right_badge=str(g_card.get("right_badge") or "புதிய விதி"),
-                                    right_value=str(g_card.get("right_value")),
-                                    delta_badge=str(g_card.get("delta") or "மாற்றம்"),
-                                )
-                            ]
-                            render_explainer_slot_mp4(ec_abs, "comparison", gt, slot_dur, None, None, comparison_items=comp_items, whisper_words=local_words)
-                        elif gk == "document" and g_card.get("fields"):
-                            df = [
-                                DocumentField(str(f.get("label") or ""), str(f.get("value") or ""), time=round(0.2 + k * 0.45, 2))
-                                for k, f in enumerate(g_card["fields"][:4])
-                                if isinstance(f, dict)
-                            ]
-                            render_explainer_slot_mp4(ec_abs, "document", gt, slot_dur, None, None, doc_header=gt, doc_fields=df, stamp_text=str(g_card.get("stamp") or "முக்கியம்!"), whisper_words=local_words)
-                        else:
-                            icons = ("pound", "clock", "shield", "check")
-                            raw_pts = [str(p).strip() for p in (g_card.get("items") or [callout or gt]) if str(p).strip()][:3]
-                            ck_items = [ChecklistItem(pt, icon=icons[k % len(icons)], time=round(0.2 + k * 0.65, 2)) for k, pt in enumerate(raw_pts)]
-                            render_explainer_slot_mp4(ec_abs, "checklist", gt, slot_dur, None, None, checklist_items=ck_items, whisper_words=local_words)
-
-                        if os.path.exists(ec_abs):
-                            _ec_used += 1
-                            scene_entries[slot_idx]["video"] = ec_rel
-                            scene_entries[slot_idx]["crop_mode"] = "wide"
-                            print(f"[✓] Replaced slot #{slot_idx} with Gemini Tamil Explainer Card ({gk}) -> {ec_rel}")
-                        continue
-
-                    # Fallback extractor when Gemini explainer_cards is absent (older issues)
-                    nums_found = []
-                    for m_n in re.finditer(
-                        r"([£$€₹]\s*\d[\d,\.]*(?:\s*(?:பில்லியன்\S*|மில்லியன்\S*|கோடி\S*|billion|million))?|\b\d[\d,\.]*%|\b\d[\d,\.]*\s*(?:பில்லியன்\S*|மில்லியன்\S*|கோடி\S*|லட்ச\S*|வருஷ\S*|ஆண்டு\S*|billion|million|year\S*|பவுண்ட்\S*))",
-                        local_txt,
-                        re.IGNORECASE,
-                    ):
-                        val = " ".join(m_n.group(1).split()).strip()
-                        if val and val not in nums_found:
-                            nums_found.append(val)
-
-                    if len(nums_found) >= 2 and "comparison" not in _used_ec_kinds:
-                        _used_ec_kinds.add("comparison")
-                        old_lbl = str(meta_payload.get("old_label") or "பழைய விதி")
-                        new_lbl = str(meta_payload.get("new_label") or "புதிய விதி")
-                        comp_items = [
-                            ComparisonCardData(
-                                title=callout or card_title,
-                                left_badge=old_lbl,
-                                left_value=nums_found[0],
-                                right_badge=new_lbl,
-                                right_value=nums_found[1],
-                                delta_badge="மாற்றம்",
-                                trigger=nums_found[0],
-                            )
-                        ]
-                        render_explainer_slot_mp4(
-                            ec_abs,
-                            slot_kind="comparison",
-                            title=card_title,
-                            duration=slot_dur,
-                            presenter_path=None,
-                            matte_path=None,
-                            comparison_items=comp_items,
-                            whisper_words=local_words,
-                        )
-                    elif len(nums_found) >= 2 and "bar_compare" not in _used_ec_kinds:
-                        _used_ec_kinds.add("bar_compare")
-                        bc_obj = BarCompareData(
-                            header=card_title,
-                            left_label="முன்பு",
-                            left_value_text=nums_found[0],
-                            left_ratio=0.90,
-                            right_label="இப்போது",
-                            right_value_text=nums_found[1],
-                            right_ratio=0.28,
-                            impact_big=nums_found[1],
-                            impact_sub="மாற்றம்",
-                        )
-                        render_explainer_slot_mp4(
-                            ec_abs,
-                            slot_kind="bar_compare",
-                            title=card_title,
-                            duration=slot_dur,
-                            presenter_path=None,
-                            matte_path=None,
-                            bar_data=bc_obj,
-                            whisper_words=local_words,
-                        )
-                    elif len(nums_found) == 1 and "stat_counter" not in _used_ec_kinds:
-                        _m_num = re.search(r"(\d[\d,\.]*)", nums_found[0])
-                        if _m_num:
-                            _used_ec_kinds.add("stat_counter")
-                            _raw_f = float(_m_num.group(1).replace(",", ""))
-                            _dec = len(_m_num.group(1).split(".")[1]) if "." in _m_num.group(1) else 0
-                            _pre = "£" if "£" in nums_found[0] else ("$" if "$" in nums_found[0] else "")
-                            _suf = "%" if "%" in nums_found[0] else ("B" if "பில்லியன்" in nums_found[0] or "billion" in nums_found[0].lower() else "")
-                            sc_obj = StatCounterData(
-                                label=card_title,
-                                target_value=_raw_f,
-                                prefix=_pre,
-                                suffix=_suf,
-                                decimals=_dec,
-                                badge="முக்கிய எண்",
-                                subtext=callout or nums_found[0],
-                            )
-                            render_explainer_slot_mp4(ec_abs, "stat_counter", card_title, slot_dur, None, None, stat_data=sc_obj, whisper_words=local_words)
-                    elif "document" not in _used_ec_kinds and any(k in local_txt.lower() for k in ("rule", "policy", "report", "visa", "fine", "sales", "விதி", "அறிக்கை", "அபராதம்", "சட்டம்", "சேல்ஸ்")):
-                        _used_ec_kinds.add("document")
-                        fields = [
-                            DocumentField("முக்கிய தலைப்பு", card_title, time=0.2),
-                            DocumentField("அறிவிப்பு விவரம்", callout or card_title, time=max(0.6, slot_dur * 0.25)),
-                            DocumentField("குறிப்பிடப்பட்ட எண்", nums_found[0] if nums_found else "புதிய நடைமுறை", time=max(1.0, slot_dur * 0.5)),
-                        ]
-                        render_explainer_slot_mp4(
-                            ec_abs,
-                            slot_kind="document",
-                            title="அதிகாரப்பூர்வ அறிவிப்பு விவரம்",
-                            duration=slot_dur,
-                            presenter_path=None,
-                            matte_path=None,
-                            doc_header=card_title,
-                            doc_fields=fields,
-                            stamp_text=(nums_found[0] if nums_found else "முக்கியம்!"),
-                            whisper_words=local_words,
-                        )
-                    else:
-                        _used_ec_kinds.add("checklist")
-                        raw_phrases = [p.strip() for p in re.split(r"(?<!\d)\.(?!\d)|[,!?]+", local_txt) if len(p.strip()) >= 8][:3]
-                        phrases = []
-                        for ph in raw_phrases:
-                            words_ph = ph.split()[:5]
-                            short_ph = " ".join(words_ph)
-                            if len(short_ph) > 34:
-                                short_ph = short_ph[:33].rsplit(" ", 1)[0].strip() or short_ph[:33]
-                            if short_ph:
-                                phrases.append(short_ph)
-                        if not phrases:
-                            phrases = [callout or card_title]
-                        icons = ("pound", "clock", "shield", "check")
-                        ck_items = [
-                            ChecklistItem(ph, icon=icons[k % len(icons)], time=round(0.2 + k * min(1.0, (slot_dur - 0.8) / max(1, len(phrases))), 2))
-                            for k, ph in enumerate(phrases)
-                        ]
-                        render_explainer_slot_mp4(
-                            ec_abs,
-                            slot_kind="checklist",
-                            title=card_title,
-                            duration=slot_dur,
-                            presenter_path=None,
-                            matte_path=None,
-                            checklist_items=ck_items,
-                            whisper_words=local_words,
-                        )
-
-                    if os.path.exists(ec_abs):
-                        _ec_used += 1
-                        scene_entries[slot_idx]["video"] = ec_rel
-                        scene_entries[slot_idx]["crop_mode"] = "wide"
-                        print(f"[✓] Replaced repeated B-roll slot #{slot_idx} with Tamil Explainer Card -> {ec_rel}")
-            except Exception as _ece:
-                print(f"Note: Tamil Explainer Cards pass skipped: {_ece}")
-
         # Optional Manim 2D Explainer Clips (CPU-only): ONLY where a repeated B-roll window
         # genuinely benefits from a Timeline (>=2 years), Comparison (>=2 numbers), or Flowchart (steps/action)!
-        if os.environ.get("PREVIEW_MODE", "").strip() != "1" and os.environ.get("ENABLE_MANIM_CLIPS", "0").strip() == "1":
+        if os.environ.get("PREVIEW_MODE", "").strip() != "1" and os.environ.get("ENABLE_MANIM_CLIPS", "1").strip() == "1":
             try:
                 from manim_explainer import (
                     is_manim_available,
@@ -6199,7 +5984,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                     manim_used = 0
                     used_manim_modes = set()
                     for slot_idx, slot_st, slot_en in repeat_slots:
-                        if manim_used >= 2:
+                        if manim_used >= 3:
                             break
                         lo_w = max(0.0, slot_st - speech_delay - 10.0)
                         hi_w = max(lo_w + 2.0, slot_en - speech_delay + 6.0)
@@ -6616,7 +6401,6 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             meta_payload.get("thumbnail_right_text", "UPDATE?"),
             music_path,
             reel_mp4,
-            meta_payload=meta_payload,
         )
         print(f"[✓] Rendered Companion Reel/Short ({reel_dur:.1f}s, 1080x1920) -> {reel_mp4}")
 
