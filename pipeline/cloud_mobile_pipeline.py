@@ -477,8 +477,8 @@ LANGUAGE & TONE:
 - Write in natural, everyday spoken Tamil (பேச்சுத் தமிழ் — like talking casually to a friend: 'பண்ணிட்டாங்க', 'ஆயிடுச்சு', 'அங்கதான் ட்விஸ்ட்', 'நமக்கே ஷாக் ஆகுதுல்ல?'; NEVER stiff newsroom/textbook 'செந்தமிழ்' like 'பார்க்கப் போகிறோம்', 'என்பதால்', 'கூறுகிறார்கள்', 'செய்ய வேண்டும்', 'அறிவிக்கப்பட்டுள்ளது').
 - Keep English technical/brand terms (e.g., Nvidia, AI, CEO, Airbnb, Stock Market, Home Office, DWP, Cyber Attack) in clean, readable Latin letters for natural TTS pronunciation.
 - CRITICAL TTS RULE - NO HYPHENS ON NUMBERS OR YEARS: NEVER write '2026-ல்', '2026-ஆம்', '2025-2026', or trailing '2026-'. The text-to-speech engine reads '-' as 'minus'! Write '2026 இல்' or '2026ல்', '2026 ஆம் ஆண்டு', '2025 முதல் 2026 வரை'.
-- SUBTLE TTS EXPRESSION TAGS: Sparingly insert 1–2 subtle Gemini TTS pacing cues per paragraph at hooks, twists, or dramatic reveals using ONLY <short pause>, <long pause>, or <breath> (e.g. "இனிமே 10 வருஷம் வெயிட் பண்ணனும். <short pause> ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு."). NEVER use square brackets [...] or tone words like [serious] or <serious>.
-- NUMBER CONSISTENCY: Double-check all currency figures, percentages, and dates so old figures (e.g. £180) and new figures (e.g. £150) are never swapped, contradicted, or duplicated across the script or fact_callouts.
+- SUBTLE TTS PACING: NEVER insert `<short pause>`, `<long pause>`, `<breath>`, or `[pause]` tags in the script (Gemini 3.8 TTS reads bracketed words out loud). Use natural punctuation (commas, full stops, and `...`) at hooks, twists, and dramatic reveals.
+- NUMBER & DATE CONSISTENCY: Double-check all currency figures, percentages, and dates so old figures (e.g. £180) and new figures (e.g. £150) are never swapped, contradicted, or duplicated across the script or fact_callouts. NEVER guess or invent future election years (e.g. the next UK General Election is due by August 2029, NOT 2027, unless an exact early election date is explicitly stated in the reference article).
 
 STRICT RULES FOR 'scenes' (DEFAULT TO 8 DISTINCT SCENES IN EXACT SCRIPT CHRONOLOGICAL ORDER, NEVER REPEATING THE SAME SHOT), 'video_prompt', 'thumbnail_prompt', & 'fact_callouts' (EXACTLY 8 MATCHING ITEMS):
 1. ZERO AI ANIMATED / CARTOON CHARACTERS: NEVER use '3D animated', 'cartoon', 'illustrated', or 'CGI character'. Every single prompt MUST be 100% photorealistic live-action cinema footage.
@@ -1147,7 +1147,7 @@ def _apply_pcm_boundary_fades(pcm_bytes: bytes, fade_samples: int = 120) -> byte
 
 def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -> tuple:
     """Gemini Flash Conversational TTS using Google AI Studio voice (default 'Knox' - Friendly)."""
-    script_text = clean_script_for_tts(script_text, keep_expressions=True, expand_acronyms=True)
+    script_text = clean_script_for_tts(script_text, keep_expressions=False, expand_acronyms=True)
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set")
@@ -1422,7 +1422,7 @@ def generate_gemini_native_tts(script_text: str, mp3_path: str, srt_path: str) -
 
 async def generate_tamil_tts(script_text: str, mp3_path: str, srt_path: str):
     """Multi-engine conversational Tamil TTS: Gemini Flash TTS ('Enceladus' primary: Friendly conversational Tamil / 'Puck' fallback) -> ElevenLabs -> Edge-TTS fallback."""
-    script_text = clean_script_for_tts(script_text, keep_expressions=True, expand_acronyms=True)
+    script_text = clean_script_for_tts(script_text, keep_expressions=False, expand_acronyms=True)
     # Remove stale chunk timings so a fallback engine never reuses timings from an older run
     try:
         os.remove(mp3_path + ".chunks.json")
@@ -1729,7 +1729,7 @@ STRICT DOCUMENTARY RULES:
 2. Present the body chronologically like a gripping documentary — actions, hidden twists, exact figures, entities, dates, and real-world impact.
 3. ZERO mid-roll subscribe/like/share interruptions and ZERO banned template fillers ("இதை ஒரு சாதாரண உதாரணத்தோட பார்ப்போம்", "இப்போ நாம என்ன செய்யணும்?", "(a), (b), (c)", "இந்த வீடியோ உங்களுக்கு பயனுள்ளதாக இருந்தால்...").
 4. End cleanly with ONE concluding insight, ONE comment question, and ONE short subscribe line for 'The One Techie Tamil'.
-5. Preserve and include 1–2 subtle Gemini TTS pacing cues per paragraph ONLY from <short pause>, <long pause>, or <breath> (e.g. "ஆனா இதுல ஒரு பெரிய ட்விஸ்ட் இருக்கு. <short pause>"). NEVER use square brackets [...] or tone words like [serious] or <serious>.
+5. NEVER include `<short pause>`, `<long pause>`, `<breath>`, or `[pause]` tags (Gemini 3.8 TTS reads them out loud); use natural punctuation (commas, full stops, `...`) for pacing instead.
 
 TOPIC & RESEARCH DOSSIER:
 {topic_input}
@@ -1790,7 +1790,7 @@ STRICT COLLOQUIAL SPOKEN TAMIL ('பேச்சுத் தமிழ்') RULE
 2. Keep everyday English policy, tech, cyber, company, and domain terms in clean Latin letters (e.g., Home Office, DWP, Universal Credit, Cyber Attack, Ransomware, Microsoft, Google, Apple, AI, Cloud, Update, Salary, The One Techie Tamil). Remove hyphenated suffixes like 'UK-வில்' -> 'UK-ல' or 'UK நாட்டுல', 'AI-ஐ' -> 'AI தொழில்நுட்பத்தை'.
 3. Place commas and full stops at natural conversational breathing points.
 4. Preserve all paragraphs (separated by blank lines), keep the cold-open hook, crisp 1-line transition, and single outro CTA intact, and DO NOT add any opening greeting, mid-roll subscribe callout, or filler phrases.
-5. PRESERVE & INCLUDE SUBTLE TTS PACING TAGS: Keep existing <...> tags (converting any legacy [pause] to <short pause>) and ensure 1–2 subtle pacing cues per paragraph at hooks, twists, or reveals using ONLY <short pause>, <long pause>, or <breath>. NEVER use square brackets [...] or tone words like [serious] or <serious>.
+5. NEVER include `<short pause>`, `<long pause>`, `<breath>`, or `[pause]` tags (Gemini 3.8 TTS reads them out loud); strip any legacy tags and use natural punctuation (commas, full stops, `...`) for pacing instead.
 
 SCRIPT TO MAKE CONVERSATIONAL ('பேச்சுத் தமிழ்'):
 {script_tamil}
@@ -3985,9 +3985,8 @@ def run_draft_stage(issue_number: int):
     script_tamil = plan["script_tamil"].strip()
     script_tamil = expand_tamil_script_if_short(script_tamil, topic_input, ref_transcript)
     script_tamil = polish_tamil_literature_for_voiceover(script_tamil)
-    script_tamil = clean_script_for_tts(script_tamil, keep_expressions=True)
+    script_tamil = clean_script_for_tts(script_tamil, keep_expressions=False)
     script_tamil = _enforce_documentary_script(script_tamil)
-    script_tamil = _inject_subtle_tts_pauses(script_tamil)
     word_count = len(strip_tts_expression_tags(script_tamil).split())
     est_sec = int(word_count * 0.72)
     est_min, est_rem = divmod(est_sec, 60)
@@ -5340,9 +5339,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
     # PART A: RENDER FULL 1080p STORY VIDEO (if target is 'all' or 'full')
     # =========================================================================
     if target in ("all", "full"):
-        script_tamil_tts = clean_script_for_tts(script_tamil, keep_expressions=True, expand_acronyms=True)
+        script_tamil_tts = clean_script_for_tts(script_tamil, keep_expressions=False, expand_acronyms=True)
         script_tamil_tts = _enforce_documentary_script(script_tamil_tts)
-        script_tamil_tts = _inject_subtle_tts_pauses(script_tamil_tts)
         script_tamil = clean_script_for_tts(script_tamil)
         script_tamil = _enforce_documentary_script(script_tamil)
         with open(script_path, "w", encoding="utf-8") as f:
