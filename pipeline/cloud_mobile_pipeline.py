@@ -1825,6 +1825,68 @@ Return ONLY valid JSON: {{"script_tamil": "polished conversational spoken Tamil 
     return script_tamil
 
 
+def verify_script_facts(script_tamil: str, topic_input: str = "", ref_transcript: str = "") -> str:
+    """Verify dates, election years, current officeholders, and figures via Google Search + reference context."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key or not (script_tamil or "").strip():
+        return script_tamil
+
+    from datetime import datetime as _dt_fc
+    cur_date_str = _dt_fc.now().strftime("%B %d, %Y")
+    fc_prompt = f"""You are a strict fact-checker for 'The One Techie Tamil' YouTube scripts.
+CURRENT DATE: {cur_date_str}
+
+TOPIC:
+{(topic_input or '')[:800]}
+
+REFERENCE CONTEXT:
+{(ref_transcript or '')[:4000]}
+
+SCRIPT TO VERIFY:
+{script_tamil}
+
+TASK:
+Use Google Search and REFERENCE CONTEXT to check every factual claim in SCRIPT TO VERIFY:
+1. Election years & future dates (e.g., the next UK General Election is legally due by August 2029, NOT 2027, unless an early election is officially confirmed).
+2. Current officeholders, Prime Ministers, Ministers, CEOs, and organisations as of {cur_date_str}.
+3. Currency figures, percentages, and laws/acts mentioned in the script.
+
+RULES:
+- Fix ONLY factual errors you find. Do NOT rewrite style, tone, paragraph structure, or word count.
+- Keep natural spoken Tamil ('பேச்சுத் தமிழ்') and all English/number terms intact unless factually wrong.
+- NEVER add `<short pause>`, `<long pause>`, `<breath>`, or `[pause]` tags.
+- Output ONLY the full verified script wrapped strictly between `<!-- VERIFIED_SCRIPT_START -->` and `<!-- VERIFIED_SCRIPT_END -->`."""
+
+    for model in discover_gemini_text_models(api_key)[:4]:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            payload = {
+                "contents": [{"role": "user", "parts": [{"text": fc_prompt}]}],
+                "tools": [{"google_search": {}}],
+                "generationConfig": {"temperature": 0.1},
+            }
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            raw_out = body["candidates"][0]["content"]["parts"][0]["text"].strip()
+            m = re.search(
+                r"<!--\s*VERIFIED_SCRIPT_START\s*-->\s*([\s\S]*?)\s*<!--\s*VERIFIED_SCRIPT_END\s*-->",
+                raw_out,
+            )
+            verified = (m.group(1) if m else raw_out).strip()
+            if len(verified.split()) >= int(len(script_tamil.split()) * 0.85):
+                print(f"[✓] Grounded fact-check pass completed via {model} ({len(verified.split())} words)")
+                return verified
+        except Exception as e:
+            print(f"Fact-check pass note on {model}: {e}")
+    return script_tamil
+
+
 def _generate_distinct_flow_scenes(topic_input: str, script_tamil: str, ref_transcript: str) -> list:
     """Dedicated LLM pass to generate 6 distinct, photorealistic live-action Google Flow B-roll prompts strictly matching the topic and script."""
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -3985,6 +4047,7 @@ def run_draft_stage(issue_number: int):
     script_tamil = plan["script_tamil"].strip()
     script_tamil = expand_tamil_script_if_short(script_tamil, topic_input, ref_transcript)
     script_tamil = polish_tamil_literature_for_voiceover(script_tamil)
+    script_tamil = verify_script_facts(script_tamil, topic_input, ref_transcript)
     script_tamil = clean_script_for_tts(script_tamil, keep_expressions=False)
     script_tamil = _enforce_documentary_script(script_tamil)
     word_count = len(strip_tts_expression_tags(script_tamil).split())
