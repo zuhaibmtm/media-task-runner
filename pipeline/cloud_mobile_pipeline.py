@@ -3664,6 +3664,55 @@ def _find_synced_tamil_card_cue(
     return None
 
 
+def _extract_tamil_card_cues_from_script(script_tamil: str, api_key: str) -> list:
+    """Fallback for already-drafted issues missing tamil_card_cues in META_JSON."""
+    if not api_key or not (script_tamil or "").strip():
+        return []
+    prompt = (
+        "Extract 0 to 4 Tamil explainer card cues from this Tamil video script ONLY where the script "
+        "genuinely has concrete comparative numbers, a sharp ratio, a 3-4 item short list, or an official policy notice. "
+        "Return strict JSON: {\"tamil_card_cues\": [...]}. Return {\"tamil_card_cues\": []} if not needed.\n"
+        "Each cue must have:\n"
+        "- style: one of tamil_comparison_cards | tamil_bar_compare | tamil_checklist_pills | tamil_document_stamp\n"
+        "- trigger_word: exact spoken Tamil or English word/number from the script where the card appears\n"
+        "- title: short 2-4 word pure Tamil heading (max 28 chars)\n"
+        "Plus fields matching the style:\n"
+        "- tamil_comparison_cards: left_badge, left_value, left_sub, right_badge, right_value, right_sub, delta, delta_sub\n"
+        "- tamil_bar_compare: left_label, left_value, left_ratio (0..1), right_label, right_value, right_ratio (0..1), impact_big, impact_sub, impact_note\n"
+        "- tamil_checklist_pills: items (list of 3-4 short 2-3 word pure Tamil labels)\n"
+        "- tamil_document_stamp: doc_header, fields ([{label, value}]), stamp\n\n"
+        f"SCRIPT:\n{script_tamil[:6000]}"
+    )
+    try:
+        models = discover_gemini_text_models(api_key)
+    except Exception:
+        return []
+    for model in models[:3]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.25, "responseMimeType": "application/json", "maxOutputTokens": 2048},
+        }
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            raw_text = body["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = _parse_llm_json(raw_text)
+            cues = parsed.get("tamil_card_cues") or []
+            valid = [c for c in cues if isinstance(c, dict) and _is_valid_tamil_card(str(c.get("style") or "").strip(), c)]
+            print(f"[✓] Stage 2 fallback extracted {len(valid)} tamil_card_cues via {model}")
+            return valid[:4]
+        except Exception as e:
+            print(f"Stage 2 tamil_card_cues fallback ({model}) note: {e}")
+    return []
+
+
 def _find_script_synced_hf_cue(
     aligned_words: list,
     speech_delay: float,
@@ -4177,6 +4226,7 @@ def run_draft_stage(issue_number: int):
         "cutout_entities": plan.get("cutout_entities", []),
         "broll_photos": plan.get("broll_photos", []),
         "hyperframe_cues": plan.get("hyperframe_cues", []),
+        "tamil_card_cues": plan.get("tamil_card_cues", []),
         "host_beats": plan.get("host_beats", []),
         "infographic_data": plan.get("infographic_data", {}),
         "scenes": scenes_list,
@@ -5592,7 +5642,12 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             render_hyperframes_clip = None
         used_hf_styles = set()
         hf_cues_meta = list(meta_payload.get("hyperframe_cues") or [])
-        tamil_card_cues_meta = list(meta_payload.get("tamil_card_cues") or [])
+        if "tamil_card_cues" not in meta_payload:
+            tamil_card_cues_meta = _extract_tamil_card_cues_from_script(
+                script_tamil, os.environ.get("GEMINI_API_KEY", "").strip()
+            )
+        else:
+            tamil_card_cues_meta = list(meta_payload.get("tamil_card_cues") or [])
         used_tamil_card_idxs = set()
         hf_pending_tasks = []
 
