@@ -312,6 +312,33 @@ class TestHyperFramesTamilCards(unittest.TestCase):
         self.assertIn("contains(github.event.comment.body, '/cleanup_lipsync')", wf)
         self.assertNotIn("if: success() && contains(github.event.comment.body, '/direct_lipsync')", wf)
 
+    def test_tamil_card_dynamic_fallback_when_trigger_rewritten(self):
+        # If polish/fact-check rewrote trigger_word ('சம்பளம்' -> 'Salary'), card must still lock onto its own number ('5')
+        cues = [
+            {
+                "style": "tamil_comparison_cards",
+                "trigger_word": "சம்பளம்",
+                "title": "கியூபா பொருளாதார நிலை",
+                "left_value": "$20",
+                "right_value": "$5",
+                "delta": "-75%",
+            }
+        ]
+        aligned = [
+            (2.0, 2.4, "மாச"),
+            (2.4, 2.9, "Salary"),
+            (2.9, 3.2, "வெறும்"),
+            (3.2, 3.6, "5"),
+            (3.6, 4.1, "Dollar"),
+        ]
+        hit = cmp._find_synced_tamil_card_cue(aligned, 0.0, 0.0, 12.0, set(), tamil_cues=cues, card_dur=5.2)
+        self.assertIsNotNone(hit)
+        t_hit, style_hit, _cfg, idx_hit, dur_hit = hit
+        self.assertEqual(style_hit, "tamil_comparison_cards")
+        self.assertEqual(idx_hit, 0)
+        self.assertAlmostEqual(t_hit, 3.08, places=2)
+        self.assertEqual(dur_hit, 5.2)
+
 
 if __name__ == "__main__":
     unittest.main()

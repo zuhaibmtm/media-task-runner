@@ -3697,6 +3697,34 @@ def _is_valid_tamil_card(style: str, cue: dict) -> bool:
     return False
 
 
+def _tamil_card_fallback_tokens(cue: dict) -> tuple:
+    """Dynamically extract numeric and keyword fallback tokens from a card's own fields (zero hardcoding)."""
+    num_fields = [
+        cue.get("left_value"), cue.get("right_value"), cue.get("delta"),
+        cue.get("impact_big"), cue.get("stamp"),
+    ]
+    for c in (cue.get("cards") or []):
+        if isinstance(c, dict):
+            num_fields.extend([c.get("left_value"), c.get("right_value"), c.get("delta")])
+    for f in (cue.get("fields") or []):
+        if isinstance(f, dict):
+            num_fields.append(f.get("value"))
+    nums = []
+    for v in num_fields:
+        for n in re.findall(r"\d+(?:\.\d+)?", str(v or "")):
+            if n not in nums:
+                nums.append(n)
+
+    kw_fields = [cue.get("subtitle"), cue.get("left_sub"), cue.get("right_sub"), cue.get("title")]
+    kw_fields.extend(cue.get("items") or [])
+    kws = []
+    for v in kw_fields:
+        for tok in re.findall(r"[^\s.,!?\"'()\[\]]{4,}", str(v or "").lower()):
+            if not tok.isdigit() and tok not in kws:
+                kws.append(tok)
+    return nums, kws
+
+
 def _find_synced_tamil_card_cue(
     aligned_words: list,
     speech_delay: float,
@@ -3706,9 +3734,11 @@ def _find_synced_tamil_card_cue(
     tamil_cues: list = None,
     card_dur: float = 5.2,
 ) -> tuple:
-    """Strictly match an unused Gemini tamil_card_cues item to its exact spoken word inside [win_lo, win_hi]."""
+    """Strictly match an unused Gemini tamil_card_cues item to its exact spoken word inside [win_lo, win_hi],
+    with dynamic card-content fallback if polish/fact-check rewrote trigger_word."""
     if not tamil_cues or not aligned_words or (win_hi - win_lo) < card_dur + 0.5:
         return None
+    all_spoken = [str(w or "").lower().strip(".,!?\"'()[]") for _, _, w in aligned_words]
     for ci, cue in enumerate(tamil_cues):
         if ci in used_indices or not isinstance(cue, dict):
             continue
@@ -3723,6 +3753,21 @@ def _find_synced_tamil_card_cue(
                 if w_clean and (trig in w_clean or w_clean in trig):
                     clamped_t = round(max(win_lo, min(win_hi - card_dur, wt - 0.12)), 2)
                     return (clamped_t, style, dict(cue), ci, card_dur)
+
+        # Only fall back to the card's own numbers/keywords if trigger_word doesn't appear anywhere in the audio
+        trig_exists_anywhere = any(w_c and (trig in w_c or w_c in trig) for w_c in all_spoken)
+        if not trig_exists_anywhere:
+            fb_nums, fb_kws = _tamil_card_fallback_tokens(cue)
+            for st, _en, w in aligned_words:
+                wt = float(st) + speech_delay
+                if win_lo <= wt <= win_hi - 2.0:
+                    w_clean = str(w or "").lower().strip(".,!?\"'()[]")
+                    w_num = re.sub(r"^[^\d]+|[^\d]+$", "", w_clean)
+                    if (w_num and w_num in fb_nums) or (
+                        len(w_clean) >= 4 and any(kw in w_clean or w_clean in kw for kw in fb_kws)
+                    ):
+                        clamped_t = round(max(win_lo, min(win_hi - card_dur, wt - 0.12)), 2)
+                        return (clamped_t, style, dict(cue), ci, card_dur)
     return None
 
 
