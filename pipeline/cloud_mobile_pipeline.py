@@ -5287,7 +5287,8 @@ def _apply_editorial_cards_and_bumper(
         sys.path.insert(0, root_dir)
 
     try:
-        from src.editorial_cards import counter_card, pinned_timeline, pip_circle, torn_paper_list
+        import numpy as _np
+        from src.editorial_cards import _make_video_clip, counter_card, pinned_timeline, pip_circle, torn_paper_list
         from src.make_bumper import render_news_bumper
         try:
             from moviepy import VideoFileClip
@@ -5365,7 +5366,12 @@ def _apply_editorial_cards_and_bumper(
                 presenter_vid_abs = cand
                 break
     if not presenter_vid_abs:
-        for fallback_name in ("masked_host_cam2_1080p.mp4", "masked_host_studio_1080p.mp4"):
+        for fallback_name in (
+            "unmasked_host_studio_cam2_1080p.mp4",
+            "unmasked_host_studio_1080p.mp4",
+            "masked_host_studio_cam2_1080p.mp4",
+            "masked_host_studio_1080p.mp4",
+        ):
             cand = os.path.join(root_dir, "pipeline", "assets", "studio_host", fallback_name)
             if os.path.isfile(cand):
                 presenter_vid_abs = cand
@@ -5377,9 +5383,27 @@ def _apply_editorial_cards_and_bumper(
 
     os.makedirs(motion_clips_dir, exist_ok=True)
     host_vfc = None
+    host_clip_for_pip = None
     try:
         if presenter_vid_abs:
-            host_vfc = VideoFileClip(presenter_vid_abs)
+            try:
+                host_vfc = VideoFileClip(presenter_vid_abs)
+                _ = host_vfc.get_frame(0.0)
+                host_clip_for_pip = host_vfc
+            except Exception as _vfc_err:
+                print(f"Note: VideoFileClip reader fallback activated ({_vfc_err})")
+                if host_vfc is not None:
+                    try:
+                        host_vfc.close()
+                    except Exception:
+                        pass
+                    host_vfc = None
+                for poster_name in ("unmasked_host_cam2_poster.jpg", "unmasked_host_poster.jpg", "masked_host_cam2_poster.jpg"):
+                    p_cand = os.path.join(root_dir, "pipeline", "assets", "studio_host", poster_name)
+                    if os.path.isfile(p_cand):
+                        p_arr = _np.asarray(Image.open(p_cand).convert("RGB"))
+                        host_clip_for_pip = _make_video_clip(lambda _t, _a=p_arr: _a, duration=6.0, fps=25)
+                        break
 
         for card_slot_num, (slot_idx, slot_st, slot_dur) in enumerate(chosen_slots):
             local_fw = [
@@ -5387,7 +5411,7 @@ def _apply_editorial_cards_and_bumper(
                 for wst, _wen, w in (aligned_story_words or [])
                 if slot_st <= (float(wst) + speech_delay) <= (slot_st + slot_dur - 0.4)
             ]
-            pip_badge = pip_circle(host_vfc, size=240, border_color="#F7D117") if host_vfc is not None else None
+            pip_badge = pip_circle(host_clip_for_pip, size=240, border_color="#F7D117") if host_clip_for_pip is not None else None
             clip_obj = None
             ed_tag = ""
 

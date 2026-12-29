@@ -372,16 +372,25 @@ class EditorialCardsAndBumperTests(unittest.TestCase):
         sys.path.insert(0, os.path.join(REPO_ROOT, "pipeline"))
         import cloud_mobile_pipeline as cmp
 
-        # 1) Verify workflow installs moviepy in all 4 full-video render jobs
+        # 1) Verify workflow pins pillow<12.0 and moviepy>=2.0.0 in all 4 full-video render jobs
         wf_path = os.path.join(REPO_ROOT, ".github", "workflows", "mobile_youtube_pipeline.yml")
         with open(wf_path, "r", encoding="utf-8") as f:
             wf = f.read()
-        self.assertGreaterEqual(wf.count("rembg manim moviepy"), 4)
+        self.assertGreaterEqual(wf.count('"pillow<12.0"'), 4)
+        self.assertGreaterEqual(wf.count('"moviepy>=2.0.0"'), 4)
 
-        # 2) Run _apply_editorial_cards_and_bumper end-to-end on a realistic Stage 2 timeline
+        # 2) Run _apply_editorial_cards_and_bumper end-to-end (including broken lipsync_clips MP4 fallback test)
         with tempfile.TemporaryDirectory() as td:
             os.makedirs(os.path.join(td, "assets"), exist_ok=True)
             os.makedirs(os.path.join(td, "output", "cloud_motion_clips"), exist_ok=True)
+            os.makedirs(os.path.join(td, "output", "lipsync_clips"), exist_ok=True)
+            os.makedirs(os.path.join(td, "pipeline", "assets", "studio_host"), exist_ok=True)
+            # Create a dummy corrupt lipsync MP4 + valid Cam 2 poster so VideoFileClip fallback path is exercised!
+            with open(os.path.join(td, "output", "lipsync_clips", "seg_000.mp4"), "wb") as bf:
+                bf.write(b"not_a_valid_mp4")
+            Image.new("RGB", (640, 360), (180, 130, 100)).save(
+                os.path.join(td, "pipeline", "assets", "studio_host", "unmasked_host_cam2_poster.jpg")
+            )
             # Reuse existing rendered bumper to keep test fast
             src_bumper = os.path.join(REPO_ROOT, "assets", "news_bumper.mp4")
             dst_bumper = os.path.join(td, "assets", "news_bumper.mp4")
@@ -389,7 +398,7 @@ class EditorialCardsAndBumperTests(unittest.TestCase):
                 wf_b.write(rf.read())
 
             scene_entries = [
-                {"start": 0.0, "is_host": True, "video": "host.mp4"},
+                {"start": 0.0, "is_host": True, "video": "output/lipsync_clips/seg_000.mp4"},
                 {"start": 12.0, "video": "broll_1.mp4", "crop_mode": "wide"},
                 {"start": 20.0, "is_host": True, "video": "host.mp4"},
                 {"start": 24.5, "video": "broll_1.mp4", "crop_mode": "tight"},
