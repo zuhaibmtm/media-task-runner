@@ -5250,6 +5250,263 @@ def apply_rendered_lipsync_clips(
     return matched
 
 
+def _clean_editorial_ascii(text: str, max_len: int = 48) -> str:
+    """Keep crisp English editorial copy + currency symbols (£$€₹) for Vox/Rimaz torn-paper cards."""
+    s = re.sub(r"[^\x20-\x7E£$€₹]+", " ", str(text or ""))
+    s = re.sub(r"\s+", " ", s).strip(" -|•:,;")
+    return s[:max_len].strip()
+
+
+def _parse_numeric_stat(text: str):
+    """Parse `(prefix, value_num, suffix)` from an editorial stat string like '£17.5M' or '10 YEARS'."""
+    m = re.search(r"([£$€₹]?)\s*(\d+(?:,\d{3})*(?:\.\d+)?)\s*([%A-Za-z+]*)", str(text or ""))
+    if not m:
+        return None
+    pref = m.group(1) or ""
+    raw_num = m.group(2).replace(",", "")
+    val = float(raw_num) if "." in raw_num else int(raw_num)
+    suff = (" " + m.group(3).upper()) if (m.group(3) and len(m.group(3)) > 2) else (m.group(3) or "")
+    return (pref, val, suff)
+
+
+def _apply_editorial_cards_and_bumper(
+    scene_entries: list,
+    meta_payload: dict,
+    aligned_story_words: list,
+    speech_delay: float,
+    total_dur: float,
+    root_dir: str,
+    motion_clips_dir: str,
+) -> dict:
+    """Wire assets/news_bumper.mp4 + up to 3 Vox/Rimaz editorial cards (src/editorial_cards.py) into Stage 2."""
+    stats = {"bumper_inserted": False, "cards_rendered": 0, "rendered_files": []}
+    if not scene_entries or total_dur < 20.0:
+        return stats
+
+    if root_dir not in sys.path:
+        sys.path.insert(0, root_dir)
+
+    try:
+        from src.editorial_cards import counter_card, pinned_timeline, pip_circle, torn_paper_list
+        from src.make_bumper import render_news_bumper
+        try:
+            from moviepy import VideoFileClip
+        except ImportError:
+            from moviepy.editor import VideoFileClip  # type: ignore
+    except Exception as _imp_err:
+        print(f"Note: Editorial cards/bumper pass skipped ({_imp_err})")
+        return stats
+
+    # 1) Insert 3.0s newsroom intro bumper right at the first story B-roll transition after the cold-open hook
+    bumper_rel = "assets/news_bumper.mp4"
+    bumper_abs = os.path.join(root_dir, bumper_rel)
+    if not os.path.isfile(bumper_abs):
+        try:
+            render_news_bumper(output_path=bumper_abs, duration=3.0, fps=25)
+        except Exception as _be:
+            print(f"Note: Could not auto-render {bumper_rel}: {_be}")
+
+    if os.path.isfile(bumper_abs):
+        for idx_b, ent in enumerate(scene_entries):
+            if ent.get("is_host"):
+                continue
+            st_b = float(ent.get("start", 0.0))
+            nxt_b = float(scene_entries[idx_b + 1]["start"]) if idx_b + 1 < len(scene_entries) else float(total_dur)
+            if st_b >= 6.0 and (nxt_b - st_b) >= 6.5:
+                scene_entries[idx_b]["start"] = round(st_b + 3.0, 2)
+                scene_entries.insert(
+                    idx_b,
+                    {
+                        "start": round(st_b, 2),
+                        "video": bumper_rel,
+                        "crop_mode": "wide",
+                        "show_stamp": False,
+                    },
+                )
+                stats["bumper_inserted"] = True
+                print(f"[✓] Inserted 3.0s newsroom intro bumper at {st_b:.2f}s -> {bumper_rel}")
+                break
+
+    # 2) Find up to 3 remaining repeated Google Flow B-roll slots (>= 4.0s) not already used by HyperFrames/Manim
+    seen_vids = set()
+    candidate_slots = []
+    for idx_e, ent in enumerate(scene_entries):
+        v_rel = str(ent.get("video") or "")
+        if ent.get("is_host") or not v_rel:
+            continue
+        if "cloud_motion_clips" in v_rel or "news_bumper" in v_rel or "lipsync_clips" in v_rel:
+            continue
+        st_e = float(ent.get("start", 0.0))
+        nxt_e = float(scene_entries[idx_e + 1]["start"]) if idx_e + 1 < len(scene_entries) else float(total_dur)
+        dur_e = nxt_e - st_e
+        if v_rel in seen_vids and dur_e >= 4.0 and 18.0 <= st_e <= total_dur - 22.0:
+            candidate_slots.append((idx_e, st_e, min(5.5, dur_e)))
+        seen_vids.add(v_rel)
+
+    if not candidate_slots:
+        return stats
+
+    if len(candidate_slots) <= 3:
+        chosen_slots = candidate_slots
+    else:
+        chosen_slots = [
+            candidate_slots[0],
+            candidate_slots[len(candidate_slots) // 2],
+            candidate_slots[-1],
+        ]
+
+    # Locate a live presenter clip (prefer MuseTalk lip-synced segment, else studio host video) for pip_circle
+    presenter_vid_abs = None
+    for ent in scene_entries:
+        v_rel = str(ent.get("video") or "")
+        if "lipsync_clips" in v_rel:
+            cand = os.path.join(root_dir, v_rel)
+            if os.path.isfile(cand):
+                presenter_vid_abs = cand
+                break
+    if not presenter_vid_abs:
+        for fallback_name in ("masked_host_cam2_1080p.mp4", "masked_host_studio_1080p.mp4"):
+            cand = os.path.join(root_dir, "pipeline", "assets", "studio_host", fallback_name)
+            if os.path.isfile(cand):
+                presenter_vid_abs = cand
+                break
+
+    fact_callouts = [_clean_editorial_ascii(x, 54) for x in (meta_payload.get("fact_callouts") or []) if _clean_editorial_ascii(x, 54)]
+    host_beats = [b for b in (meta_payload.get("host_beats") or []) if isinstance(b, dict)]
+    scenes_meta = [s for s in (meta_payload.get("scenes") or []) if isinstance(s, dict)]
+
+    os.makedirs(motion_clips_dir, exist_ok=True)
+    host_vfc = None
+    try:
+        if presenter_vid_abs:
+            host_vfc = VideoFileClip(presenter_vid_abs)
+
+        for card_slot_num, (slot_idx, slot_st, slot_dur) in enumerate(chosen_slots):
+            local_fw = [
+                {"word": str(w), "start": round(float(wst) + speech_delay - slot_st, 3)}
+                for wst, _wen, w in (aligned_story_words or [])
+                if slot_st <= (float(wst) + speech_delay) <= (slot_st + slot_dur - 0.4)
+            ]
+            pip_badge = pip_circle(host_vfc, size=240, border_color="#F7D117") if host_vfc is not None else None
+            clip_obj = None
+            ed_tag = ""
+
+            if card_slot_num == 0:
+                beat_cmp = next(
+                    (b for b in host_beats if _parse_numeric_stat(b.get("after", "")) is not None),
+                    None,
+                )
+                parsed_after = _parse_numeric_stat(beat_cmp.get("after", "")) if beat_cmp else None
+                parsed_before = _parse_numeric_stat(beat_cmp.get("before", "")) if beat_cmp else None
+                if parsed_after is None:
+                    for fc in fact_callouts:
+                        p_fc = _parse_numeric_stat(fc)
+                        if p_fc is not None:
+                            parsed_after = p_fc
+                            break
+                if parsed_after is not None:
+                    pref, end_v, suff = parsed_after
+                    start_v = parsed_before[1] if (parsed_before is not None and parsed_before[1] != end_v) else 0
+                    before_txt = _clean_editorial_ascii(beat_cmp.get("before", ""), 20) if (beat_cmp and beat_cmp.get("before")) else None
+                    sub_txt = _clean_editorial_ascii(
+                        (beat_cmp.get("fact") if beat_cmp else "") or (fact_callouts[0] if fact_callouts else "Key verified figure"),
+                        46,
+                    )
+                    clip_obj = counter_card(
+                        tag="KEY FIGURE",
+                        start_val=start_v,
+                        end_val=end_v,
+                        prefix=pref,
+                        suffix=suff,
+                        draw_circle=True,
+                        duration=slot_dur,
+                        subtitle=sub_txt,
+                        before_tag="BEFORE" if before_txt else None,
+                        before_value=before_txt,
+                        fps=25,
+                        pip_clip=pip_badge,
+                    )
+                    ed_tag = "counter"
+
+            if clip_obj is None and card_slot_num in (0, 1):
+                list_items = []
+                for b in host_beats:
+                    for bl in (b.get("bullets") or []):
+                        c_bl = _clean_editorial_ascii(bl, 52)
+                        if c_bl and c_bl not in list_items:
+                            list_items.append(c_bl)
+                if len(list_items) < 2:
+                    list_items = fact_callouts[:3]
+                if len(list_items) >= 2:
+                    clip_obj = torn_paper_list(
+                        tag="KEY BREAKDOWN",
+                        title=_clean_editorial_ascii(meta_payload.get("title", "").split("|")[0], 34) or "KEY FACTS",
+                        items=list_items[:3],
+                        timestamps=local_fw if len(local_fw) >= 3 else [0.25, slot_dur * 0.34, slot_dur * 0.62],
+                        duration=slot_dur,
+                        fps=25,
+                        pip_clip=pip_badge,
+                    )
+                    ed_tag = "list"
+
+            if clip_obj is None and card_slot_num == 2 and len(scenes_meta) >= 3:
+                tl_cards = []
+                pick_idxs = [0, len(scenes_meta) // 2, len(scenes_meta) - 1]
+                for pi in pick_idxs:
+                    stmp = _clean_editorial_ascii(scenes_meta[pi].get("stamp", f"BEAT {pi + 1}"), 24) or f"BEAT {pi + 1}"
+                    fc_body = fact_callouts[pi] if pi < len(fact_callouts) else ""
+                    parts = [p.strip() for p in stmp.split("•") if p.strip()]
+                    tl_cards.append({
+                        "tag": parts[0][:18] if parts else f"STEP {len(tl_cards) + 1}",
+                        "title": (parts[1] if len(parts) > 1 else parts[0])[:24],
+                        "body": fc_body[:52],
+                    })
+                clip_obj = pinned_timeline(
+                    cards=tl_cards,
+                    timestamps=[0.20, slot_dur * 0.33, slot_dur * 0.60],
+                    duration=slot_dur,
+                    tag="STORY TIMELINE",
+                    fps=25,
+                    pip_clip=pip_badge,
+                )
+                ed_tag = "timeline"
+
+            if clip_obj is not None:
+                ed_rel = f"output/cloud_motion_clips/editorial_{card_slot_num + 1:02d}_{ed_tag}.mp4"
+                ed_abs = os.path.join(root_dir, ed_rel)
+                try:
+                    clip_obj.write_videofile(
+                        ed_abs,
+                        fps=25,
+                        codec="libx264",
+                        audio=False,
+                        preset="fast",
+                        ffmpeg_params=["-pix_fmt", "yuv420p"],
+                        logger=None,
+                    )
+                    if os.path.isfile(ed_abs) and os.path.getsize(ed_abs) > 5000:
+                        scene_entries[slot_idx]["video"] = ed_rel
+                        scene_entries[slot_idx]["crop_mode"] = "wide"
+                        stats["cards_rendered"] += 1
+                        stats["rendered_files"].append(ed_rel)
+                        print(f"[✓] Replaced repeated B-roll slot #{slot_idx} with Editorial '{ed_tag}' card -> {ed_rel}")
+                finally:
+                    try:
+                        clip_obj.close()
+                    except Exception:
+                        pass
+    except Exception as _ed_err:
+        print(f"Note: Editorial card pass note: {_ed_err}")
+    finally:
+        if host_vfc is not None:
+            try:
+                host_vfc.close()
+            except Exception:
+                pass
+
+    return stats
+
+
 def run_render_stage(issue_number: int, render_only: bool = False, target: str = "all", prep_only: bool = False):
     lipsync_mode = prep_only or (os.environ.get("USE_LIPSYNC", "").strip() == "1")
     comments = list_issue_comments(issue_number)
@@ -6273,6 +6530,22 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 manifest_segments=manifest_segs,
             )
             print(f"[✓] Injected {n_ls} rendered MuseTalk lip-sync segment(s) into timeline.")
+
+        if not prep_only:
+            ed_res = _apply_editorial_cards_and_bumper(
+                scene_entries,
+                meta_payload,
+                aligned_story_words or [],
+                speech_delay,
+                total_dur,
+                root_dir=ROOT,
+                motion_clips_dir=motion_clips_dir,
+            )
+            if ed_res.get("bumper_inserted") or ed_res.get("cards_rendered"):
+                print(
+                    f"[✓] Editorial Vox/Rimaz pass complete: bumper={ed_res['bumper_inserted']}, "
+                    f"cards={ed_res['cards_rendered']}"
+                )
 
         with open(scenes_json_path, "w", encoding="utf-8") as f:
             json.dump(scene_entries, f, ensure_ascii=False, indent=2)

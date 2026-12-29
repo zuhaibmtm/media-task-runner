@@ -368,6 +368,82 @@ class EditorialCardsAndBumperTests(unittest.TestCase):
             self.assertTrue(os.path.isfile(cli_out))
             self.assertGreater(os.path.getsize(cli_out), 10000)
 
+    def test_stage2_pipeline_wiring_and_workflow_moviepy(self):
+        sys.path.insert(0, os.path.join(REPO_ROOT, "pipeline"))
+        import cloud_mobile_pipeline as cmp
+
+        # 1) Verify workflow installs moviepy in all 4 full-video render jobs
+        wf_path = os.path.join(REPO_ROOT, ".github", "workflows", "mobile_youtube_pipeline.yml")
+        with open(wf_path, "r", encoding="utf-8") as f:
+            wf = f.read()
+        self.assertGreaterEqual(wf.count("rembg manim moviepy"), 4)
+
+        # 2) Run _apply_editorial_cards_and_bumper end-to-end on a realistic Stage 2 timeline
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "assets"), exist_ok=True)
+            os.makedirs(os.path.join(td, "output", "cloud_motion_clips"), exist_ok=True)
+            # Reuse existing rendered bumper to keep test fast
+            src_bumper = os.path.join(REPO_ROOT, "assets", "news_bumper.mp4")
+            dst_bumper = os.path.join(td, "assets", "news_bumper.mp4")
+            with open(src_bumper, "rb") as rf, open(dst_bumper, "wb") as wf_b:
+                wf_b.write(rf.read())
+
+            scene_entries = [
+                {"start": 0.0, "is_host": True, "video": "host.mp4"},
+                {"start": 12.0, "video": "broll_1.mp4", "crop_mode": "wide"},
+                {"start": 20.0, "is_host": True, "video": "host.mp4"},
+                {"start": 24.5, "video": "broll_1.mp4", "crop_mode": "tight"},
+                {"start": 30.0, "is_host": True, "video": "host.mp4"},
+                {"start": 35.0, "video": "broll_2.mp4", "crop_mode": "wide"},
+                {"start": 41.0, "video": "broll_2.mp4", "crop_mode": "tight"},
+                {"start": 47.0, "video": "broll_1.mp4", "crop_mode": "tight"},
+                {"start": 54.0, "is_host": True, "video": "host.mp4"},
+                {"start": 80.0, "is_host": True, "video": "host.mp4"},
+            ]
+            meta = {
+                "title": "UK ILR 10 Year Rule | The One Techie Tamil",
+                "fact_callouts": [
+                    "10 YEARS usual wait for ILR",
+                    "High Court legal challenge prepared",
+                    "MP petitions filed nationwide",
+                ],
+                "host_beats": [
+                    {
+                        "before": "5 YEARS",
+                        "after": "10 YEARS",
+                        "fact": "Qualifying wait doubled for Skilled Workers",
+                        "bullets": [
+                            "Preparing *legal action* in High Court",
+                            "Large legal fund *raised*",
+                            "MP briefing *underway*",
+                        ],
+                    }
+                ],
+                "scenes": [
+                    {"stamp": "2024 • OLD RULE"},
+                    {"stamp": "DEC 2026 • HC 791"},
+                    {"stamp": "JAN 2027 • 10 YEARS"},
+                ],
+            }
+            res = cmp._apply_editorial_cards_and_bumper(
+                scene_entries,
+                meta,
+                aligned_story_words=[(25.0, 25.4, "10"), (41.5, 42.0, "legal"), (42.5, 43.0, "fund")],
+                speech_delay=0.2,
+                total_dur=90.0,
+                root_dir=td,
+                motion_clips_dir=os.path.join(td, "output", "cloud_motion_clips"),
+            )
+            self.assertTrue(res["bumper_inserted"])
+            self.assertEqual(res["cards_rendered"], 3)
+            self.assertEqual(scene_entries[1]["video"], "assets/news_bumper.mp4")
+            self.assertEqual(scene_entries[1]["start"], 12.0)
+            self.assertEqual(scene_entries[2]["start"], 15.0)
+            for rel_p in res["rendered_files"]:
+                full_p = os.path.join(td, rel_p)
+                self.assertTrue(os.path.isfile(full_p))
+                self.assertGreater(os.path.getsize(full_p), 5000)
+
 
 if __name__ == "__main__":
     unittest.main()
