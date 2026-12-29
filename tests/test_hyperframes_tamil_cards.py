@@ -386,6 +386,74 @@ class TestHyperFramesTamilCards(unittest.TestCase):
             res_o = cmp._extract_strict_spoken_behind_text([(0.2, 0.6, orphan)], 0.0, 0.0, 2.0, set())
             self.assertIsNone(res_o, f"Orphan word {orphan} should be suppressed")
 
+    def test_round2_editorial_word_trim_spoken_sync_icon_and_bumper_ass(self):
+        import tempfile
+
+        # 1) Whole-word trim never slices '2027' -> '202' or 'NEW RULES' -> 'NEW R'
+        self.assertEqual(cmp._clean_editorial_ascii("FUTURE OUTLOOK 2027", 18), "FUTURE OUTLOOK")
+        self.assertEqual(
+            cmp._split_stamp_tag_and_title("UK HOME OFFICE - 2026 DATA", 0),
+            ("UK HOME OFFICE", "2026 DATA"),
+        )
+        self.assertEqual(
+            cmp._split_stamp_tag_and_title("MIGRATION ACT 2026 - NEW RULES", 1),
+            ("MIGRATION ACT 2026", "NEW RULES"),
+        )
+
+        # 2) Bilingual YouTube title is NEVER stripped into '40% ! 15 PR'
+        safe_h = cmp._safe_english_section_title(
+            {"title": "UK Small Boat Arrivals 40% சரிவு! 😱 புதிய 15 வருஷ PR ரூல்?"},
+            [{"stamp": "BULGARIA - BORDER CONTROL"}],
+            0,
+        )
+        self.assertEqual(safe_h, "BORDER CONTROL")
+        self.assertNotIn("40%", safe_h)
+
+        # 3) Spoken-time cue matcher locks onto 'Bulgaria' at 156.0s
+        t_bul = cmp._find_spoken_time_for_editorial_cue(
+            {"kind": "list", "trigger_word": "Bulgaria", "items": ["AI *cameras*", "Thermal *sensors*"]},
+            [(10.0, 10.4, "25,636"), (156.0, 156.6, "Bulgaria"), (210.0, 210.5, "Minister")],
+            0.2,
+        )
+        self.assertAlmostEqual(t_bul, 156.2, places=2)
+
+        # 4) Tamil checklist assigns shield SVG (never delivery truck!) to 'கடுமையான குற்றவியல் விதி'
+        _, sc_ck = rmc._build_tamil_checklist_pills_html(
+            {
+                "title": "புதிய குடியேற்ற விதிகள்",
+                "items": ["30 மாத தங்குமிடம்", "10 வருட PR", "15 வருட கேர் ஒர்க்கர் PR", "கடுமையான குற்றவியல் விதி"],
+            },
+            5.2,
+        )
+        self.assertIn(rmc._TAMIL_CARD_SVGS["shield"], sc_ck)
+        self.assertNotIn(rmc._TAMIL_CARD_SVGS["truck"], sc_ck)
+
+        # 5) ASS subtitle suppression cleanly mutes Dialogue lines inside [11.0, 14.0] newsroom bumper window
+        with tempfile.NamedTemporaryFile("w+", suffix=".ass", encoding="utf-8", delete=False) as tf:
+            ass_p = tf.name
+            tf.write(
+                "[Events]\n"
+                "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                "Dialogue: 0,0:00:08.00,0:00:10.50,Default,,0,0,0,,Before bumper\n"
+                "Dialogue: 0,0:00:11.20,0:00:13.80,Default,,0,0,0,,Inside bumper\n"
+                "Dialogue: 0,0:00:14.20,0:00:17.00,Default,,0,0,0,,After bumper\n"
+            )
+        try:
+            n_adj = cmp._suppress_ass_subtitles_in_window(ass_p, 11.0, 14.0)
+            self.assertEqual(n_adj, 1)
+            with open(ass_p, "r", encoding="utf-8") as rf:
+                out_ass = rf.read()
+            self.assertIn("Before bumper", out_ass)
+            self.assertNotIn("Inside bumper", out_ass)
+            self.assertIn("After bumper", out_ass)
+        finally:
+            os.remove(ass_p)
+
+        # 6) Workflow installs pynacl in all 4 full-video render jobs
+        wf_path = os.path.join(REPO_ROOT, ".github", "workflows", "mobile_youtube_pipeline.yml")
+        with open(wf_path, "r", encoding="utf-8") as wf_f:
+            self.assertGreaterEqual(wf_f.read().count("pynacl"), 4)
+
 
 if __name__ == "__main__":
     unittest.main()

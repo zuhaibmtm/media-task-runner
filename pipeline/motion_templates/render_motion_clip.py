@@ -1626,15 +1626,21 @@ def _build_tamil_checklist_pills_html(cfg: dict, dur: float, w: int = 1920, h: i
     title = html.escape(_lbl(cfg.get("title") or "முக்கியப் புள்ளிகள்", 40))
     subtitle = html.escape(_lbl(cfg.get("subtitle") or "", 52))
     raw_items = [x for x in (cfg.get("items") or []) if str(x).strip()][:4]
-    icon_cycle = ("doc", "user", "clock", "truck")
+    icon_cycle = ("doc", "user", "clock", "shield")
     pills_html = []
     for idx, item in enumerate(raw_items):
         if isinstance(item, dict):
             ik = str(item.get("icon") or icon_cycle[idx % len(icon_cycle)]).lower()
             lbl_s = html.escape(_lbl(item.get("text") or item.get("label") or "", 30))
         else:
-            ik = icon_cycle[idx % len(icon_cycle)]
-            lbl_s = html.escape(_lbl(str(item), 30))
+            raw_lbl_s = _lbl(str(item), 30)
+            if any(k in raw_lbl_s for k in ("விதி", "சட்ட", "குற்ற", "தண்டனை", "பாதுகாப்பு", "தடை")):
+                ik = "shield"
+            elif any(k in raw_lbl_s for k in ("மாத", "வருட", "ஆண்டு", "நேர", "நாள்")):
+                ik = "clock"
+            else:
+                ik = icon_cycle[idx % len(icon_cycle)]
+            lbl_s = html.escape(raw_lbl_s)
         svg = _TAMIL_CARD_SVGS.get(ik, _TAMIL_CARD_SVGS["check"])
         pills_html.append(
             f'<div class="pill" id="cp{idx}">'

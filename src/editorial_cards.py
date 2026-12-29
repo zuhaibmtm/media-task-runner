@@ -597,14 +597,22 @@ def torn_paper_list(
 
     bg_arr = make_blueprint_grid_array(size=size, grid_px=48)
 
-    # Leave generous room on the right if a circular PiP badge is present
-    card_w = 1320 if pip_clip is not None else 1420
+    # Leave generous room on the right if a circular PiP badge is present, hugging card height tightly to item count
+    card_w = 1300 if pip_clip is not None else 1420
     has_title = bool((title or "").strip())
-    header_footer_h = 155 + (92 if has_title else 0) + (42 if source else 16)
-    max_rows_budget = 860 - header_footer_h
-    ideal_row_h = min(124, max(64, int((540 - (92 if has_title else 0)) / max(1, n_items))))
+    top_block_h = 118 + (84 if has_title else 0)
+    bot_block_h = 54 if source else 28
+    max_rows_budget = 860 - (top_block_h + bot_block_h)
+    if n_items <= 2:
+        ideal_row_h = 104
+    elif n_items == 3:
+        ideal_row_h = 108
+    elif n_items == 4:
+        ideal_row_h = 98
+    else:
+        ideal_row_h = max(62, int((520 - (84 if has_title else 0)) / max(1, n_items)))
     row_h = max(50, min(ideal_row_h, max_rows_budget // max(1, n_items)))
-    card_h = min(880, header_footer_h + n_items * row_h)
+    card_h = min(880, top_block_h + max(1, n_items) * row_h + bot_block_h)
 
     base_card, (pad_x, pad_y) = create_torn_paper_surface(card_w, card_h, seed=107 + n_items)
     d_base = ImageDraw.Draw(base_card)
@@ -631,8 +639,9 @@ def torn_paper_list(
             fill=(*INK_MUTED_RGB, 225),
         )
 
-    card_pos_x = (100 if pip_clip is not None else (w - card_w) // 2) - pad_x
-    card_pos_y = (h - card_h) // 2 - pad_y
+    active_zone_w = (w - 260) if pip_clip is not None else w
+    card_pos_x = max(84, (active_zone_w - card_w) // 2 + (18 if pip_clip is not None else 0)) - pad_x
+    card_pos_y = (h - card_h) // 2 - pad_y - 12
 
     base_font_sz = 40 if n_items <= 4 else (34 if n_items <= 5 else 28)
     font_size_item = max(20, min(base_font_sz, row_h - 26))
@@ -765,6 +774,7 @@ def counter_card(
     source: str = "",
     before_tag: Optional[str] = None,
     before_value: Optional[str] = None,
+    before_subtitle: Optional[str] = None,
     fps: int = 25,
     size: Tuple[int, int] = (1920, 1080),
     pip_clip: Any = None,
@@ -806,10 +816,14 @@ def counter_card(
         bx = lpad_x + 48
         by = lpad_y + 185
         dl.text((bx, by - bb[1]), b_txt, font=f_b, fill=(*INK_BLACK_RGB, 255))
-        if subtitle:
-            clean_sub = re.sub(r"\*{1,2}", "", subtitle).strip()
-            f_ls = fit_editorial_font(dl, clean_sub, "serif_bold", 464, start_size=30, min_size=20)
-            dl.text((bx, lpad_y + 375), clean_sub, font=f_ls, fill=(*INK_MUTED_RGB, 235))
+        left_sub_txt = (
+            re.sub(r"\*{1,2}", "", before_subtitle).strip()
+            if before_subtitle is not None
+            else ("Previous verified baseline" if subtitle else "")
+        )
+        if left_sub_txt:
+            left_sub_fit, f_ls = fit_and_truncate_text(dl, left_sub_txt, "serif_bold", 464, start_size=28, min_size=19)
+            dl.text((bx, lpad_y + 378), left_sub_fit, font=f_ls, fill=(*INK_MUTED_RGB, 235))
         left_card_rot = lcard
 
     roll_start = 0.25
@@ -832,8 +846,8 @@ def counter_card(
                 sy1 = sy0 - int(round(58 * strike_p))
                 dl_w.line([(sx0, sy0), (sx1, sy1)], fill=(*RED_PILL_RGB, 245), width=10)
             l_rot = l_work.rotate(1.8, resample=Image.Resampling.BICUBIC, expand=False)
-            lx = 110 - lpad_x
-            ly = (h - 520) // 2 - lpad_y + int(round((1.0 - l_in) * 30))
+            lx = (148 if pip_clip is not None else 210) - lpad_x
+            ly = (h - 520) // 2 - lpad_y + int(round((1.0 - l_in) * 30)) - 10
             canvas.alpha_composite(l_rot, dest=(lx, ly))
 
         # Rolling number card
@@ -881,10 +895,10 @@ def counter_card(
                 card_rot.putalpha(card_rot.getchannel("A").point(lambda p: int(p * c_in)))
 
             if dual_mode:
-                mx = 740 - mpad_x
+                mx = (774 if pip_clip is not None else 836) - mpad_x
             else:
                 mx = ((w - 220 if pip_clip is not None else w) - main_w) // 2 - mpad_x
-            my = (h - main_h) // 2 - mpad_y + int(round((1.0 - c_in) * 32))
+            my = (h - main_h) // 2 - mpad_y + int(round((1.0 - c_in) * 32)) - 10
             canvas.alpha_composite(card_rot, dest=(mx, my))
 
         if source:
@@ -989,8 +1003,8 @@ def pinned_timeline(
 
     bg_arr = make_blueprint_grid_array(size=size, grid_px=48)
 
-    usable_w = (w - 280) if (pip_clip is not None and n_cards <= 3) else (w - 150)
-    left_margin = 78
+    usable_w = (w - 290) if (pip_clip is not None and n_cards <= 3) else (w - 160)
+    left_margin = 98 if pip_clip is not None else 80
     gap = 34 if n_cards <= 3 else 22
     card_w = max(280, min(460, int((usable_w - gap * max(0, n_cards - 1)) / max(1, n_cards))))
     card_h = 340 if n_cards <= 3 else 315
@@ -1001,26 +1015,42 @@ def pinned_timeline(
     rendered_cards: List[Tuple[Image.Image, Tuple[int, int], Tuple[int, int], Tuple[float, float]]] = []
     total_row_w = n_cards * card_w + max(0, n_cards - 1) * gap
     start_x = left_margin + max(0, (usable_w - total_row_w) // 2)
-    base_y = (h - card_h) // 2 + (22 if tag else 0)
+    base_y = (h - card_h) // 2 + (16 if tag else -8)
 
     for idx, cinfo in enumerate(parsed):
         surf, (px, py) = create_torn_paper_surface(card_w, card_h, seed=313 + idx * 17, amp=4.2)
         ds = ImageDraw.Draw(surf)
 
-        _, ph = draw_header_pill(ds, px + 32, py + 58, cinfo["tag"], fill_rgb=RED_PILL_RGB, font_size=19, pad_x=14, pad_y=6)
-        cy_txt = py + 58 + ph + 22
+        # Auto-shrink pill font if tag is wide so tags never clip or require mid-word slicing
+        pill_lbl = (cinfo["tag"] or f"STEP {idx + 1}").strip().upper()
+        pill_fsz = 19
+        while pill_fsz > 13:
+            if ds.textlength(pill_lbl, font=get_editorial_font("sans_bold", pill_fsz)) + 28 <= card_w - 64:
+                break
+            pill_fsz -= 1
+        _, ph = draw_header_pill(ds, px + 32, py + 58, pill_lbl, fill_rgb=RED_PILL_RGB, font_size=pill_fsz, pad_x=14, pad_y=6)
+        cy_txt = py + 58 + ph + 20
 
         if cinfo["title"]:
             t_clean = re.sub(r"\*{1,2}", "", cinfo["title"]).strip()
-            f_t = get_editorial_font("serif_bold", 34 if card_w >= 380 else 28)
-            t_lines = _wrap_editorial_lines(ds, t_clean, f_t, card_w - 64)[:3]
+            t_sz = 33 if card_w >= 380 else 27
+            f_t = get_editorial_font("serif_bold", t_sz)
+            # Shrink headline font if any individual word exceeds card inner width so words never split/clip
+            longest_w = max((len(wd) for wd in t_clean.split()), default=0)
+            if longest_w > 0:
+                while t_sz > 20 and any(ds.textlength(wd, font=f_t) > (card_w - 64) for wd in t_clean.split()):
+                    t_sz -= 2
+                    f_t = get_editorial_font("serif_bold", t_sz)
+            t_lines = _wrap_editorial_lines(ds, t_clean, f_t, card_w - 64)[:2]
+            line_step = t_sz + 9
             for si, ln in enumerate(t_lines):
+                ln_fit, f_ln = fit_and_truncate_text(ds, ln, "serif_bold", card_w - 64, t_sz, min_size=19)
                 if si == len(t_lines) - 1:
-                    lp, lk, ls = _split_highlight_segments(ln)
-                    _draw_highlighted_line(surf, px + 32, cy_txt, lp, lk, ls, f_t, swipe_progress=1.0)
+                    lp, lk, ls = _split_highlight_segments(ln_fit)
+                    _draw_highlighted_line(surf, px + 32, cy_txt, lp, lk, ls, f_ln, swipe_progress=1.0)
                 else:
-                    ds.text((px + 32, cy_txt), ln, font=f_t, fill=(*INK_BLACK_RGB, 255))
-                cy_txt += 42
+                    ds.text((px + 32, cy_txt), ln_fit, font=f_ln, fill=(*INK_BLACK_RGB, 255))
+                cy_txt += line_step
             cy_txt += 10
 
         if cinfo["body"]:
@@ -1092,10 +1122,10 @@ def pinned_timeline(
 # ---------------------------------------------------------------------------
 def pip_circle(
     video_clip: Any,
-    size: int = 240,
+    size: int = 246,
     border_color: str = HEX_YELLOW_SWIPE,
     inner_border_color: str = HEX_RED_PILL,
-    margin: Tuple[int, int] = (54, 46),
+    margin: Tuple[int, int] = (52, 58),
     canvas_size: Tuple[int, int] = (1920, 1080),
     corner: str = "bottom-right",
 ):
@@ -1154,14 +1184,17 @@ def pip_circle(
         raw_frame = video_clip.get_frame(t_clamped)
         im = Image.fromarray(raw_frame.astype(np.uint8)).convert("RGB")
         iw, ih = im.size
-        side = min(iw, ih)
-        # Bias horizontal crop slightly right on 16:9 studio Cam 2 clips (x ≈ 0.605 * iw) so presenter sits centered
-        if iw >= int(ih * 1.5):
-            focus_x = int(iw * 0.605)
+        # Tight ~1.67x head-and-shoulders close-up on 16:9 studio Cam 2 clips (face centered at cx ≈ 0.612, cy ≈ 0.35)
+        if iw >= int(ih * 1.45):
+            side = max(80, int(round(ih * 0.60)))
+            focus_x = int(round(iw * 0.612))
+            focus_y = int(round(ih * 0.35))
             left = max(0, min(iw - side, focus_x - side // 2))
+            top = max(0, min(ih - side, focus_y - int(round(side * 0.45))))
         else:
+            side = min(iw, ih)
             left = (iw - side) // 2
-        top = max(0, int((ih - side) * 0.32))
+            top = max(0, int((ih - side) * 0.32))
         cropped = im.crop((left, top, left + side, top + side)).resize(
             (diam, diam), Image.Resampling.LANCZOS
         )

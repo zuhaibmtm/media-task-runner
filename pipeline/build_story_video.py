@@ -153,6 +153,44 @@ def load_scene_video_frames(ffmpeg_exe, video_path, w, h, fps=FPS, max_frames=21
     if not frames:
         print(f"Note: could not decode scene video {video_path}", flush=True)
         return []
+
+    # Auto-detect & center-crop baked-in 2.35:1 / 2.39:1 black cinema letterbox bars on B-roll clips
+    vp_low = str(video_path).replace("\\", "/").lower()
+    is_broll_clip = not any(
+        skip_k in vp_low
+        for skip_k in ("lipsync_clips", "studio_host", "cloud_motion_clips", "news_bumper", "subscribe_bumper", "disclaimer")
+    )
+    if is_broll_clip and len(frames) >= 2:
+        try:
+            import numpy as _np_lb
+            sample_a = _np_lb.asarray(frames[min(3, len(frames) - 1)], dtype=_np_lb.uint8)
+            sample_b = _np_lb.asarray(frames[len(frames) // 2], dtype=_np_lb.uint8)
+            row_luma = 0.5 * (sample_a.mean(axis=(1, 2)) + sample_b.mean(axis=(1, 2)))
+            row_peak = _np_lb.maximum(sample_a.max(axis=(1, 2)), sample_b.max(axis=(1, 2)))
+            max_bar = int(h * 0.20)
+            top_bar = 0
+            while top_bar < max_bar and row_luma[top_bar] < 16.0 and row_peak[top_bar] < 46:
+                top_bar += 1
+            bot_bar = 0
+            while bot_bar < max_bar and row_luma[h - 1 - bot_bar] < 16.0 and row_peak[h - 1 - bot_bar] < 46:
+                bot_bar += 1
+            mid_luma = float(row_luma[h // 3 : (2 * h) // 3].mean())
+            if top_bar >= 34 and bot_bar >= 34 and abs(top_bar - bot_bar) <= 28 and mid_luma > 24.0:
+                pad_in = 2
+                y0_c = min(h // 3, top_bar + pad_in)
+                y1_c = max((2 * h) // 3, h - bot_bar - pad_in)
+                act_h = max(120, y1_c - y0_c)
+                act_w = min(w, max(160, int(round(act_h * (w / float(h))))))
+                x0_c = (w - act_w) // 2
+                crop_box = (x0_c, y0_c, x0_c + act_w, y0_c + act_h)
+                frames = [fr.crop(crop_box).resize((w, h), Image.BILINEAR) for fr in frames]
+                print(
+                    f"[✓] Auto-cropped cinema letterbox bars (top={top_bar}px, bottom={bot_bar}px) -> full 16:9: {video_path}",
+                    flush=True,
+                )
+        except Exception as _lb_err:
+            print(f"Note: letterbox check skipped on {video_path}: {_lb_err}", flush=True)
+
     print(f"Loaded moving video clip: {video_path} ({len(frames)} frames / {len(frames)/fps:.1f}s)", flush=True)
     return frames
 
@@ -550,7 +588,8 @@ def draw_overlays_rgb(
         offset = int((1.0 - ease) * 95)
 
         pw, ph = 610, 68
-        px0, py0 = (40 if show_outro else (w - pw) // 2), 22 - offset
+        # Position both mid-video AND outro Subscribe CTA top-left (x=40) so it never collides with Cam 2 presenter hair
+        px0, py0 = 40, 22 - offset
 
         # Soft drop shadow + dark glassmorphic card with subtle cyan-amber accent border
         card_ov = Image.new("RGBA", (pw + 20, ph + 20), (0, 0, 0, 0))

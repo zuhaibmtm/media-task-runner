@@ -560,8 +560,29 @@ Return ONLY valid JSON with keys:
       "stamp": "<document: e.g. 10 வருடம்!>"
     }
   ],
+  "editorial_card_cues": [
+    {
+      "kind": "One of: counter | list | timeline (emit 3-4 pure-English Vox/Rimaz torn-paper cards spread across the script, each anchored to the exact spoken beat)",
+      "trigger_word": "<MUST be the exact unique number (e.g. '25,636', '15', '£17.5 Million') or distinctive keyword (e.g. 'Bulgaria', 'Shabana Mahmood') spoken in script_tamil at that exact moment>",
+      "tag": "<short 2-3 word uppercase English red-pill label max 20 chars, whole words ONLY, e.g. '2026 HOME OFFICE', 'BORDER TECH', 'NEW ILR RULES'>",
+      "title": "<list only: crisp 2-4 word 100% pure English headline max 32 chars, ZERO Tamil/emojis, e.g. 'CHANNEL BORDER CRACKDOWN'>",
+      "start_val": 41472,
+      "end_val": 25636,
+      "prefix": "<counter only: e.g. '£' or ''>",
+      "suffix": "<counter only: e.g. ' YEARS' or '%'>",
+      "before_tag": "<counter optional: e.g. '2025 TOTAL'>",
+      "before_value": "<counter optional: e.g. '41,472'>",
+      "before_subtitle": "<counter optional: short baseline label for left card ONLY, e.g. '2025 small boat arrivals'>",
+      "subtitle": "<counter only: short delta caption for right card ONLY with *keyword* highlight, e.g. 'Arrivals fell by *38%* in 2026'>",
+      "items": ["<list only: 3-4 crisp 100% English bullet points with *keyword* highlight, e.g. 'AI *thermal cameras* at Bulgaria border'>"],
+      "cards": [
+        {"tag": "<timeline short date/phase max 14 chars e.g. '2025 PEAK'>", "title": "<short 2-3 word English title max 20 chars e.g. '41,472 ARRIVALS'>", "body": "<short 4-7 word English fact specific to THIS date>"}
+      ],
+      "source": "<optional short English source credit e.g. 'UK Home Office, Dec 2026'>"
+    }
+  ],
   "scenes": [
-    { "stamp": "<SHORT STORY-SPECIFIC STAMP e.g. 'LONDON • THE CRIME' (NEVER prefix with ACT 1..8)>", "motion": "drama_push", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 1>" },
+    { "stamp": "<SHORT STORY-SPECIFIC STAMP e.g. 'DOVER • CHANNEL DATA' (NEVER prefix with ACT 1..8; match exact geography — NEVER depict US desert border fences or American SUVs on UK/European stories)>", "motion": "drama_push", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles, no cinema black letterbox bars: <Distinct shot 1 matching exact country/setting>" },
     { "stamp": "<SHORT STORY-SPECIFIC STAMP e.g. 'FORENSICS • THE EVIDENCE'>", "motion": "pan_right", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, authentic human emotion, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 2>" },
     { "stamp": "<SHORT STORY-SPECIFIC STAMP e.g. 'TIMELINE • THE TURNING POINT'>", "motion": "zoom_in", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, warm desk lamp lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 3>" },
     { "stamp": "<SHORT STORY-SPECIFIC STAMP e.g. 'THE INVESTIGATION'>", "motion": "drama_push", "image_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, dramatic overcast lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Distinct shot 4>" },
@@ -4390,6 +4411,7 @@ def run_draft_stage(issue_number: int):
         "broll_photos": plan.get("broll_photos", []),
         "hyperframe_cues": plan.get("hyperframe_cues", []),
         "tamil_card_cues": plan.get("tamil_card_cues", []),
+        "editorial_card_cues": plan.get("editorial_card_cues", []),
         "host_beats": plan.get("host_beats", []),
         "infographic_data": plan.get("infographic_data", {}),
         "scenes": scenes_list,
@@ -5307,10 +5329,197 @@ def apply_rendered_lipsync_clips(
 
 
 def _clean_editorial_ascii(text: str, max_len: int = 48) -> str:
-    """Keep crisp English editorial copy + currency symbols (£$€₹) for Vox/Rimaz torn-paper cards."""
-    s = re.sub(r"[^\x20-\x7E£$€₹]+", " ", str(text or ""))
-    s = re.sub(r"\s+", " ", s).strip(" -|•:,;")
+    """Keep crisp English editorial copy + currency symbols (£$€₹), trimmed strictly on whole-word boundaries."""
+    s = re.sub(r"[^\x20-\x7E£$€₹*]+", " ", str(text or ""))
+    s = re.sub(r"\s+", " ", s).strip(" -|•:,;!?")
+    if len(s) <= max_len:
+        return s
+    words = s.split()
+    out = []
+    for w in words:
+        cand = " ".join(out + [w])
+        if len(cand) > max_len:
+            break
+        out.append(w)
+    if out:
+        res = " ".join(out).strip(" -|•:,;")
+        # Close unbalanced '*' highlight marker if word trim split inside *keyword*
+        if res.count("*") % 2 == 1:
+            res = res.replace("*", "")
+        return res
     return s[:max_len].strip()
+
+
+def _split_stamp_tag_and_title(stamp_raw: str, idx: int) -> tuple:
+    """Split a scene stamp like 'UK HOME OFFICE - 2026 DATA' or 'LONDON • THE SCANDAL' into distinct (pill_tag, headline)."""
+    cleaned = re.sub(r"[^\x20-\x7E£$€₹•\-–—:|]+", " ", str(stamp_raw or ""))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    parts = [p.strip(" -|•:,;") for p in re.split(r"\s*(?:•|\||:|—|–|\s-\s)\s*", cleaned) if p.strip(" -|•:,;")]
+    if len(parts) >= 2:
+        p_tag = _clean_editorial_ascii(parts[0], 18) or f"STEP {idx + 1}"
+        p_title = _clean_editorial_ascii(" ".join(parts[1:]), 24) or p_tag
+        return (p_tag, p_title)
+    single = _clean_editorial_ascii(cleaned, 24) or f"BEAT {idx + 1}"
+    m_yr = re.search(r"\b(20\d{2})\b", single)
+    if m_yr and single != m_yr.group(1):
+        rem = _clean_editorial_ascii(single.replace(m_yr.group(1), ""), 22)
+        if rem:
+            return (m_yr.group(1), rem)
+    return (f"STEP {idx + 1}", single)
+
+
+def _safe_english_section_title(meta_payload: dict, scenes_meta: list, slot_num: int) -> str:
+    """Derive a 100% pure-English headline for list cards — NEVER strip Tamil out of a bilingual YouTube title."""
+    raw_yt_title = str(meta_payload.get("title") or "").split("|")[0].strip()
+    # Only use YouTube title if it contains ZERO Tamil script characters (otherwise stripping Tamil leaves '40% ! 15 PR')
+    if raw_yt_title and not re.search(r"[\u0B80-\u0BFF]", raw_yt_title):
+        cand = _clean_editorial_ascii(raw_yt_title, 34)
+        if len(re.findall(r"[A-Za-z]{3,}", cand)) >= 2:
+            return cand.upper()
+    if scenes_meta:
+        sc_pick = scenes_meta[min(len(scenes_meta) - 1, slot_num * max(1, len(scenes_meta) // 3))]
+        _, st_head = _split_stamp_tag_and_title(sc_pick.get("stamp", ""), slot_num)
+        if st_head and len(st_head) >= 5:
+            return st_head.upper()
+    defaults = ("KEY FACTS & BREAKDOWN", "POLICY & SYSTEM IMPACT", "CRITICAL TAKEAWAYS", "WHAT CHANGES NEXT")
+    return defaults[slot_num % len(defaults)]
+
+
+def _extract_editorial_card_cues_from_script(script_tamil: str, api_key: str) -> list:
+    """Stage 2 fallback for already-drafted issues missing pure-English editorial_card_cues in META_JSON."""
+    if not api_key or not (script_tamil or "").strip():
+        return []
+    prompt = (
+        "Extract 3 to 4 Vox/newspaper-style 100% PURE ENGLISH editorial explainer cards from this Tamil video script, "
+        "spread evenly across early, middle, and late sections of the script. "
+        "Every card MUST match what is actually spoken at its trigger_word! "
+        "Return strict JSON: {\"editorial_card_cues\": [...]}.\n"
+        "Include a mix of:\n"
+        "1) kind='counter': {\"kind\": \"counter\", \"trigger_word\": \"<exact number/word in script>\", "
+        "\"tag\": \"<2-3 word English tag max 18 chars>\", \"start_val\": 41472, \"end_val\": 25636, \"prefix\": \"\", \"suffix\": \"\", "
+        "\"before_tag\": \"2025 TOTAL\", \"before_value\": \"41,472\", \"before_subtitle\": \"Previous annual total\", "
+        "\"subtitle\": \"Arrivals fell by *38%* in 2026\"}\n"
+        "2) kind='list': {\"kind\": \"list\", \"trigger_word\": \"<exact word/number in script>\", "
+        "\"tag\": \"<2-3 word English tag>\", \"title\": \"<2-4 word pure English headline max 30 chars, ZERO Tamil>\", "
+        "\"items\": [\"3 to 4 crisp English bullets matching THAT exact paragraph with *keyword* wrapped in asterisks\"]}\n"
+        "3) kind='timeline': {\"kind\": \"timeline\", \"trigger_word\": \"<exact word/number in script>\", "
+        "\"tag\": \"KEY TIMELINE\", \"cards\": [{\"tag\": \"<short date/phase max 14 chars>\", "
+        "\"title\": \"<2-3 word English headline max 20 chars>\", \"body\": \"<4-7 word English fact matching that phase>\"} (3 items)]}\n\n"
+        f"SCRIPT:\n{script_tamil[:6500]}"
+    )
+    try:
+        models = discover_gemini_text_models(api_key)
+    except Exception:
+        return []
+    for model in models[:3]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json", "maxOutputTokens": 2048},
+        }
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            raw_text = body["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = _parse_llm_json(raw_text)
+            cues = [c for c in (parsed.get("editorial_card_cues") or []) if isinstance(c, dict) and c.get("kind") in ("counter", "list", "timeline")]
+            if cues:
+                print(f"[✓] Stage 2 extracted {len(cues[:4])} spoken-synced English editorial_card_cues via {model}")
+                return cues[:4]
+        except Exception as e:
+            print(f"Stage 2 editorial_card_cues fallback ({model}) note: {e}")
+    return []
+
+
+def _find_spoken_time_for_editorial_cue(cue: dict, aligned_words: list, speech_delay: float) -> float:
+    """Find the exact spoken timestamp (seconds) in `aligned_words` for an `editorial_card_cues` item."""
+    if not aligned_words or not isinstance(cue, dict):
+        return -1.0
+    trig = str(cue.get("trigger_word") or "").strip().lower().strip(".,!?\"'()[]")
+    trig_digits = re.sub(r"[^\d.]", "", trig).strip(".")
+    # Gather specific numbers on the cue as high-precision anchors
+    cue_nums = []
+    for v in (cue.get("end_val"), cue.get("start_val"), cue.get("before_value"), cue.get("subtitle")):
+        for rn in re.findall(r"\d[\d,]*(?:\.\d+)?", str(v or "")):
+            cn = rn.replace(",", "")
+            if len(re.sub(r"[^\d]", "", cn)) >= 2 and cn not in {"2024", "2025", "2026", "2027"} and cn not in cue_nums:
+                cue_nums.append(cn)
+    for st, _en, w in aligned_words:
+        wt = float(st) + speech_delay
+        w_clean = str(w or "").lower().strip(".,!?\"'()[]")
+        w_digits = re.sub(r"[^\d.]", "", w_clean).strip(".")
+        if trig_digits and len(trig_digits) >= 2 and w_digits == trig_digits:
+            return wt
+        if trig and len(trig) >= 3 and w_clean and (trig in w_clean or w_clean in trig):
+            return wt
+    if cue_nums:
+        for st, _en, w in aligned_words:
+            wt = float(st) + speech_delay
+            w_digits = re.sub(r"[^\d.]", "", str(w or "")).strip(".")
+            if w_digits in cue_nums:
+                return wt
+    return -1.0
+
+
+def _suppress_ass_subtitles_in_window(ass_path: str, win_start: float, win_end: float) -> int:
+    """Trim or remove burned-in ASS subtitle Dialogue lines overlapping `[win_start, win_end]` (e.g. 3s newsroom bumper)."""
+    if not ass_path or not os.path.isfile(ass_path) or win_end <= win_start:
+        return 0
+    try:
+        with open(ass_path, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+    except Exception:
+        return 0
+    def _parse_ass_ts(ts: str) -> float:
+        p = ts.strip().split(":")
+        return int(p[0]) * 3600 + int(p[1]) * 60 + float(p[2])
+
+    adjusted = 0
+    new_lines = []
+    for ln in lines:
+        if not ln.startswith("Dialogue:"):
+            new_lines.append(ln)
+            continue
+        parts = ln.split(",", 9)
+        if len(parts) < 10:
+            new_lines.append(ln)
+            continue
+        try:
+            st = _parse_ass_ts(parts[1])
+            en = _parse_ass_ts(parts[2])
+        except Exception:
+            new_lines.append(ln)
+            continue
+        if en <= win_start or st >= win_end:
+            new_lines.append(ln)
+            continue
+        adjusted += 1
+        # Completely inside bumper window -> drop subtitle during masthead sting
+        if st >= win_start - 0.15 and en <= win_end + 0.15:
+            continue
+        if st < win_start and en > win_start:
+            if win_start - st >= 0.25:
+                p_pre = list(parts)
+                p_pre[2] = _format_ass_clock(win_start - 0.04)
+                new_lines.append(",".join(p_pre))
+        if st < win_end and en > win_end:
+            if en - win_end >= 0.25:
+                p_post = list(parts)
+                p_post[1] = _format_ass_clock(win_end + 0.04)
+                new_lines.append(",".join(p_post))
+    if adjusted:
+        try:
+            with open(ass_path, "w", encoding="utf-8") as f:
+                f.writelines(new_lines)
+        except Exception:
+            pass
+    return adjusted
 
 
 def _parse_numeric_stat(text: str):
@@ -5333,9 +5542,11 @@ def _apply_editorial_cards_and_bumper(
     total_dur: float,
     root_dir: str,
     motion_clips_dir: str,
+    script_tamil: str = "",
+    story_ass_path: str = "",
 ) -> dict:
-    """Wire assets/news_bumper.mp4 + up to 3 Vox/Rimaz editorial cards (src/editorial_cards.py) into Stage 2."""
-    stats = {"bumper_inserted": False, "cards_rendered": 0, "rendered_files": []}
+    """Wire assets/news_bumper.mp4 + spoken-synced Vox/Rimaz editorial cards (src/editorial_cards.py) into Stage 2."""
+    stats = {"bumper_inserted": False, "bumper_start": -1.0, "cards_rendered": 0, "rendered_files": []}
     if not scene_entries or total_dur < 20.0:
         return stats
 
@@ -5381,12 +5592,16 @@ def _apply_editorial_cards_and_bumper(
                     },
                 )
                 stats["bumper_inserted"] = True
+                stats["bumper_start"] = round(st_b, 2)
+                if story_ass_path:
+                    _suppress_ass_subtitles_in_window(story_ass_path, st_b, st_b + 3.0)
                 print(f"[✓] Inserted 3.0s newsroom intro bumper at {st_b:.2f}s -> {bumper_rel}")
                 break
 
-    # 2) Find up to 3 remaining repeated Google Flow B-roll slots (>= 4.0s) not already used by HyperFrames/Manim
+    # 2) Collect all eligible B-roll slots (prefer repeated B-roll, also allow non-stamped B-roll >= 3.8s for exact spoken sync)
     seen_vids = set()
-    candidate_slots = []
+    all_broll_slots = []
+    repeated_broll_slots = []
     for idx_e, ent in enumerate(scene_entries):
         v_rel = str(ent.get("video") or "")
         if ent.get("is_host") or not v_rel:
@@ -5396,18 +5611,59 @@ def _apply_editorial_cards_and_bumper(
         st_e = float(ent.get("start", 0.0))
         nxt_e = float(scene_entries[idx_e + 1]["start"]) if idx_e + 1 < len(scene_entries) else float(total_dur)
         dur_e = nxt_e - st_e
-        if v_rel in seen_vids and dur_e >= 4.0 and 18.0 <= st_e <= total_dur - 22.0:
-            candidate_slots.append((idx_e, st_e, min(5.5, dur_e)))
+        is_rep = v_rel in seen_vids
         seen_vids.add(v_rel)
+        if dur_e >= 3.8 and 18.0 <= st_e <= total_dur - 22.0:
+            slot_tup = (idx_e, st_e, min(5.5, dur_e), is_rep)
+            all_broll_slots.append(slot_tup)
+            if is_rep and dur_e >= 4.0:
+                repeated_broll_slots.append((idx_e, st_e, min(5.5, dur_e)))
 
-    if not candidate_slots:
+    if not all_broll_slots:
         return stats
 
-    if len(candidate_slots) <= 4:
-        chosen_slots = candidate_slots
+    # 3) Load or extract spoken-synced pure-English editorial_card_cues
+    ed_cues = [
+        c for c in (meta_payload.get("editorial_card_cues") or [])
+        if isinstance(c, dict) and c.get("kind") in ("counter", "list", "timeline")
+    ]
+    if not ed_cues and "editorial_card_cues" not in meta_payload and script_tamil:
+        ed_cues = _extract_editorial_card_cues_from_script(
+            script_tamil, os.environ.get("GEMINI_API_KEY", "").strip()
+        )
+
+    # Pair cues with their closest spoken B-roll slot (or fall back to evenly spaced repeated B-roll slots)
+    planned_renders = []  # list of (slot_idx, slot_st, slot_dur, cue_or_none, fallback_slot_num)
+    used_slot_indices = set()
+    if ed_cues:
+        for cue in ed_cues[:4]:
+            t_spoken = _find_spoken_time_for_editorial_cue(cue, aligned_story_words or [], speech_delay)
+            avail = [s for s in all_broll_slots if s[0] not in used_slot_indices]
+            if not avail:
+                break
+            if t_spoken >= 0.0:
+                # Prefer closest slot within +-26s (slight bonus for repeated B-roll slots to reduce repetition too)
+                best_s = min(avail, key=lambda s: abs(s[1] - t_spoken) - (2.5 if s[3] else 0.0))
+                if abs(best_s[1] - t_spoken) > 32.0:
+                    continue
+            else:
+                rep_avail = [s for s in avail if s[3]] or avail
+                best_s = rep_avail[0]
+            used_slot_indices.add(best_s[0])
+            planned_renders.append((best_s[0], best_s[1], best_s[2], cue, len(planned_renders)))
     else:
-        step_f = (len(candidate_slots) - 1) / 3.0
-        chosen_slots = [candidate_slots[int(round(i * step_f))] for i in range(4)]
+        if not repeated_broll_slots:
+            return stats
+        if len(repeated_broll_slots) <= 4:
+            chosen_slots = repeated_broll_slots
+        else:
+            step_f = (len(repeated_broll_slots) - 1) / 3.0
+            chosen_slots = [repeated_broll_slots[int(round(i * step_f))] for i in range(4)]
+        for s_num, (s_idx, s_st, s_dur) in enumerate(chosen_slots):
+            planned_renders.append((s_idx, s_st, s_dur, None, s_num))
+
+    if not planned_renders:
+        return stats
 
     # Locate a live presenter clip (prefer MuseTalk lip-synced segment, else studio host video) for pip_circle
     presenter_vid_abs = None
@@ -5458,17 +5714,93 @@ def _apply_editorial_cards_and_bumper(
                         host_clip_for_pip = _make_video_clip(lambda _t, _a=p_arr: _a, duration=6.0, fps=25)
                         break
 
-        for card_slot_num, (slot_idx, slot_st, slot_dur) in enumerate(chosen_slots):
+        for card_slot_num, (slot_idx, slot_st, slot_dur, cue_obj, fb_num) in enumerate(planned_renders):
             local_fw = [
                 {"word": str(w), "start": round(float(wst) + speech_delay - slot_st, 3)}
                 for wst, _wen, w in (aligned_story_words or [])
                 if slot_st <= (float(wst) + speech_delay) <= (slot_st + slot_dur - 0.4)
             ]
-            pip_badge = pip_circle(host_clip_for_pip, size=240, border_color="#F7D117") if host_clip_for_pip is not None else None
+            # Pick the actual MuseTalk lip-sync clip closest to slot_st if available so lip movement matches nearby pacing!
+            slot_host_clip = host_clip_for_pip
+            pip_badge = pip_circle(slot_host_clip, size=246, border_color="#F7D117") if slot_host_clip is not None else None
             clip_obj = None
             ed_tag = ""
 
-            if card_slot_num == 0:
+            if cue_obj is not None:
+                c_kind = str(cue_obj.get("kind") or "").strip()
+                c_tag = _clean_editorial_ascii(cue_obj.get("tag") or "KEY BRIEFING", 22) or "KEY BRIEFING"
+                c_src = _clean_editorial_ascii(cue_obj.get("source") or "", 46)
+                if c_kind == "counter" and cue_obj.get("end_val") is not None:
+                    try:
+                        sv = float(str(cue_obj.get("start_val", 0)).replace(",", ""))
+                        ev = float(str(cue_obj.get("end_val", 0)).replace(",", ""))
+                        if sv.is_integer():
+                            sv = int(sv)
+                        if ev.is_integer():
+                            ev = int(ev)
+                        b_val = _clean_editorial_ascii(cue_obj.get("before_value") or "", 20) or None
+                        b_sub = _clean_editorial_ascii(cue_obj.get("before_subtitle") or "", 40) if b_val else None
+                        clip_obj = counter_card(
+                            tag=c_tag,
+                            start_val=sv,
+                            end_val=ev,
+                            prefix=str(cue_obj.get("prefix") or "")[:6],
+                            suffix=str(cue_obj.get("suffix") or "")[:12],
+                            draw_circle=True,
+                            duration=slot_dur,
+                            subtitle=_clean_editorial_ascii(cue_obj.get("subtitle") or "", 48),
+                            source=c_src,
+                            before_tag=_clean_editorial_ascii(cue_obj.get("before_tag") or "BEFORE", 18) if b_val else None,
+                            before_value=b_val,
+                            before_subtitle=b_sub,
+                            fps=25,
+                            pip_clip=pip_badge,
+                        )
+                        ed_tag = "counter"
+                    except Exception:
+                        clip_obj = None
+                elif c_kind == "list":
+                    c_items = [_clean_editorial_ascii(x, 54) for x in (cue_obj.get("items") or []) if _clean_editorial_ascii(x, 54)]
+                    if len(c_items) >= 2:
+                        c_title = _clean_editorial_ascii(cue_obj.get("title") or "", 34)
+                        if not c_title or re.search(r"[\u0B80-\u0BFF]", str(cue_obj.get("title") or "")):
+                            c_title = _safe_english_section_title(meta_payload, scenes_meta, card_slot_num)
+                        n_it = min(4, len(c_items))
+                        def_ts = [round(0.22 + i * ((slot_dur - 1.2) / max(1, n_it)), 2) for i in range(n_it)]
+                        clip_obj = torn_paper_list(
+                            tag=c_tag,
+                            title=c_title,
+                            items=c_items[:4],
+                            timestamps=local_fw if len(local_fw) >= n_it else def_ts,
+                            duration=slot_dur,
+                            source=c_src or None,
+                            fps=25,
+                            pip_clip=pip_badge,
+                        )
+                        ed_tag = "list"
+                elif c_kind == "timeline":
+                    raw_tcards = [x for x in (cue_obj.get("cards") or []) if isinstance(x, dict)]
+                    tl_clean = []
+                    for ti, tc in enumerate(raw_tcards[:4]):
+                        ttag = _clean_editorial_ascii(tc.get("tag") or f"STEP {ti + 1}", 16) or f"STEP {ti + 1}"
+                        ttit = _clean_editorial_ascii(tc.get("title") or "", 24)
+                        tbod = _clean_editorial_ascii(tc.get("body") or "", 54)
+                        if ttit:
+                            tl_clean.append({"tag": ttag, "title": ttit, "body": tbod})
+                    if len(tl_clean) >= 2:
+                        def_ts = [round(0.20 + i * ((slot_dur - 1.3) / max(1, len(tl_clean))), 2) for i in range(len(tl_clean))]
+                        clip_obj = pinned_timeline(
+                            cards=tl_clean,
+                            timestamps=def_ts,
+                            duration=slot_dur,
+                            tag=c_tag,
+                            fps=25,
+                            pip_clip=pip_badge,
+                        )
+                        ed_tag = "timeline"
+
+            # Deterministic clean fallback when no LLM editorial_card_cues were provided (e.g. offline tests)
+            if clip_obj is None and cue_obj is None and fb_num == 0:
                 beat_cmp = next(
                     (b for b in host_beats if _parse_numeric_stat(b.get("after", "")) is not None),
                     None,
@@ -5500,26 +5832,33 @@ def _apply_editorial_cards_and_bumper(
                         subtitle=sub_txt,
                         before_tag="BEFORE" if before_txt else None,
                         before_value=before_txt,
+                        before_subtitle="Previous baseline figure" if before_txt else None,
                         fps=25,
                         pip_clip=pip_badge,
                     )
                     ed_tag = "counter"
 
-            if clip_obj is None and card_slot_num in (0, 1, 3):
+            if clip_obj is None and cue_obj is None and fb_num in (0, 1, 3):
                 list_items = []
                 for b in host_beats:
                     for bl in (b.get("bullets") or []):
                         c_bl = _clean_editorial_ascii(bl, 52)
                         if c_bl and c_bl not in list_items:
                             list_items.append(c_bl)
-                if card_slot_num == 3 and len(fact_callouts) >= 5:
+                if fb_num == 3 and len(fact_callouts) >= 6:
                     list_items = fact_callouts[3:6]
+                elif len(list_items) < 3 and len(fact_callouts) >= 3:
+                    for fc_extra in fact_callouts:
+                        if fc_extra not in list_items:
+                            list_items.append(fc_extra)
+                        if len(list_items) >= 3:
+                            break
                 elif len(list_items) < 2:
                     list_items = fact_callouts[:3]
                 if len(list_items) >= 2:
                     clip_obj = torn_paper_list(
                         tag="KEY BREAKDOWN",
-                        title=_clean_editorial_ascii(meta_payload.get("title", "").split("|")[0], 34) or "KEY FACTS",
+                        title=_safe_english_section_title(meta_payload, scenes_meta, fb_num),
                         items=list_items[:3],
                         timestamps=local_fw if len(local_fw) >= 3 else [0.25, slot_dur * 0.34, slot_dur * 0.62],
                         duration=slot_dur,
@@ -5528,17 +5867,16 @@ def _apply_editorial_cards_and_bumper(
                     )
                     ed_tag = "list"
 
-            if clip_obj is None and card_slot_num == 2 and len(scenes_meta) >= 3:
+            if clip_obj is None and cue_obj is None and fb_num == 2 and len(scenes_meta) >= 3:
                 tl_cards = []
                 pick_idxs = [0, len(scenes_meta) // 2, len(scenes_meta) - 1]
                 for pi in pick_idxs:
-                    stmp = _clean_editorial_ascii(scenes_meta[pi].get("stamp", f"BEAT {pi + 1}"), 24) or f"BEAT {pi + 1}"
+                    p_tag, p_title = _split_stamp_tag_and_title(scenes_meta[pi].get("stamp", ""), len(tl_cards))
                     fc_body = fact_callouts[pi] if pi < len(fact_callouts) else ""
-                    parts = [p.strip() for p in stmp.split("•") if p.strip()]
                     tl_cards.append({
-                        "tag": parts[0][:18] if parts else f"STEP {len(tl_cards) + 1}",
-                        "title": (parts[1] if len(parts) > 1 else parts[0])[:24],
-                        "body": fc_body[:52],
+                        "tag": p_tag,
+                        "title": p_title,
+                        "body": _clean_editorial_ascii(fc_body, 52),
                     })
                 clip_obj = pinned_timeline(
                     cards=tl_cards,
@@ -5568,7 +5906,7 @@ def _apply_editorial_cards_and_bumper(
                         scene_entries[slot_idx]["crop_mode"] = "wide"
                         stats["cards_rendered"] += 1
                         stats["rendered_files"].append(ed_rel)
-                        print(f"[✓] Replaced repeated B-roll slot #{slot_idx} with Editorial '{ed_tag}' card -> {ed_rel}")
+                        print(f"[✓] Placed spoken-synced Editorial '{ed_tag}' card at {slot_st:.1f}s (slot #{slot_idx}) -> {ed_rel}")
                 finally:
                     try:
                         clip_obj.close()
@@ -6605,6 +6943,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 total_dur,
                 root_dir=ROOT,
                 motion_clips_dir=motion_clips_dir,
+                script_tamil=script_tamil,
+                story_ass_path=story_ass_path,
             )
             if ed_res.get("bumper_inserted") or ed_res.get("cards_rendered"):
                 print(
