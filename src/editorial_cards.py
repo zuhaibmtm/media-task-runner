@@ -193,13 +193,36 @@ def fit_editorial_font(
     min_size: int = 18,
 ) -> ImageFont.FreeTypeFont:
     sz = int(start_size)
-    while sz > min_size:
+    while sz >= min_size:
         fnt = get_editorial_font(role, sz)
         bbox = draw.textbbox((0, 0), text, font=fnt)
         if (bbox[2] - bbox[0]) <= max_width:
             return fnt
         sz -= 2
     return get_editorial_font(role, min_size)
+
+
+def fit_and_truncate_text(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    role: str,
+    max_width: int,
+    start_size: int,
+    min_size: int = 18,
+) -> Tuple[str, ImageFont.FreeTypeFont]:
+    """Shrink font down to `min_size`, and ellipsize cleanly only if text still exceeds `max_width`."""
+    fnt = fit_editorial_font(draw, text, role, max_width, start_size, min_size=min_size)
+    bbox = draw.textbbox((0, 0), text, font=fnt)
+    if (bbox[2] - bbox[0]) <= max_width:
+        return text, fnt
+    trimmed = text.rstrip()
+    while len(trimmed) > 3:
+        trimmed = trimmed[:-1].rstrip()
+        cand = trimmed + "…"
+        cb = draw.textbbox((0, 0), cand, font=fnt)
+        if (cb[2] - cb[0]) <= max_width:
+            return cand, fnt
+    return trimmed, fnt
 
 
 # ---------------------------------------------------------------------------
@@ -264,7 +287,7 @@ def normalize_timestamps(
             ]
             hit_t: Optional[float] = None
             for wt, wd in parsed_words:
-                if wt < last_t:
+                if wt <= last_t:
                     continue
                 w_clean = re.sub(r"[^a-z0-9]+", "", wd.lower())
                 if w_clean and any(tok in w_clean or w_clean in tok for tok in target_tokens):
@@ -577,8 +600,11 @@ def torn_paper_list(
     # Leave generous room on the right if a circular PiP badge is present
     card_w = 1320 if pip_clip is not None else 1420
     has_title = bool((title or "").strip())
-    row_h = min(124, max(86, int((540 - (92 if has_title else 0)) / max(1, n_items))))
-    card_h = min(860, 155 + (92 if has_title else 0) + n_items * row_h + (42 if source else 16))
+    header_footer_h = 155 + (92 if has_title else 0) + (42 if source else 16)
+    max_rows_budget = 860 - header_footer_h
+    ideal_row_h = min(124, max(64, int((540 - (92 if has_title else 0)) / max(1, n_items))))
+    row_h = max(50, min(ideal_row_h, max_rows_budget // max(1, n_items)))
+    card_h = min(880, header_footer_h + n_items * row_h)
 
     base_card, (pad_x, pad_y) = create_torn_paper_surface(card_w, card_h, seed=107 + n_items)
     d_base = ImageDraw.Draw(base_card)
@@ -590,7 +616,7 @@ def torn_paper_list(
 
     if has_title:
         t_txt = str(title).strip().upper()
-        f_title = fit_editorial_font(d_base, t_txt, "serif_bold", card_w - 116, start_size=54, min_size=30)
+        t_txt, f_title = fit_and_truncate_text(d_base, t_txt, "serif_bold", card_w - 116, start_size=54, min_size=26)
         d_base.text((inner_x, cur_y), t_txt, font=f_title, fill=(*INK_BLACK_RGB, 255))
         tb = d_base.textbbox((0, 0), t_txt, font=f_title)
         cur_y += (tb[3] - tb[1]) + 28
@@ -608,7 +634,8 @@ def torn_paper_list(
     card_pos_x = (100 if pip_clip is not None else (w - card_w) // 2) - pad_x
     card_pos_y = (h - card_h) // 2 - pad_y
 
-    font_size_item = 40 if n_items <= 4 else (34 if n_items <= 5 else 29)
+    base_font_sz = 40 if n_items <= 4 else (34 if n_items <= 5 else 28)
+    font_size_item = max(20, min(base_font_sz, row_h - 26))
     f_num = get_editorial_font("display_heavy", font_size_item + 2)
     f_chev = get_editorial_font("sans_bold", font_size_item - 2)
 
@@ -647,14 +674,19 @@ def torn_paper_list(
             d_card.text((nx + 54, ty + 2), ">", font=f_chev, fill=(*RED_PILL_RGB, alpha))
 
             full_line = f"{pref}{kw}{suff}"
-            f_item = fit_editorial_font(d_card, full_line, "serif_bold", card_w - 220, font_size_item, min_size=22)
+            max_item_w = card_w - 210
+            fitted_line, f_item = fit_and_truncate_text(d_card, full_line, "serif_bold", max_item_w, font_size_item, min_size=20)
+            if fitted_line != full_line:
+                pref_use, kw_use, suff_use = _split_highlight_segments(fitted_line)
+            else:
+                pref_use, kw_use, suff_use = pref, kw, suff
             _draw_highlighted_line(
                 card_work,
                 nx + 86,
                 ty + 2,
-                pref,
-                kw,
-                suff,
+                pref_use,
+                kw_use,
+                suff_use,
                 font=f_item,
                 swipe_progress=swipe_p,
                 alpha=alpha,
