@@ -5575,13 +5575,20 @@ def _apply_editorial_cards_and_bumper(
             print(f"Note: Could not auto-render {bumper_rel}: {_be}")
 
     if os.path.isfile(bumper_abs):
+        bumper_dur = 3.0
+        try:
+            with VideoFileClip(bumper_abs) as _bvc:
+                if getattr(_bvc, "duration", 0.0) and float(_bvc.duration) >= 1.5:
+                    bumper_dur = round(float(_bvc.duration), 2)
+        except Exception:
+            bumper_dur = 3.0
         for idx_b, ent in enumerate(scene_entries):
             if ent.get("is_host"):
                 continue
             st_b = float(ent.get("start", 0.0))
             nxt_b = float(scene_entries[idx_b + 1]["start"]) if idx_b + 1 < len(scene_entries) else float(total_dur)
-            if st_b >= 6.0 and (nxt_b - st_b) >= 6.5:
-                scene_entries[idx_b]["start"] = round(st_b + 3.0, 2)
+            if st_b >= 6.0 and (nxt_b - st_b) >= bumper_dur + 3.0:
+                scene_entries[idx_b]["start"] = round(st_b + bumper_dur, 2)
                 scene_entries.insert(
                     idx_b,
                     {
@@ -5594,8 +5601,8 @@ def _apply_editorial_cards_and_bumper(
                 stats["bumper_inserted"] = True
                 stats["bumper_start"] = round(st_b, 2)
                 if story_ass_path:
-                    _suppress_ass_subtitles_in_window(story_ass_path, st_b, st_b + 3.0)
-                print(f"[✓] Inserted 3.0s newsroom intro bumper at {st_b:.2f}s -> {bumper_rel}")
+                    _suppress_ass_subtitles_in_window(story_ass_path, st_b, st_b + bumper_dur)
+                print(f"[✓] Inserted {bumper_dur:.2f}s newsroom intro bumper at {st_b:.2f}s -> {bumper_rel}")
                 break
 
     # 2) Collect all eligible B-roll slots (prefer repeated B-roll, also allow non-stamped B-roll >= 3.8s for exact spoken sync)
