@@ -502,7 +502,7 @@ STRICT RULES FOR 'scenes' (DEFAULT TO 8 DISTINCT SCENES IN EXACT SCRIPT CHRONOLO
 
 Return ONLY valid JSON with keys:
 {
-  "title": "High-CTR Bilingual Tamil + English Title (MUST include native Tamil script like 'புதிய விதி', 'யாருக்கு பாதிப்பு?', or 'தமிழில் விளக்கம்' within the first 65 chars so Tamil viewers in Suggested feeds immediately spot it; total <= 92 chars) | The One Techie Tamil",
+  "title": "High-CTR Bilingual Tamil + English Title (MUST include native Tamil script like 'புதிய விதி', 'யாருக்கு பாதிப்பு?', or 'தமிழில் விளக்கம்' and fit cleanly within <= 85 UTF-8 bytes so YouTube never truncates it; omit emojis if tight)",
   "description": "YouTube description with Tamil summary, key takeaways, and Tamil/English hashtags",
   "tags": ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "... 12-18 Tamil script + Tanglish + English search tags ..."],
   "thumbnail_left_text": "3-5 word bilingual mix of NUMBER + TAMIL + ENGLISH with trailing space (e.g. '2027 இல் உங்க Job ', '£38,700 புதிய UK Rule ', '10 வருஷம் PR Rule ')",
@@ -536,7 +536,7 @@ Return ONLY valid JSON with keys:
   "tamil_card_cues": [
     {
       "style": "One of: tamil_comparison_cards | tamil_bar_compare | tamil_checklist_pills | tamil_document_stamp (emit 0-4 cards ONLY where the script genuinely has concrete comparative numbers, a sharp ratio, a 3-4 item short list, or an official policy notice; return [] if not needed)",
-      "trigger_word": "<exact spoken Tamil or English word/number in script_tamil where this card should appear>",
+      "trigger_word": "<MUST be the exact unique number/figure (e.g. '41,472', '£17.5 Million', '15') or rare distinctive term spoken in that exact sentence — NEVER a generic repeated word like 'படகு', 'விசா', or 'வருகை'>",
       "title": "<short 2-4 word pure Tamil heading, max 28 chars, NO sentences>",
       "subtitle": "<optional 2-5 word Tamil subheading>",
       "left_badge": "<comparison: e.g. பழைய விதி>",
@@ -3582,6 +3582,11 @@ _STRICT_STOP_WORDS = {
     "the", "and", "for", "with", "from", "that", "this", "was", "were", "are", "have", "has",
     "had", "not", "but", "you", "your", "one", "techie", "tamil", "youtube", "shorts", "subscribe",
     "video", "channel", "update", "news", "story", "part", "act", "will", "what", "how", "why",
+    "fine", "perfect", "good", "bad", "big", "small", "new", "old", "first", "last", "time",
+    "year", "years", "month", "months", "day", "days", "office", "union", "europe", "british", "home",
+    "january", "february", "march", "april", "may", "june", "july", "august", "september",
+    "october", "november", "december", "people", "country", "government", "minister", "number",
+    "system", "report", "change", "point", "level", "total", "today", "only", "also", "more",
 }
 
 
@@ -3640,29 +3645,46 @@ def _extract_strict_spoken_behind_text(
             if res is not None:
                 return res
 
-    # 2. Spoken English proper noun / entity inside this window (allow 3-word phrases with connectors like 'Right to Rest', 'House of Lords')
+    # 2. Spoken English proper noun / entity inside this window (allow 3-word entities like 'British Home Office' or 'Right to Rest')
     _CONNECTORS = {"to", "of", "in", "on", "for", "and", "the", "a", "an", "by", "at", "with", "from", "or", "as"}
     for idx, tok in enumerate(toks):
-        if re.match(r"^[A-Za-z][A-Za-z0-9\-]{2,16}$", tok) and tok.lower() not in _STRICT_STOP_WORDS and tok.lower() not in _CONNECTORS:
-            if idx + 1 < len(toks):
+        if re.match(r"^[A-Za-z][A-Za-z0-9\-]{2,16}$", tok) and tok.lower() not in _CONNECTORS:
+            if idx + 2 < len(toks):
                 tok2 = toks[idx + 1]
-                if tok2.lower() in _CONNECTORS and idx + 2 < len(toks):
-                    tok3 = toks[idx + 2]
-                    if re.match(r"^[A-Za-z][A-Za-z0-9\-]{1,16}$", tok3) and tok3.lower() not in _STRICT_STOP_WORDS and tok3.lower() not in _CONNECTORS:
-                        res3 = _try_claim(f"{tok} {tok2} {tok3}")
-                        if res3 is not None:
-                            seen_once.add(re.sub(r"[^A-Z0-9]", "", tok.upper()))
-                            seen_once.add(re.sub(r"[^A-Z0-9]", "", tok3.upper()))
-                            return res3
-                if re.match(r"^[A-Za-z][A-Za-z0-9\-]{1,16}$", tok2) and tok2.lower() not in _STRICT_STOP_WORDS and tok2.lower() not in _CONNECTORS:
-                    res2 = _try_claim(f"{tok} {tok2}")
-                    if res2 is not None:
+                tok3 = toks[idx + 2]
+                all_caps_entity = bool(
+                    re.match(r"^[A-Z]", tok) and re.match(r"^[A-Z]", tok2) and re.match(r"^[A-Z]", tok3)
+                    and tok2.lower() not in _CONNECTORS
+                )
+                connector_phrase = bool(
+                    tok2.lower() in _CONNECTORS
+                    and tok.lower() not in _STRICT_STOP_WORDS
+                    and tok3.lower() not in _STRICT_STOP_WORDS
+                )
+                if (
+                    (all_caps_entity or connector_phrase)
+                    and re.match(r"^[A-Za-z][A-Za-z0-9\-]{1,16}$", tok3)
+                    and tok3.lower() not in _CONNECTORS
+                ):
+                    res3 = _try_claim(f"{tok} {tok2} {tok3}")
+                    if res3 is not None:
                         seen_once.add(re.sub(r"[^A-Z0-9]", "", tok.upper()))
-                        seen_once.add(re.sub(r"[^A-Z0-9]", "", tok2.upper()))
-                        return res2
-            res = _try_claim(tok)
-            if res is not None:
-                return res
+                        if tok2.lower() not in _CONNECTORS:
+                            seen_once.add(re.sub(r"[^A-Z0-9]", "", tok2.upper()))
+                        seen_once.add(re.sub(r"[^A-Z0-9]", "", tok3.upper()))
+                        return res3
+            if tok.lower() not in _STRICT_STOP_WORDS:
+                if idx + 1 < len(toks):
+                    tok2 = toks[idx + 1]
+                    if re.match(r"^[A-Za-z][A-Za-z0-9\-]{1,16}$", tok2) and tok2.lower() not in _STRICT_STOP_WORDS and tok2.lower() not in _CONNECTORS:
+                        res2 = _try_claim(f"{tok} {tok2}")
+                        if res2 is not None:
+                            seen_once.add(re.sub(r"[^A-Z0-9]", "", tok.upper()))
+                            seen_once.add(re.sub(r"[^A-Z0-9]", "", tok2.upper()))
+                            return res2
+                res = _try_claim(tok)
+                if res is not None:
+                    return res
 
     return None
 
@@ -3711,7 +3733,8 @@ def _tamil_card_fallback_tokens(cue: dict) -> tuple:
             num_fields.append(f.get("value"))
     nums = []
     for v in num_fields:
-        for n in re.findall(r"\d+(?:\.\d+)?", str(v or "")):
+        for raw_n in re.findall(r"\d[\d,]*(?:\.\d+)?", str(v or "")):
+            n = raw_n.replace(",", "")
             if n not in nums:
                 nums.append(n)
 
@@ -3739,6 +3762,11 @@ def _find_synced_tamil_card_cue(
     if not tamil_cues or not aligned_words or (win_hi - win_lo) < card_dur + 0.5:
         return None
     all_spoken = [str(w or "").lower().strip(".,!?\"'()[]") for _, _, w in aligned_words]
+    all_spoken_nums = {
+        re.sub(r"[^\d.]", "", w_c).strip(".")
+        for w_c in all_spoken
+        if len(re.sub(r"[^\d]", "", w_c)) >= 2
+    }
     for ci, cue in enumerate(tamil_cues):
         if ci in used_indices or not isinstance(cue, dict):
             continue
@@ -3746,11 +3774,39 @@ def _find_synced_tamil_card_cue(
         trig = str(cue.get("trigger_word") or "").strip().lower().strip(".,!?\"'()[]")
         if not trig or not _is_valid_tamil_card(style, cue):
             continue
+
+        # Anti-drift guard: if trigger_word is a generic non-numeric noun (e.g. 'படகு' / 'வருகை'),
+        # but the card has specific >=3-digit/decimal figures ('41,472', '25,636', '3.73') actually spoken in the script,
+        # require one of those card numbers to occur within +-22s so the card never fires 2 minutes off-topic!
+        fb_nums, fb_kws = _tamil_card_fallback_tokens(cue)
+        trig_has_digit = bool(re.search(r"\d", trig))
+        specific_card_nums = [
+            n.replace(",", "")
+            for n in fb_nums
+            if (len(re.sub(r"[^\d]", "", n)) >= 3 or "." in n)
+            and n.replace(",", "") not in {"2024", "2025", "2026", "2027", "2028", "2029"}
+        ]
+        spoken_specific_nums = [n for n in specific_card_nums if n in all_spoken_nums]
+
         for st, _en, w in aligned_words:
             wt = float(st) + speech_delay
             if win_lo <= wt <= win_hi - 2.0:
                 w_clean = str(w or "").lower().strip(".,!?\"'()[]")
+                w_digits = re.sub(r"[^\d.]", "", w_clean).strip(".")
+                # Direct match on a specific spoken card figure inside this window
+                if spoken_specific_nums and w_digits in spoken_specific_nums:
+                    clamped_t = round(max(win_lo, min(win_hi - card_dur, wt - 0.12)), 2)
+                    return (clamped_t, style, dict(cue), ci, card_dur)
                 if w_clean and (trig in w_clean or w_clean in trig):
+                    if spoken_specific_nums and not trig_has_digit:
+                        # Verify at least one of the card's specific figures is spoken nearby (+-22s)
+                        near_ok = any(
+                            abs((float(nst) + speech_delay) - wt) <= 22.0
+                            and re.sub(r"[^\d.]", "", str(nw or "")).strip(".") in spoken_specific_nums
+                            for nst, _nen, nw in aligned_words
+                        )
+                        if not near_ok:
+                            continue
                     clamped_t = round(max(win_lo, min(win_hi - card_dur, wt - 0.12)), 2)
                     return (clamped_t, style, dict(cue), ci, card_dur)
 
@@ -5347,14 +5403,11 @@ def _apply_editorial_cards_and_bumper(
     if not candidate_slots:
         return stats
 
-    if len(candidate_slots) <= 3:
+    if len(candidate_slots) <= 4:
         chosen_slots = candidate_slots
     else:
-        chosen_slots = [
-            candidate_slots[0],
-            candidate_slots[len(candidate_slots) // 2],
-            candidate_slots[-1],
-        ]
+        step_f = (len(candidate_slots) - 1) / 3.0
+        chosen_slots = [candidate_slots[int(round(i * step_f))] for i in range(4)]
 
     # Locate a live presenter clip (prefer MuseTalk lip-synced segment, else studio host video) for pip_circle
     presenter_vid_abs = None
@@ -5452,14 +5505,16 @@ def _apply_editorial_cards_and_bumper(
                     )
                     ed_tag = "counter"
 
-            if clip_obj is None and card_slot_num in (0, 1):
+            if clip_obj is None and card_slot_num in (0, 1, 3):
                 list_items = []
                 for b in host_beats:
                     for bl in (b.get("bullets") or []):
                         c_bl = _clean_editorial_ascii(bl, 52)
                         if c_bl and c_bl not in list_items:
                             list_items.append(c_bl)
-                if len(list_items) < 2:
+                if card_slot_num == 3 and len(fact_callouts) >= 5:
+                    list_items = fact_callouts[3:6]
+                elif len(list_items) < 2:
                     list_items = fact_callouts[:3]
                 if len(list_items) >= 2:
                     clip_obj = torn_paper_list(
@@ -6106,7 +6161,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             broll_dir=broll_dir,
                             content_type=content_type,
                         )
-                        if render_hyperframes_clip
+                        if (render_hyperframes_clip and os.environ.get("ENABLE_3D_HYPERFRAMES", "0").strip() == "1")
                         else None
                     )
 
@@ -6175,17 +6230,21 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             used_tamil_card_idxs.add(tc2_idx)
                             cue2 = (hf2_t, hf2_style, hf2_cfg)
                         else:
-                            cue2 = _find_script_synced_hf_cue(
-                                aligned_story_words or [],
-                                speech_delay,
-                                cur_t + 3.0,
-                                slot_end - 3.0,
-                                used_hf_styles,
-                                cues_list=hf_cues_meta,
-                                idx_sc=idx_sc,
-                                fallback_imgs=img_pool,
-                                broll_dir=broll_dir,
-                                content_type=content_type,
+                            cue2 = (
+                                _find_script_synced_hf_cue(
+                                    aligned_story_words or [],
+                                    speech_delay,
+                                    cur_t + 3.0,
+                                    slot_end - 3.0,
+                                    used_hf_styles,
+                                    cues_list=hf_cues_meta,
+                                    idx_sc=idx_sc,
+                                    fallback_imgs=img_pool,
+                                    broll_dir=broll_dir,
+                                    content_type=content_type,
+                                )
+                                if os.environ.get("ENABLE_3D_HYPERFRAMES", "0").strip() == "1"
+                                else None
                             )
                         if cue2 is not None:
                             hf2_t, hf2_style, hf2_cfg = cue2
@@ -6278,24 +6337,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             )
             if spoken_near:
                 return spoken_near
-            # 3) If no concrete number/entity is spoken here, show Studio Neon at most ONCE;
-            # otherwise alternate between a clean text-free neon_chart and a clean host punch-in (None).
-            rot_idx += 1
-            if rot_idx == 1:
-                return {
-                    "mode": "studio_neon",
-                    "left_label": "THE\nONE",
-                    "right_label": "TECHIE\nTAMIL",
-                }
-            if rot_idx % 2 == 0:
-                return {
-                    "mode": "neon_chart",
-                    "title": "",
-                    "sub": "",
-                    "no_label": True,
-                    "trend_down": (rot_idx % 4 == 0),
-                    "color": [56, 189, 248],
-                }
+            # 3) Clean Rimaz-style studio host A-roll when no concrete stat/entity is spoken (no unlabeled floating charts!)
             return None
 
         for ei, ent in enumerate(scene_entries):
@@ -6394,9 +6436,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 e["chapter_num"] = _ch_idx
                 e["chapter_total"] = max(1, _ch_total)
 
-        # Optional Manim 2D Explainer Clips (CPU-only): ONLY where a repeated B-roll window
-        # genuinely benefits from a Timeline (>=2 years), Comparison (>=2 numbers), or Flowchart (steps/action)!
-        if os.environ.get("PREVIEW_MODE", "").strip() != "1" and os.environ.get("ENABLE_MANIM_CLIPS", "1").strip() == "1":
+        # Optional Manim 2D Explainer Clips (off by default to preserve unified Rimaz dark-teal editorial look; set ENABLE_MANIM_CLIPS=1 to enable)
+        if os.environ.get("PREVIEW_MODE", "").strip() != "1" and os.environ.get("ENABLE_MANIM_CLIPS", "0").strip() == "1":
             try:
                 from manim_explainer import (
                     is_manim_available,
@@ -6731,8 +6772,11 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 if "சப்ஸ்கிரைப்" in str(_w or "") or "subscribe" in str(_w or "").lower():
                     outro_sub_t = _wt
                     break
-        # Clamp start time so the ~6.0s subscribe_bumper.mp4 finishes BEFORE the final 10.0s End-Screen cards appear
-        if outro_sub_t >= outro_start - 20.0:
+        # Legacy 3D chrome-explosion subscribe_bumper.mp4 disabled by default (sleek top Subscribe CTA overlay handles outro cleanly without mid-sentence interruption)
+        use_legacy_sub_bumper = os.environ.get("ENABLE_LEGACY_SUB_BUMPER", "0").strip() == "1"
+        if not use_legacy_sub_bumper:
+            b_times = []
+        elif outro_sub_t >= outro_start - 20.0:
             outro_sub_t = max(0.0, min(outro_sub_t, total_dur - 16.5))
             b_times = [f"{outro_sub_t:.1f}"]
         elif total_dur > 28.0 and os.path.exists(bumper_path):

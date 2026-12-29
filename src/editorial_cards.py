@@ -1155,8 +1155,12 @@ def pip_circle(
         im = Image.fromarray(raw_frame.astype(np.uint8)).convert("RGB")
         iw, ih = im.size
         side = min(iw, ih)
-        # Center horizontally; bias slightly upward on portrait/tall frames to frame presenter head/shoulders
-        left = (iw - side) // 2
+        # Bias horizontal crop slightly right on 16:9 studio Cam 2 clips (x ≈ 0.605 * iw) so presenter sits centered
+        if iw >= int(ih * 1.5):
+            focus_x = int(iw * 0.605)
+            left = max(0, min(iw - side, focus_x - side // 2))
+        else:
+            left = (iw - side) // 2
         top = max(0, int((ih - side) * 0.32))
         cropped = im.crop((left, top, left + side, top + side)).resize(
             (diam, diam), Image.Resampling.LANCZOS

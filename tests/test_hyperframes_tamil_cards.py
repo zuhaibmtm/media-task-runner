@@ -23,8 +23,9 @@ class TestHyperFramesTamilCards(unittest.TestCase):
         self.assertIn('window.__timelines["scene"] = tl', scene_html)
         self.assertIn("Noto Sans Tamil", scene_html)
         self.assertIn("Nirmala UI", scene_html)
-        for color in ("#FACC15", "#0E2238", "#FFF9E8", "#EF4444"):
+        for color in ("#F7D117", "#0E2832", "#F4EFE6", "#C82828"):
             self.assertIn(color, scene_html)
+        self.assertNotIn("ott-badge", scene_html)
         self.assertIn(expected_text, scene_html)
 
     def test_four_tamil_builders_valid_html(self):
@@ -336,8 +337,54 @@ class TestHyperFramesTamilCards(unittest.TestCase):
         t_hit, style_hit, _cfg, idx_hit, dur_hit = hit
         self.assertEqual(style_hit, "tamil_comparison_cards")
         self.assertEqual(idx_hit, 0)
-        self.assertAlmostEqual(t_hit, 3.08, places=2)
+        self.assertEqual(t_hit, 3.08)
         self.assertEqual(dur_hit, 5.2)
+
+    def test_anti_drift_numeric_anchor_and_orphan_behind_host_fixes(self):
+        import upload_youtube as uy
+
+        # 1) Exact jdlloH6kVgo title bug: 119-byte bilingual title keeps '15 வருட PR விதி' intact (<=100 UTF-8 bytes, no '15...')
+        raw_t = "UK Small Boat Arrivals 40% சரிவு! 😱 புதிய 15 வருட PR விதி | The One Techie Tamil"
+        clean_meta = uy.sanitize_youtube_metadata({"title": raw_t, "description": "test", "tags": []})
+        self.assertLessEqual(len(clean_meta["title"].encode("utf-8")), 100)
+        self.assertIn("15 வருட PR விதி", clean_meta["title"])
+        self.assertNotIn("15...", clean_meta["title"])
+
+        # 2) Card with specific figures (41,472 -> 25,636) and generic trigger ('படகு') MUST NOT drift to 180s Bulgaria scene
+        cues = [
+            {
+                "style": "tamil_comparison_cards",
+                "trigger_word": "படகு",
+                "title": "வருகை எண்ணிக்கை சரிவு",
+                "left_value": "41,472",
+                "right_value": "25,636",
+                "delta": "-15,836",
+            }
+        ]
+        aligned_full = [
+            (22.0, 22.6, "41,472"),
+            (23.0, 23.5, "படகு"),
+            (24.0, 24.6, "25,636"),
+            (180.0, 180.4, "Bulgaria"),
+            (181.0, 181.5, "படகு"),
+        ]
+        # Wrong late window [170, 195] must reject generic 'படகு' because 41,472 / 25,636 are nowhere nearby
+        self.assertIsNone(cmp._find_synced_tamil_card_cue(aligned_full, 0.0, 170.0, 195.0, set(), cues, card_dur=5.2))
+        # Correct early window [18, 40] locks directly onto 41,472 at 22.0s!
+        early_hit = cmp._find_synced_tamil_card_cue(aligned_full, 0.0, 18.0, 40.0, set(), cues, card_dur=5.2)
+        self.assertIsNotNone(early_hit)
+        self.assertAlmostEqual(early_hit[0], 21.88, places=2)
+
+        # 3) Behind-host text merges 'British Home Office' intact and blocks single-word orphans ('Office', 'Union', 'Fine', 'Perfect', 'November')
+        seen_bh = set()
+        bh_bho = cmp._extract_strict_spoken_behind_text(
+            [(0.2, 0.5, "British"), (0.5, 0.8, "Home"), (0.8, 1.2, "Office")], 0.0, 0.0, 2.0, seen_bh
+        )
+        self.assertIsNotNone(bh_bho)
+        self.assertEqual(bh_bho["title"], "BRITISH HOME OFFICE")
+        for orphan in ("Office", "Union", "Europe", "Fine", "Perfect", "November"):
+            res_o = cmp._extract_strict_spoken_behind_text([(0.2, 0.6, orphan)], 0.0, 0.0, 2.0, set())
+            self.assertIsNone(res_o, f"Orphan word {orphan} should be suppressed")
 
 
 if __name__ == "__main__":

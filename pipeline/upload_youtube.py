@@ -9,6 +9,7 @@ Usage:
 import argparse
 import json
 import os
+import re
 import sys
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -72,22 +73,45 @@ def get_youtube_service(secrets_path):
 
 
 def _trim_utf8_bytes(text: str, max_bytes: int) -> str:
-    """Trim string cleanly on word boundaries so its UTF-8 byte length <= max_bytes (critical for Tamil titles)."""
-    text = text.strip()
+    """Trim string cleanly on phrase/word boundaries so UTF-8 byte length <= max_bytes without ugly mid-number '...'."""
+    text = " ".join((text or "").split()).strip()
     if len(text.encode("utf-8")) <= max_bytes:
         return text
+
+    # 1) Prefer keeping complete clauses separated by '|', '!', '?', '—', ':' if >= 36 bytes
+    clauses = re.split(r"(?<=[!?])\s+|\s*[|—:]\s*", text)
+    built_clauses = []
+    for cl in clauses:
+        cl = cl.strip()
+        if not cl:
+            continue
+        sep = " | " if built_clauses and not built_clauses[-1].endswith(("!", "?")) else " "
+        cand = (built_clauses[-1] if not built_clauses else "")
+        joined = (sep.join(built_clauses + [cl])).strip() if built_clauses else cl
+        if len(joined.encode("utf-8")) <= max_bytes:
+            built_clauses = [joined]
+        else:
+            break
+    if built_clauses and len(built_clauses[0].encode("utf-8")) >= 38:
+        return built_clauses[0].rstrip("|-:, ")
+
+    # 2) Clean whole-word boundary trim (drop dangling trailing numbers or 1-word prepositions, no '...' mid-hook)
     words = text.split()
     out = []
     for w in words:
         cand = (" ".join(out + [w])).strip()
-        if len(cand.encode("utf-8")) > max_bytes - 3:
+        if len(cand.encode("utf-8")) > max_bytes:
             break
         out.append(w)
+    while len(out) > 3 and (
+        re.match(r"^\d+[%+]?$", out[-1])
+        or out[-1].lower() in {"புதிய", "மற்றும்", "இல்", "ஒரு", "new", "the", "in", "for", "of", "to", "vs"}
+    ):
+        out.pop()
     if out:
-        return " ".join(out).rstrip("|-:, ") + "..."
-    # Hard byte slice fallback without splitting multi-byte UTF-8 codepoints
-    b = text.encode("utf-8")[: max_bytes - 3]
-    return b.decode("utf-8", errors="ignore").strip() + "..."
+        return " ".join(out).rstrip("|-:, ")
+    b = text.encode("utf-8")[:max_bytes]
+    return b.decode("utf-8", errors="ignore").strip()
 
 
 def sanitize_youtube_metadata(meta: dict) -> dict:
@@ -95,15 +119,17 @@ def sanitize_youtube_metadata(meta: dict) -> dict:
     raw_title = (meta.get("title") or "The One Techie Tamil").replace("<", "").replace(">", "").strip()
     raw_title = " ".join(raw_title.split())
     if len(raw_title.encode("utf-8")) > 100:
-        parts = [p.strip() for p in raw_title.split("|") if p.strip()]
-        if len(parts) >= 2 and len(parts[-1].encode("utf-8")) <= 32:
-            suffix = " | " + parts[-1]
-            budget = 100 - len(suffix.encode("utf-8"))
-            head = _trim_utf8_bytes(" | ".join(parts[:-1]), max(24, budget))
-            candidate = head + suffix
-            raw_title = candidate if len(candidate.encode("utf-8")) <= 100 else _trim_utf8_bytes(raw_title, 100)
+        # Drop redundant trailing channel-name suffix first so the full bilingual Tamil+English hook stays 100% intact!
+        stripped_brand = re.sub(
+            r"\s*\|\s*The One Techie(?:\s+Tamil)?\s*$",
+            "",
+            raw_title,
+            flags=re.IGNORECASE,
+        ).strip()
+        if stripped_brand and len(stripped_brand.encode("utf-8")) <= 100:
+            raw_title = stripped_brand
         else:
-            raw_title = _trim_utf8_bytes(raw_title, 100)
+            raw_title = _trim_utf8_bytes(stripped_brand or raw_title, 100)
 
     raw_desc = (meta.get("description") or "").replace("<", "").replace(">", "").strip()
     if len(raw_desc.encode("utf-8")) > 4800:

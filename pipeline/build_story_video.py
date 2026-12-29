@@ -49,6 +49,8 @@ AMBER = (251, 191, 36)
 ACCENT = (56, 189, 248)
 RED = (220, 38, 38)
 
+UNMASKED_HOST_CAM2_POSTER = os.path.join(HERE, "assets", "studio_host", "unmasked_host_cam2_poster.jpg")
+UNMASKED_HOST_POSTER = os.path.join(HERE, "assets", "studio_host", "unmasked_host_poster.jpg")
 DEFAULT_HOST_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_1080p.mp4")
 DEFAULT_HOST_MATTE_MP4 = os.path.join(HERE, "assets", "studio_host", "masked_host_studio_matte_1080p.mp4")
 DEFAULT_HOST_POSTER = os.path.join(HERE, "assets", "studio_host", "masked_host_poster.jpg")
@@ -451,95 +453,87 @@ def draw_overlays_rgb(
         return frame_rgb
 
     d = ImageDraw.Draw(frame_rgb)
+    vid_rel = str(scene_cfg.get("video") or "").lower()
+    is_motion_card = any(
+        k in vid_rel for k in ("cloud_motion_clips", "news_bumper", "editorial_", "tamil_", "manim_")
+    )
 
-    # 1. Top-right minimal channel badge (hidden on studio wide shots that already show 'The One Techie' neon sign!)
-    show_corner_badge = bool(channel_name) and kind not in ("host_studio", "infographic")
-    if show_corner_badge:
-        f_ch = _get_overlay_font(19, bold=True)
-        lbl = channel_name.upper()
-        tw_c = d.textbbox((0, 0), lbl, font=f_ch)[2]
-        bw = tw_c + 52
-        bx0, by0 = w - bw - 34, 24
-        d.rounded_rectangle([bx0, by0, bx0 + bw, by0 + 38], radius=19, fill=(8, 12, 22), outline=AMBER, width=2)
-        d.ellipse([bx0 + 13, by0 + 13, bx0 + 25, by0 + 25], fill=RED)
-        d.text((bx0 + 34, by0 + 7), lbl, font=f_ch, fill=TEXT)
+    # 1. Clean Rimaz/Vox-style frame: no persistent top-right corner watermark (avoids duplicate/triplicate brand badges)
 
-    # 2. Rimaz-style 'IN THIS VIDEO | <TAG>' lower-third pill on opening Masked Host Studio segment (ASCII-safe for PIL font)
+    # 2. Rimaz-style editorial torn-paper 'IN THIS VIDEO' lower-third on opening Host Studio segment
     itv_raw = (scene_cfg.get("in_this_video") or "").strip()
-    itv_tag = re.sub(r"\s+", " ", re.sub(r"[^\x20-\x7E£€₹]+", " ", itv_raw)).strip()
-    if itv_raw and not itv_tag:
-        itv_tag = "KEY UPDATE"
-    if itv_tag and 0.45 <= elapsed <= 8.5:
-        sz_itv = 20
+    itv_tag = re.sub(r"\s+", " ", re.sub(r"[^\x20-\x7E£$€₹]+", " ", itv_raw)).strip(" -|•:;,")
+    # Guard against Tamil-stripped number/punctuation fragments like '2026 40% !'
+    if not re.search(r"[A-Za-z]{3,}", itv_tag):
+        itv_tag = ""
+    if itv_tag and 0.45 <= elapsed <= 7.8 and not is_motion_card:
+        sz_itv = 21
+        f_lbl = _get_overlay_font(19, bold=True)
         f_b = _get_overlay_font(sz_itv, bold=True)
-        tag_u = itv_tag.upper()[:34]
+        tag_u = itv_tag.upper()[:38]
+        lbl_txt = "IN THIS VIDEO"
+        lbl_tw = d.textbbox((0, 0), lbl_txt, font=f_lbl)[2]
+        lbl_box_w = lbl_tw + 36
         tw_t = d.textbbox((0, 0), tag_u, font=f_b)[2]
-        while 168 + tw_t + 36 > 760 and sz_itv > 14:
+        while lbl_box_w + tw_t + 44 > 820 and sz_itv > 14:
             sz_itv -= 1
             f_b = _get_overlay_font(sz_itv, bold=True)
             tw_t = d.textbbox((0, 0), tag_u, font=f_b)[2]
-        total_pw = max(380, 168 + tw_t + 36)
-        sp = _slide_progress(elapsed, 0.45, 8.5, 0.35)
+        total_pw = max(390, lbl_box_w + tw_t + 44)
+        sp = _slide_progress(elapsed, 0.45, 7.8, 0.35)
         slide_ox = int((1.0 - sp) * -(total_pw + 60))
-        x0 = 46 + slide_ox
-        d.rounded_rectangle([x0, 842, x0 + total_pw, 898], radius=10, fill=(248, 250, 252))
-        d.rounded_rectangle([x0, 842, x0 + 154, 898], radius=10, fill=(14, 116, 144))
-        d.text((x0 + 16, 858), "IN THIS VIDEO", font=f_b, fill=(255, 255, 255))
-        d.text((x0 + 170, 858), tag_u, font=f_b, fill=(15, 23, 42))
+        x0, y0, y1 = 46 + slide_ox, 840, 898
+        # Cream editorial strip (#F4EFE6) + crimson tag (#C82828) + canary yellow accent rule (#F7D117)
+        d.rounded_rectangle([x0 + 3, y0 + 5, x0 + total_pw + 3, y1 + 5], radius=3, fill=(5, 12, 18))
+        d.rounded_rectangle([x0, y0, x0 + total_pw, y1], radius=3, fill=(244, 239, 230))
+        d.rectangle([x0, y1 - 5, x0 + total_pw, y1], fill=(247, 209, 23))
+        d.rounded_rectangle([x0, y0, x0 + lbl_box_w, y1], radius=3, fill=(200, 40, 40))
+        d.text((x0 + 18, y0 + 17), lbl_txt, font=f_lbl, fill=(255, 255, 255))
+        d.text((x0 + lbl_box_w + 18, y0 + 16), tag_u, font=f_b, fill=(20, 20, 20))
 
-    # 3. Chapter stamp + 6-segment progress indicator on major chapter starts (skip during 4.5-6.3s disclaimer pill)
+    # 3. Chapter stamp on major B-roll chapter starts (hidden on motion-graphic cards/bumpers)
     chapter_title = (scene_cfg.get("stamp") or "").strip()
-    if kind == "scene_video" and chapter_title and elapsed < 0.16 and t > 2.0:
-        # 4-frame whip/motion-blur transition on major chapter switches only
+    if kind == "scene_video" and not is_motion_card and chapter_title and elapsed < 0.16 and t > 2.0:
         whip_p = elapsed / 0.16
         shift_x = int((1.0 - whip_p) * 260)
         frame_rgb = frame_rgb.transform((w, h), Image.AFFINE, (1, 0, shift_x, 0, 1, 0), Image.BILINEAR).filter(ImageFilter.GaussianBlur(radius=8))
         d = ImageDraw.Draw(frame_rgb)
-    if kind == "scene_video" and chapter_title and 0.32 <= elapsed <= 4.8 and not (4.3 <= t <= 6.5):
-        sz_loc = 22
-        ch_num = int(scene_cfg.get("chapter_num") or 0)
-        ch_tot = int(scene_cfg.get("chapter_total") or 6)
-        ch_u = (f"CHAPTER {ch_num}/{ch_tot}  •  " if ch_num > 0 else "") + chapter_title.upper()
+    if kind == "scene_video" and not is_motion_card and chapter_title and 0.32 <= elapsed <= 4.4 and not (4.3 <= t <= 6.5):
+        sz_loc = 20
+        ch_u = chapter_title.upper()
         f_loc = _get_overlay_font(sz_loc, bold=True)
         tw = d.textbbox((0, 0), ch_u, font=f_loc)[2]
         max_pill_w = max(240, w - 340)
-        while tw + 44 > max_pill_w and sz_loc > 13:
+        while tw + 40 > max_pill_w and sz_loc > 13:
             sz_loc -= 2
             f_loc = _get_overlay_font(sz_loc, bold=True)
             tw = d.textbbox((0, 0), ch_u, font=f_loc)[2]
         sx0 = 40
-        pill_w = tw + 44
-        d.rounded_rectangle([sx0, 24, sx0 + pill_w, 66], radius=10, fill=(8, 12, 22), outline=AMBER, width=2)
-        d.text((sx0 + 22, 31), ch_u, font=f_loc, fill=AMBER)
-        # Subtle 6-segment chapter progress bar right below the pill
-        if ch_tot > 1 and ch_num > 0:
-            seg_gap = 6
-            seg_w = max(24, (pill_w - seg_gap * (ch_tot - 1)) // ch_tot)
-            for si in range(ch_tot):
-                bx = sx0 + si * (seg_w + seg_gap)
-                scol = ACCENT if si < ch_num else (51, 65, 85)
-                d.rounded_rectangle([bx, 72, bx + seg_w, 77], radius=2, fill=scol)
+        pill_w = tw + 40
+        d.rounded_rectangle([sx0, 26, sx0 + pill_w, 64], radius=3, fill=(200, 40, 40))
+        d.text((sx0 + 20, 33), ch_u, font=f_loc, fill=(255, 255, 255))
 
-    # 4. Key Fact Callout Card on secondary scene_video beats
+    # 4. Key Fact Callout Card on secondary B-roll beats (skip on motion cards so cards never double-stack)
     callout_text = (scene_cfg.get("callout") or "").strip()
-    if kind == "scene_video" and callout_text and 0.45 <= elapsed <= 9.2:
-        f_tag = _get_overlay_font(17, bold=True)
-        f_val = _get_overlay_font(28, bold=True)
+    if kind == "scene_video" and not is_motion_card and callout_text and 0.45 <= elapsed <= 7.5:
+        f_tag = _get_overlay_font(16, bold=True)
+        f_val = _get_overlay_font(26, bold=True)
         c_str = callout_text.upper()
         tw_val = d.textbbox((0, 0), c_str, font=f_val)[2]
         card_w = max(290, tw_val + 56)
-        ca = _slide_progress(elapsed, 0.45, 9.2, 0.35)
+        ca = _slide_progress(elapsed, 0.45, 7.5, 0.35)
         slide_x = int((1.0 - ca) * -(card_w + 60))
-        cx0, cy0 = 44 + slide_x, h - 242
-        d.rounded_rectangle([cx0, cy0, cx0 + card_w, cy0 + 86], radius=14, fill=(8, 14, 28), outline=ACCENT, width=2)
-        d.rounded_rectangle([cx0, cy0, cx0 + 10, cy0 + 86], radius=5, fill=AMBER)
-        d.text((cx0 + 24, cy0 + 12), "KEY FACT  •  HIGHLIGHT", font=f_tag, fill=ACCENT)
-        d.text((cx0 + 24, cy0 + 38), c_str, font=f_val, fill=(255, 255, 255))
+        cx0, cy0 = 44 + slide_x, h - 238
+        d.rounded_rectangle([cx0 + 3, cy0 + 5, cx0 + card_w + 3, cy0 + 89], radius=4, fill=(4, 10, 14))
+        d.rounded_rectangle([cx0, cy0, cx0 + card_w, cy0 + 84], radius=4, fill=(244, 239, 230))
+        d.rectangle([cx0, cy0, cx0 + 10, cy0 + 84], fill=(200, 40, 40))
+        d.text((cx0 + 24, cy0 + 12), "KEY FACT  •  VERIFIED", font=f_tag, fill=(200, 40, 40))
+        d.text((cx0 + 24, cy0 + 37), c_str, font=f_val, fill=(20, 20, 20))
 
-    # 5. Sleek Animated YouTube Subscribe Card (at spoken mid-video cue AND final 10s sign-off)
+    # 5. Sleek Animated YouTube Subscribe Card (suppressed while motion/explainer cards are on screen!)
     mid_start = mid_sub_t if mid_sub_t > 0 else (total_dur * 0.48)
-    show_mid = total_dur > 30 and (mid_start <= t <= mid_start + 8.5)
-    show_outro = total_dur > 18 and t >= (total_dur - 10.0)
+    show_mid = total_dur > 30 and (mid_start <= t <= mid_start + 8.5) and not is_motion_card
+    show_outro = total_dur > 18 and t >= (total_dur - 10.0) and not is_motion_card
     if show_mid or show_outro:
         if show_mid:
             t_local = t - mid_start
@@ -556,7 +550,7 @@ def draw_overlays_rgb(
         offset = int((1.0 - ease) * 95)
 
         pw, ph = 610, 68
-        px0, py0 = (w - pw) // 2, 22 - offset
+        px0, py0 = (40 if show_outro else (w - pw) // 2), 22 - offset
 
         # Soft drop shadow + dark glassmorphic card with subtle cyan-amber accent border
         card_ov = Image.new("RGBA", (pw + 20, ph + 20), (0, 0, 0, 0))
@@ -619,7 +613,7 @@ def draw_overlays_rgb(
             rgba_base.alpha_composite(ov_d, dest=(40, 24))
             frame_rgb = rgba_base.convert("RGB")
 
-    # 7. YouTube End-Screen 'WATCH NEXT' card slots in final 8.5s (right side, clear of host & subtitles)
+    # 7. YouTube End-Screen 'WATCH NEXT' card slots in final 8.5s (LEFT side on Cam 2, 100% clear of presenter face!)
     if total_dur > 24.0 and t >= (total_dur - 8.5):
         es_p = min(1.0, (t - (total_dur - 8.5)) / 0.5)
         ov_es = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -630,15 +624,15 @@ def draw_overlays_rgb(
         _wn_title = re.sub(r"[^\x20-\x7E]+", " ", str(_ctx_d.get("watch_next_title") or "")).strip().upper()[:28] or "WATCH FULL EXPLAINER"
         _rel_title = re.sub(r"[^\x20-\x7E]+", " ", str(_ctx_d.get("related_title") or "")).strip().upper()[:28] or "MORE ON THIS TOPIC"
         for box_idx, (by0, lbl_top, lbl_main) in enumerate((
-            (205, "UP NEXT  •  RECOMMENDED", _wn_title),
-            (545, "RELATED DEEP DIVE", _rel_title),
+            (185, "UP NEXT  •  RECOMMENDED", _wn_title),
+            (525, "RELATED DEEP DIVE", _rel_title),
         )):
-            bx0, bx1, by1 = 1320, 1860, by0 + 304
+            bx0, bx1, by1 = 76, 616, by0 + 300
             ed.rounded_rectangle(
                 [bx0, by0, bx1, by1],
-                radius=18,
-                fill=(10, 16, 30, int(155 * es_p)),
-                outline=(56, 189, 248, int(210 * es_p)),
+                radius=14,
+                fill=(14, 40, 50, int(195 * es_p)),
+                outline=(247, 209, 23, int(225 * es_p)),
                 width=2,
             )
             ed.text((bx0 + 24, by0 + 24), lbl_top, font=f_es_hdr, fill=(251, 191, 36, int(235 * es_p)))
@@ -663,16 +657,27 @@ def draw_overlays_rgb(
 
 @functools.lru_cache(maxsize=4)
 def _get_subscribe_avatar(size: int = 48):
-    """Build a crisp circular Masked Man avatar badge for the Subscribe CTA card."""
-    if not os.path.exists(DEFAULT_HOST_POSTER):
+    """Build a crisp circular Unmasked Presenter (Cam 2) avatar badge for the Subscribe CTA card."""
+    poster_path = None
+    is_cam2_unmasked = False
+    for cand_p, is_c2 in (
+        (UNMASKED_HOST_CAM2_POSTER, True),
+        (UNMASKED_HOST_POSTER, False),
+        (DEFAULT_HOST_POSTER, False),
+    ):
+        if os.path.exists(cand_p):
+            poster_path = cand_p
+            is_cam2_unmasked = is_c2
+            break
+    if not poster_path:
         return None
     try:
-        im = Image.open(DEFAULT_HOST_POSTER).convert("RGB")
+        im = Image.open(poster_path).convert("RGB")
         iw, ih = im.size
-        # Tight center-upper crop around the Masked Man's face & mask
-        side = int(min(iw, ih) * 0.56)
-        x0 = (iw - side) // 2
-        y0 = int(ih * 0.08)
+        side = int(min(iw, ih) * (0.48 if is_cam2_unmasked else 0.56))
+        cx = int(iw * 0.605) if is_cam2_unmasked else (iw // 2)
+        x0 = max(0, min(iw - side, cx - side // 2))
+        y0 = int(ih * 0.06)
         face = im.crop((x0, y0, x0 + side, y0 + side)).resize((size, size), Image.LANCZOS).convert("RGBA")
         mask = Image.new("L", (size, size), 0)
         md = ImageDraw.Draw(mask)
@@ -680,7 +685,7 @@ def _get_subscribe_avatar(size: int = 48):
         out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         out.paste(face, (0, 0), mask)
         od = ImageDraw.Draw(out)
-        od.ellipse([1, 1, size - 2, size - 2], outline=(56, 189, 248, 245), width=2)
+        od.ellipse([1, 1, size - 2, size - 2], outline=(247, 209, 23, 250), width=2)
         return out
     except Exception:
         return None
@@ -969,23 +974,16 @@ def _render_frame_range(
                 frame, cur_cfg, t, total_dur, channel, elapsed, w, h, mid_sub_t=mid_sub_time, info_ctx=info_ctx
             )
             d_bar = ImageDraw.Draw(frame)
-            # Upcoming chapter mini-tease pill (2.6s before each major scene_video chapter)
+            # Upcoming chapter mini-tease pill (only on host_studio, clear of motion cards; no bottom yellow scrub-bar clash)
             for ch_t, ch_lbl in chapter_marks:
                 dt_next = ch_t - t
-                if ch_lbl and 0.4 <= dt_next <= 3.0 and cur_kind in ("host_studio", "documentary_card"):
-                    f_nxt = _get_overlay_font(17, bold=True)
+                if ch_lbl and 0.4 <= dt_next <= 2.6 and cur_kind == "host_studio" and t < total_dur - 12.0:
+                    f_nxt = _get_overlay_font(16, bold=True)
                     nxt_txt = f"NEXT  •  {ch_lbl.upper()}"
                     ntw = d_bar.textbbox((0, 0), nxt_txt, font=f_nxt)[2]
-                    d_bar.rounded_rectangle([38, 22, 38 + ntw + 38, 56], radius=17, fill=(10, 16, 30), outline=ACCENT, width=2)
-                    d_bar.text((57, 29), nxt_txt, font=f_nxt, fill=ACCENT)
+                    d_bar.rounded_rectangle([38, 24, 38 + ntw + 36, 56], radius=3, fill=(14, 40, 50), outline=(247, 209, 23), width=2)
+                    d_bar.text((56, 31), nxt_txt, font=f_nxt, fill=(247, 209, 23))
                     break
-
-            bar_w = int(w * min(1.0, t / max(0.1, total_dur)))
-            d_bar.rectangle([0, h - 7, w, h], fill=(15, 23, 42))
-            d_bar.rectangle([0, h - 7, bar_w, h], fill=AMBER)
-            for ch_t, _ in chapter_marks:
-                tx = int(w * min(0.995, max(0.005, ch_t / max(0.1, total_dur))))
-                d_bar.rectangle([tx - 2, h - 7, tx + 2, h], fill=(248, 250, 252) if tx <= bar_w else (51, 65, 85))
 
         proc_stdin.write(frame.tobytes())
 

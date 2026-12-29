@@ -1447,24 +1447,21 @@ def _sarhoon_base_css() -> str:
         "* { box-sizing: border-box; margin: 0; padding: 0; }\n"
         "#scene-root {\n"
         "  position: absolute; inset: 0; overflow: hidden;\n"
-        "  background-color: #0E2238;\n"
+        "  background-color: #0E2832;\n"
         "  background-image:\n"
-        "    radial-gradient(ellipse 60% 55% at 50% 52%, rgba(37, 99, 235, 0.25), transparent 75%),\n"
-        "    linear-gradient(to right, rgba(255,255,255,0.09) 1px, transparent 1px),\n"
-        "    linear-gradient(to bottom, rgba(255,255,255,0.09) 1px, transparent 1px);\n"
-        "  background-size: 100% 100%, 40px 40px, 40px 40px;\n"
+        "    radial-gradient(ellipse 64% 58% at 50% 50%, rgba(26, 82, 98, 0.36), rgba(5, 18, 23, 0.72) 85%),\n"
+        "    linear-gradient(to right, rgba(255,255,255,0.075) 1px, transparent 1px),\n"
+        "    linear-gradient(to bottom, rgba(255,255,255,0.075) 1px, transparent 1px);\n"
+        "  background-size: 100% 100%, 48px 48px, 48px 48px;\n"
         "  font-family: 'Noto Sans Tamil', 'Noto Sans Tamil UI', 'Nirmala UI', sans-serif;\n"
         "  display: flex; flex-direction: column; align-items: center; justify-content: center;\n"
         "}\n"
-        ".ott-badge { position: absolute; top: 44px; left: 64px; display: flex; align-items: center; gap: 14px; z-index: 10; }\n"
-        ".ott-bar { width: 8px; height: 42px; background: #FACC15; border-radius: 4px; }\n"
-        ".ott-txt { background: rgba(9,23,40,0.88); color: #fff; padding: 8px 20px; border-radius: 10px; font-size: 22px; font-weight: 700; border: 1px solid rgba(255,255,255,0.14); }\n"
         "#wipe-wrap { position: absolute; inset: 0; pointer-events: none; z-index: 50; overflow: hidden; }\n"
         ".wipe-band { position: absolute; top: -60px; bottom: -60px; width: 280px; transform: skewX(-18deg); }\n"
-        ".wb0 { background: #FACC15; left: -1480px; }\n"
-        ".wb1 { background: #0E2238; left: -1204px; }\n"
-        ".wb2 { background: #FFF9E8; left: -928px; }\n"
-        ".wb3 { background: #EF4444; left: -652px; }\n"
+        ".wb0 { background: #F7D117; left: -1480px; }\n"
+        ".wb1 { background: #0E2832; left: -1204px; }\n"
+        ".wb2 { background: #F4EFE6; left: -928px; }\n"
+        ".wb3 { background: #C82828; left: -652px; }\n"
     )
 
 
@@ -1519,21 +1516,20 @@ def _build_tamil_comparison_cards_html(cfg: dict, dur: float, w: int = 1920, h: 
     .hdr h1 {{ font-size: 56px; font-weight: 800; color: #FFFFFF; }}
     .hdr p {{ font-size: 26px; font-weight: 600; color: #BAE6FD; margin-top: 10px; }}
     .stack {{ width: 1420px; display: flex; flex-direction: column; gap: 36px; }}
-    .card {{ background: #FFF9E8; border-radius: 28px; padding: 36px 52px; box-shadow: 0 22px 48px rgba(0,0,0,0.38); display: flex; align-items: center; justify-content: space-between; border: 2px solid rgba(255,255,255,0.65); opacity: 0; }}
+    .card {{ background: #F4EFE6; border-radius: 10px; padding: 36px 52px; box-shadow: 0 22px 48px rgba(0,0,0,0.48); display: flex; align-items: center; justify-content: space-between; border: 2px solid rgba(255,255,255,0.55); opacity: 0; }}
     .side {{ flex: 1; display: flex; flex-direction: column; gap: 16px; }}
-    .pill {{ display: inline-block; width: fit-content; padding: 9px 26px; border-radius: 999px; font-size: 24px; font-weight: 800; color: #fff; }}
-    .pill.red {{ background: #DC2626; }}
-    .pill.green {{ background: #16A34A; }}
+    .pill {{ display: inline-block; width: fit-content; padding: 9px 24px; border-radius: 4px; font-size: 24px; font-weight: 800; color: #fff; }}
+    .pill.red {{ background: #C82828; }}
+    .pill.green {{ background: #15803D; }}
     .val {{ font-size: 66px; font-weight: 900; line-height: 1.05; }}
     .val.red {{ color: #B91C1C; }}
     .val.green {{ color: #15803D; }}
-    .sub {{ font-size: 26px; font-weight: 700; color: #475569; }}
-    .arrow {{ font-size: 64px; font-weight: 900; color: #64748B; padding: 0 42px; }}
-    .delta {{ background: #0E2238; color: #FACC15; font-size: 32px; font-weight: 900; padding: 20px 36px; border-radius: 22px; text-align: center; min-width: 240px; box-shadow: 0 10px 24px rgba(0,0,0,0.28); }}
-    .delta span {{ display: block; font-size: 20px; color: #CBD5E1; font-weight: 700; margin-top: 4px; }}
+    .sub {{ font-size: 26px; font-weight: 700; color: #334155; }}
+    .arrow {{ font-size: 64px; font-weight: 900; color: #475569; padding: 0 42px; }}
+    .delta {{ background: #0E2832; color: #F7D117; font-size: 32px; font-weight: 900; padding: 20px 36px; border-radius: 10px; text-align: center; min-width: 240px; box-shadow: 0 10px 24px rgba(0,0,0,0.32); }}
+    .delta span {{ display: block; font-size: 20px; color: #E2E8F0; font-weight: 700; margin-top: 4px; }}
   </style>
   <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
-    <div class="ott-badge"><div class="ott-bar"></div><div class="ott-txt">THE ONE TECHIE TAMIL</div></div>
     <div class="hdr" id="hdr"><h1>{title}</h1>{sub_el}</div>
     <div class="stack">{''.join(cards_html)}</div>
     {_sarhoon_wipe_html()}
@@ -1589,13 +1585,12 @@ def _build_tamil_bar_compare_html(cfg: dict, dur: float, w: int = 1920, h: int =
     .bar.red {{ height: {lh_px}px; background: linear-gradient(180deg, #F87171, #DC2626); }}
     .bar.green {{ height: {rh_px}px; background: linear-gradient(180deg, #4ADE80, #16A34A); }}
     .lbl {{ position: absolute; bottom: -66px; font-size: 36px; font-weight: 800; color: #F8FAFC; white-space: nowrap; }}
-    .impact {{ background: rgba(9, 23, 40, 0.78); border: 3px solid rgba(250, 204, 21, 0.70); border-radius: 32px; padding: 50px 70px; text-align: center; box-shadow: 0 24px 54px rgba(0,0,0,0.42); margin-bottom: 56px; opacity: 0; }}
-    .impact .big {{ font-size: 136px; font-weight: 900; color: #FACC15; line-height: 0.95; }}
-    .impact .unit {{ font-size: 52px; font-weight: 800; color: #FACC15; margin-top: 8px; }}
+    .impact {{ background: rgba(7, 24, 30, 0.86); border: 3px solid #F7D117; border-radius: 14px; padding: 50px 70px; text-align: center; box-shadow: 0 24px 54px rgba(0,0,0,0.46); margin-bottom: 56px; opacity: 0; }}
+    .impact .big {{ font-size: 136px; font-weight: 900; color: #F7D117; line-height: 0.95; }}
+    .impact .unit {{ font-size: 52px; font-weight: 800; color: #F7D117; margin-top: 8px; }}
     .impact .note {{ font-size: 28px; font-weight: 700; color: #E2E8F0; margin-top: 18px; }}
   </style>
   <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
-    <div class="ott-badge"><div class="ott-bar"></div><div class="ott-txt">THE ONE TECHIE TAMIL</div></div>
     <div class="hdr" id="hdr"><h1>{title}</h1>{sub_el}</div>
     <div class="main">
       <div class="chart">
@@ -1655,17 +1650,16 @@ def _build_tamil_checklist_pills_html(cfg: dict, dur: float, w: int = 1920, h: i
   <style>
 {_sarhoon_base_css()}
     .hdr {{ text-align: center; margin-bottom: 48px; opacity: 0; }}
-    .hdr h1 {{ font-size: 58px; font-weight: 800; color: #FACC15; }}
+    .hdr h1 {{ font-size: 58px; font-weight: 800; color: #F7D117; }}
     .hdr p {{ font-size: 26px; font-weight: 600; color: #BAE6FD; margin-top: 10px; }}
     .list {{ width: 1220px; display: flex; flex-direction: column; gap: 28px; }}
-    .pill {{ display: flex; align-items: center; background: #FFF9E8; border-radius: 26px; overflow: hidden; height: 130px; box-shadow: 0 18px 42px rgba(0,0,0,0.36); opacity: 0; }}
-    .icon-box {{ width: 138px; height: 100%; background: #FACC15; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }}
-    .icon-box svg {{ width: 58px; height: 58px; stroke: #0E2238; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }}
-    .txt {{ flex: 1; padding: 0 42px; font-size: 44px; font-weight: 800; color: #0F172A; }}
-    .plus {{ width: 110px; text-align: center; font-size: 58px; font-weight: 900; color: #EF4444; }}
+    .pill {{ display: flex; align-items: center; background: #F4EFE6; border-radius: 10px; overflow: hidden; height: 130px; box-shadow: 0 18px 42px rgba(0,0,0,0.46); opacity: 0; }}
+    .icon-box {{ width: 138px; height: 100%; background: #F7D117; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }}
+    .icon-box svg {{ width: 58px; height: 58px; stroke: #0E2832; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }}
+    .txt {{ flex: 1; padding: 0 42px; font-size: 44px; font-weight: 800; color: #141414; }}
+    .plus {{ width: 110px; text-align: center; font-size: 58px; font-weight: 900; color: #C82828; }}
   </style>
   <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
-    <div class="ott-badge"><div class="ott-bar"></div><div class="ott-txt">THE ONE TECHIE TAMIL</div></div>
     <div class="hdr" id="hdr"><h1>{title}</h1>{sub_el}</div>
     <div class="list">{''.join(pills_html)}</div>
     {_sarhoon_wipe_html()}
@@ -1712,18 +1706,17 @@ def _build_tamil_document_stamp_html(cfg: dict, dur: float, w: int = 1920, h: in
     .hdr {{ text-align: center; margin-bottom: 34px; opacity: 0; }}
     .hdr h1 {{ font-size: 56px; font-weight: 800; color: #FFFFFF; }}
     .hdr p {{ font-size: 25px; font-weight: 600; color: #BAE6FD; margin-top: 8px; }}
-    .doc {{ position: relative; width: 1280px; background: #FAF6EB; border-radius: 26px; box-shadow: 0 28px 60px rgba(0,0,0,0.46); overflow: hidden; }}
-    .doc-top {{ background: #1E3A5F; color: #fff; padding: 28px 54px; font-size: 32px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }}
-    .doc-top span {{ font-size: 22px; color: #FACC15; }}
+    .doc {{ position: relative; width: 1280px; background: #F4EFE6; border-radius: 10px; box-shadow: 0 28px 60px rgba(0,0,0,0.50); overflow: hidden; }}
+    .doc-top {{ background: #C82828; color: #fff; padding: 26px 54px; font-size: 32px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }}
+    .doc-top span {{ font-size: 22px; color: #F7D117; }}
     .doc-body {{ padding: 34px 58px 46px; }}
-    .row {{ border-bottom: 2px solid #CBD5E1; padding: 22px 430px 22px 0; opacity: 0; }}
+    .row {{ border-bottom: 2px solid rgba(20,20,20,0.14); padding: 22px 430px 22px 0; opacity: 0; }}
     .row:last-child {{ border-bottom: none; }}
-    .k {{ font-size: 24px; font-weight: 700; color: #64748B; margin-bottom: 8px; }}
-    .v {{ font-size: 38px; font-weight: 800; color: #0F172A; }}
-    .stamp {{ position: absolute; right: 52px; bottom: 44px; transform: rotate(-10deg); background: #FACC15; color: #0E2238; font-size: 50px; font-weight: 900; padding: 24px 42px; border-radius: 22px; border: 8px solid #0E2238; outline: 4px solid rgba(185, 28, 28, 0.85); outline-offset: -16px; box-shadow: 0 18px 34px rgba(0,0,0,0.34); opacity: 0; }}
+    .k {{ font-size: 24px; font-weight: 700; color: #4E4A42; margin-bottom: 8px; }}
+    .v {{ font-size: 38px; font-weight: 800; color: #141414; }}
+    .stamp {{ position: absolute; right: 52px; bottom: 44px; transform: rotate(-10deg); background: #F7D117; color: #141414; font-size: 50px; font-weight: 900; padding: 24px 42px; border-radius: 10px; border: 7px solid #0E2832; outline: 4px solid #C82828; outline-offset: -15px; box-shadow: 0 18px 34px rgba(0,0,0,0.38); opacity: 0; }}
   </style>
   <div id="scene-root" data-composition-id="scene" data-width="{w}" data-height="{h}" data-layout-allow-overflow>
-    <div class="ott-badge"><div class="ott-bar"></div><div class="ott-txt">THE ONE TECHIE TAMIL</div></div>
     <div class="hdr" id="hdr"><h1>{title}</h1>{sub_el}</div>
     <div class="doc" id="doc">
       <div class="doc-top"><div>{doc_header}</div><span>{doc_code}</span></div>
