@@ -2247,7 +2247,7 @@ Style: BottomCTA,{ass_font},32,&H00FFFFFF,&H00FFFFFF,&H0038BDF8,&H000F172A,-1,0,
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,0:00:00.00,{dur_str},ChannelPill,,0,0,0,,  THE ONE TECHIE TAMIL  
 Dialogue: 0,0:00:00.00,{dur_str},TopHeadline,,0,0,0,,{{\\c&HFFFFFF&}}{p1} {{\\c&H0000E6FF&}}{p2}
-Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக்கம் YouTube சேனலில் பாருங்கள் 🔥  
+Dialogue: 0,0:00:00.00,{dur_str},BottomCTA,,0,0,0,,  முழு விளக்கம் YouTube சேனலில் பாருங்கள்  
 """
 
     reel_chunks = _load_tts_chunks_or_default(reel_script.strip(), exact_mp3_dur, reel_mp3 + ".chunks.json")
@@ -7156,8 +7156,8 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         try:
             _info_ctx = dict(meta_payload.get("infographic_data") or {})
             if os.environ.get("YOUTUBE_TOKEN_JSON", "").strip():
-                from auth_youtube import get_authenticated_service
-                _yt_srv = get_authenticated_service()
+                from upload_youtube import DEFAULT_SECRETS, get_youtube_service
+                _yt_srv = get_youtube_service(DEFAULT_SECRETS)
                 _ch_res = _yt_srv.channels().list(part="contentDetails", mine=True).execute()
                 _up_pl = ((_ch_res.get("items") or [{}])[0].get("contentDetails") or {}).get("relatedPlaylists", {}).get("uploads")
                 if _up_pl:
