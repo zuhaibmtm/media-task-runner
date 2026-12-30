@@ -5587,7 +5587,7 @@ def _apply_editorial_cards_and_bumper(
                 continue
             st_b = float(ent.get("start", 0.0))
             nxt_b = float(scene_entries[idx_b + 1]["start"]) if idx_b + 1 < len(scene_entries) else float(total_dur)
-            if st_b >= 6.0 and (nxt_b - st_b) >= bumper_dur + 3.0:
+            if st_b >= 6.0 and (nxt_b - st_b) >= bumper_dur + 2.2:
                 scene_entries[idx_b]["start"] = round(st_b + bumper_dur, 2)
                 scene_entries.insert(
                     idx_b,
