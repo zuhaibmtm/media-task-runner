@@ -451,16 +451,16 @@ def call_gemini_json(topic_text: str, ref_transcript: str) -> dict:
 Your task is to turn ANY given topic (tech, business, finance, UK rules, geopolitics, AI, science, or crime) into an engaging, conversational spoken Tamil voiceover script (MINIMUM 950 to 1,300 TAMIL WORDS across 8–9 paragraphs separated by blank lines), structured infographic data, and an 8-scene cinematic photorealistic B-roll storyboard plan.
 
 STRICT STRUCTURE & PACING RULES:
-1. COLD OPEN HOOK (Paragraph 1 — First 3–4 sentences, ~60–85 words):
-   - Open the VERY FIRST SENTENCE with the most relatable, shocking, or wallet-hitting fact (put any date AFTER the fact — NEVER open the first sentence with a bare date like "டிசம்பர் 21,").
-   - State official outcomes precisely and consistently with the ending.
+1. COLD OPEN HOOK — FIRST 20 SECONDS (Paragraph 1 — First 3–4 sentences, ~55–75 words):
+   - 0–5s (Sentence 1): Open IMMEDIATELY with the shocking number or personal-impact answer teaser (e.g., "உங்க Visa...", "உங்க வீடு...", "£... மிச்சமாகுமா?"). Put any date AFTER the fact — NEVER open with a bare date like "டிசம்பர் 21,".
+   - 5–20s (Sentences 2–4): Clearly state "இது உங்களுக்கு எப்படி பாதிக்கும்" (who is affected vs safe). Accuracy is trust: NEVER say a rule is "in force" unless it is genuinely already in force.
    - NEVER start with "வணக்கம்", "ஒரு நிமிஷம் யோசிச்சு பாருங்க", "Imagine if...", or a channel introduction.
 
-2. CRISP TRANSITION (Paragraph 2 — 1 punchy casual line):
-   - Bridge into the story naturally, e.g.: "சரி, இதுக்குப் பின்னால் என்னதான் நடக்குது? வாங்க ஈஸியா பாக்கலாம்!"
+2. 20–30s SERIES SUBSCRIBE REASON & TRANSITION (Paragraph 2 — 1 punchy casual line):
+   - Bridge into the deep dive with a short series-tied subscribe reason, e.g.: "UK rules & updates Tamil-ல் வாரம் தோறும் — subscribe பண்ணிட்டு வாங்க டீடைலா பாக்கலாம்!"
 
-3. ZERO MID-ROLL INTERRUPTIONS:
-   - NEVER ask viewers to subscribe, like, share, or press the bell icon at the start or middle of the script. Maintain uninterrupted momentum from start to finish.
+3. ZERO MID-ROLL INTERRUPTIONS (Paragraphs 3–7):
+   - NEVER ask viewers to subscribe, like, share, or press the bell icon anywhere in the middle paragraphs (Paragraphs 3–7). Maintain uninterrupted momentum.
 
 4. EXPLAIN LIKE A SHARP, WITTY FRIEND (Paragraphs 3 to 7 — ~160–200 words each):
    - Tell the story chronologically with real-world impact, hidden twists, and exact numbers — **plus 2–3 natural, light sarcastic remarks or relatable everyday analogies** across the video (e.g., reacting to a rule like a normal person: "ரெண்டு நிமிஷம் லேட் ஆனா கூட நம்ம பாக்கெட்ல இருந்து £100-ஐ உருவிடுவாங்க!", "5 வருஷம் தாண்டறதுக்குள்ளயே மூச்சு வாங்குது, இதுல 10 வருஷமா?!").
@@ -502,15 +502,15 @@ STRICT RULES FOR 'scenes' (DEFAULT TO 8 DISTINCT SCENES IN EXACT SCRIPT CHRONOLO
 
 Return ONLY valid JSON with keys:
 {
-  "title": "High-CTR Bilingual Tamil + English Title (MUST include native Tamil script like 'புதிய விதி', 'யாருக்கு பாதிப்பு?', or 'தமிழில் விளக்கம்' and fit cleanly within <= 85 UTF-8 bytes so YouTube never truncates it; omit emojis if tight)",
+  "title": "Personal-Impact Bilingual Title (lead with 'உங்க Visa…', 'உங்க வீடு…', or '£…'; 1 number + 1 question; concise <= 60 chars and <= 85 UTF-8 bytes so nothing truncates; ONLY say 'in force' if genuinely in force)",
   "description": "YouTube description with Tamil summary, key takeaways, and Tamil/English hashtags",
   "tags": ["The One Techie Tamil", "Tamil Tech News", "Tamil Explainer", "... 12-18 Tamil script + Tanglish + English search tags ..."],
-  "thumbnail_left_text": "3-5 word bilingual mix of NUMBER + TAMIL + ENGLISH with trailing space (e.g. '2027 இல் உங்க Job ', '£38,700 புதிய UK Rule ', '10 வருஷம் PR Rule ')",
-  "thumbnail_right_text": "MANDATORY HIGH-CTR CLOSING WORD IN NATIVE TAMIL (தமிழ் எழுத்துகளில்) ending with '?' or '!' (e.g. 'Safe ஆ?', 'சிக்கலா?', 'மாற்றமா?', 'உண்மையா?', 'எச்சரிக்கை!', 'ஆபத்தா?'). Combined headline example: '2027 இல் உங்க Job Safe ஆ?'",
-  "thumbnail_tamil_hook": "3-4 word punchy Tamil sub-banner for the bottom red torn-paper strip (e.g. 'வெளியிடப்பட்ட அதிர்ச்சி அறிக்கை!', 'புதிய விதி அமல்!', 'யாருக்கு பெரிய பாதிப்பு?')",
+  "thumbnail_left_text": "Compact 2-3 word mobile-readable hook mixing 1 NUMBER + ENGLISH/TAMIL with trailing space (e.g. 'உங்க Visa 10 ', '£1,200 ', '60p Train ')",
+  "thumbnail_right_text": "MANDATORY 1-2 WORD CLOSING IN NATIVE TAMIL (தமிழ் எழுத்துகளில்) ending with '?' or '!' (max 3-4 words total across left+right so mobile viewers read it instantly, e.g. 'சிக்கலா?', 'சேமிப்பா?', 'மாற்றமா?')",
+  "thumbnail_tamil_hook": "2-4 word punchy Tamil sub-banner for the bottom red torn-paper strip (e.g. 'யாருக்கு பாதிப்பு?', 'புதிய விதி உண்மையா?')",
   "video_prompt": "16:9 widescreen cinematic live-action footage, photorealistic, natural daylight and crisp studio lighting, smooth camera motion, shallow depth of field, 4K realistic film look, no text, no subtitles: <Master visual summary of the topic>",
   "thumbnail_prompt": "16:9 YouTube thumbnail, ultra-sharp photorealistic studio photography, high-CTR dramatic lighting: Use my saved Unmasked Host character (realistic expressive South Asian male creator with short dark hair, modern thin-framed glasses, neat trimmed beard, NO face mask, wearing a matte-black crew-neck t-shirt with THE ONE TECHIE TAMIL chest logo) on the right <unique dynamic pose, hand gesture, and body angle matching the topic>, multi-line bold giant 3D headline text \"{thumbnail_left_text + thumbnail_right_text}\" stacked on the left mixing numbers, English and Tamil with thick black outline and glowing white and yellow colors, plus a bold red torn-paper banner at the bottom-left reading \"{thumbnail_tamil_hook}\" in crisp white/yellow Tamil text, realistic dramatic background featuring <topic-specific visual elements>, high-contrast commercial thumbnail composition.",
-  "reel_script_tamil": "Punchy 45-60 word (~35 sec) conversational spoken Tamil summary script for YouTube Shorts/Instagram Reel, ending with: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
+  "reel_script_tamil": "Punchy 45-60 word (~35 sec) standalone YouTube Shorts/Reel script: FIRST 2 SECONDS (first 5-7 words) MUST be a standalone shocking number or direct personal-impact hook ('உங்க Visa-ல 10 வருஷம் வெயிட் பண்ணனுமா?'), NEVER a soft recap; end pointing to the full video: இதன் முழு விளக்கத்தை The One Techie Tamil சேனலில் பாருங்கள், மறக்காம சப்ஸ்கிரைப் பண்ணுங்க!",
   "pinned_comment": "💬 உங்கள் கருத்து என்ன?\n\nA: <Clear Option A in Tamil + Tanglish>\nB: <Clear Option B in Tamil + Tanglish>\n\nகீழே A அல்லது B என்று கமெண்ட் பண்ணுங்க! 👇🔥",
   "content_type": "One of: crime | policy | tech | finance | geopolitics | science",
   "fact_callouts": ["FACT 1 (beat 1)", "FACT 2 (beat 2)", "FACT 3 (beat 3)", "FACT 4 (beat 4)", "FACT 5 (beat 5)", "FACT 6 (beat 6)", "FACT 7 (beat 7)", "FACT 8 (beat 8)"],
