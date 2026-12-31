@@ -350,6 +350,12 @@ class TestHyperFramesTamilCards(unittest.TestCase):
         self.assertIn("15 வருட PR விதி", clean_meta["title"])
         self.assertNotIn("15...", clean_meta["title"])
 
+        # 1b) Over-100-byte title even AFTER stripping brand suffix must trim cleanly via _trim_utf8_bytes (no IndexError!)
+        long_tamil_t = "2027 இல் AI & Tech பங்குகள் வீழ்ச்சியா? 😱 தங்கம் மற்றும் FTSE 100 பாதுகாப்பானதா? முழு விளக்கம் | The One Techie Tamil"
+        clean_long = uy.sanitize_youtube_metadata({"title": long_tamil_t, "description": "test", "tags": []})
+        self.assertLessEqual(len(clean_long["title"].encode("utf-8")), 100)
+        self.assertGreater(len(clean_long["title"]), 10)
+
         # 2) Card with specific figures (41,472 -> 25,636) and generic trigger ('படகு') MUST NOT drift to 180s Bulgaria scene
         cues = [
             {

@@ -86,7 +86,6 @@ def _trim_utf8_bytes(text: str, max_bytes: int) -> str:
         if not cl:
             continue
         sep = " | " if built_clauses and not built_clauses[-1].endswith(("!", "?")) else " "
-        cand = (built_clauses[-1] if not built_clauses else "")
         joined = (sep.join(built_clauses + [cl])).strip() if built_clauses else cl
         if len(joined.encode("utf-8")) <= max_bytes:
             built_clauses = [joined]
