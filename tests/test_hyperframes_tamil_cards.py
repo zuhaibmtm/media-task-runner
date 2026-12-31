@@ -7,7 +7,7 @@ import unittest
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PIPELINE_DIR = os.path.join(REPO_ROOT, "pipeline")
 MOTION_DIR = os.path.join(PIPELINE_DIR, "motion_templates")
-for p in (PIPELINE_DIR, MOTION_DIR):
+for p in (REPO_ROOT, PIPELINE_DIR, MOTION_DIR):
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -459,6 +459,178 @@ class TestHyperFramesTamilCards(unittest.TestCase):
         wf_path = os.path.join(REPO_ROOT, ".github", "workflows", "mobile_youtube_pipeline.yml")
         with open(wf_path, "r", encoding="utf-8") as wf_f:
             self.assertGreaterEqual(wf_f.read().count("pynacl"), 4)
+
+    def test_bumper_voice_pause_splice_music_duck_and_card_reading_hold(self):
+        import argparse
+        import json
+        import subprocess
+        import tempfile
+        import wave
+        import build_story_video as bsv
+        import imageio_ffmpeg
+        from PIL import Image
+        from src.editorial_cards import pinned_timeline, torn_paper_list
+
+        # 1) Cold-open split detector picks exact sentence pause (9.30..10.27 -> ~9.78s), never mid-clause at 11.4s
+        ao_words = [
+            (0.10, 0.55, "ஏப்ரல்"),
+            (8.60, 9.30, "நாள்."),
+            (10.27, 10.70, "John"),
+            (10.72, 11.40, "புதிய"),
+            (11.42, 12.10, "பட்ஜெட்"),
+            (18.00, 18.60, "பாக்கலாம்!"),
+        ]
+        split_t = cmp._find_cold_open_bumper_split_point(ao_words, [], 60.0)
+        self.assertGreaterEqual(split_t, 9.30)
+        self.assertLessEqual(split_t, 10.27)
+
+        # 2) End-to-end voiceover silence splice + idempotency + ASS & chunks shift
+        ff_exe = imageio_ffmpeg.get_ffmpeg_exe()
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "assets"), exist_ok=True)
+            src_bmp = os.path.join(REPO_ROOT, "assets", "news_bumper.mp4")
+            dst_bmp = os.path.join(td, "assets", "news_bumper.mp4")
+            with open(src_bmp, "rb") as rf, open(dst_bmp, "wb") as wf_b:
+                wf_b.write(rf.read())
+
+            mp3_p = os.path.join(td, "vo.mp3")
+            subprocess.run(
+                [
+                    ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-t", "30.0", "-i", "sine=frequency=440:sample_rate=24000",
+                    "-c:a", "libmp3lame", "-b:a", "128k", mp3_p,
+                ],
+                check=True,
+            )
+            with open(mp3_p + ".sha256", "w", encoding="utf-8") as sf:
+                sf.write("abc123sha")
+            with open(mp3_p + ".chunks.json", "w", encoding="utf-8") as cf:
+                json.dump([{"start": 0.0, "end": 9.3, "text": "hook"}, {"start": 10.27, "end": 30.0, "text": "body"}], cf)
+
+            ass_p = os.path.join(td, "story.ass")
+            align_p = os.path.join(td, "aligned.json")
+            sp_res = cmp._splice_bumper_silence_into_voiceover(
+                mp3_path=mp3_p,
+                script_tamil="ஏப்ரல் நாள். John புதிய பட்ஜெட் பாக்கலாம்!",
+                aligned_words=ao_words,
+                story_ass_path=ass_p,
+                align_cache_path=align_p,
+                speech_delay=0.20,
+                voice_dur=30.0,
+                root_dir=td,
+                ffmpeg_bin=ff_exe,
+            )
+            self.assertTrue(sp_res["spliced"])
+            b_dur = sp_res["bumper_dur"]
+            self.assertGreaterEqual(b_dur, 3.0)
+            self.assertAlmostEqual(sp_res["voice_dur"], 30.0 + b_dur, places=2)
+            # Post-bumper word ('John' at 10.27) shifted forward by +b_dur
+            john_entry = next(w for w in sp_res["aligned_words"] if w[2] == "John")
+            self.assertAlmostEqual(john_entry[0], 10.27 + b_dur, places=2)
+            # Decode spliced gap [split_t + 0.4 .. split_t + b_dur - 0.4] and verify true silence!
+            chk_wav = os.path.join(td, "gap.wav")
+            subprocess.run(
+                [
+                    ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+                    "-ss", f"{split_t + 0.4:.2f}", "-t", f"{max(0.5, b_dur - 0.8):.2f}",
+                    "-i", mp3_p, "-ar", "16000", "-ac", "1", chk_wav,
+                ],
+                check=True,
+            )
+            with wave.open(chk_wav, "rb") as wf_chk:
+                raw_pcm = wf_chk.readframes(wf_chk.getnframes())
+            import numpy as _np
+            samples = _np.frombuffer(raw_pcm, dtype=_np.int16).astype(_np.float32) / 32768.0
+            rms_gap = float(_np.sqrt(_np.mean(samples * samples))) if len(samples) else 0.0
+            self.assertLess(rms_gap, 0.005, "Host voiceover must be completely silent during news_bumper!")
+
+            # Idempotent second call does NOT splice again
+            sp_res2 = cmp._splice_bumper_silence_into_voiceover(
+                mp3_path=mp3_p,
+                script_tamil="ஏப்ரல் நாள். John புதிய பட்ஜெட் பாக்கலாம்!",
+                aligned_words=sp_res["aligned_words"],
+                story_ass_path=ass_p,
+                align_cache_path=align_p,
+                speech_delay=0.20,
+                voice_dur=sp_res["voice_dur"],
+                root_dir=td,
+                ffmpeg_bin=ff_exe,
+            )
+            self.assertTrue(sp_res2["spliced"])
+            self.assertEqual(sp_res2["voice_dur"], sp_res["voice_dur"])
+
+            # 3) Compositor mixes news_bumper audio, ducks BGM, skips whoosh/boom on bumper, and honors media_offset
+            scenes_bsv = [
+                {"start": 0.0, "kind": "host_studio", "video": dst_bmp},
+                {"start": 9.98, "kind": "news_bumper", "video": dst_bmp, "show_stamp": False},
+                {"start": 14.01, "kind": "host_studio", "video": dst_bmp, "is_lipsync": True, "media_offset": 1.5},
+            ]
+            ctx = bsv._build_scene_context(scenes_bsv, {}, ff_exe, 320, 180)
+            self.assertEqual(len(ctx["disclaimer_audio_sources"]), 1)
+            self.assertAlmostEqual(ctx["disclaimer_audio_sources"][0][0], 9.98, places=2)
+            dummy_args = argparse.Namespace(
+                audio=mp3_p, music=mp3_p, music_vol=0.11, bgm_dip_at=-1.0,
+                whoosh="", pop="", sfx_vol=0.2, no_sfx=True, ass="", preset="ultrafast", crf=24, out="out.mp4",
+            )
+            mix_cmd = " ".join(
+                bsv._build_ffmpeg_mix_cmd(
+                    ff_exe, ["-i", dst_bmp], dummy_args, 0.2, ctx["disclaimer_audio_sources"],
+                    False, "", [], True, scenes_bsv, ctx["starts"],
+                )
+            )
+            self.assertIn("between(t,9.86,", mix_cmd)
+            self.assertIn("volume=0.92", mix_cmd)
+
+            # Linear 1:1 frame indexing on explainer_card & media_offset on is_lipsync host
+            f_seq = [Image.new("RGB", (64, 36), (i * 10, 0, 0)) for i in range(25)]
+            fr_host = bsv.studio_host_frame(f_seq, 5.0, "studio_wide", 0.5, 64, 36, fps=10, elapsed=0.2, is_lipsync=True, media_offset=1.0)
+            # (0.2 + 1.0) * 10 = frame 12 -> R == 120
+            self.assertEqual(fr_host.getpixel((32, 18))[0], 120)
+
+        # 4) Dynamic card durations (6.5s-9.0s), slot expansion with lip-sync offset, intro guard & word-stream hold
+        self.assertGreaterEqual(cmp._compute_tamil_card_duration("tamil_checklist_pills", {"items": ["a", "b", "c"]}), 7.5)
+        self.assertGreaterEqual(cmp._compute_editorial_card_duration("list", {"items": ["a", "b", "c"]}), 8.0)
+        self.assertGreaterEqual(cmp._compute_editorial_card_duration("timeline", {"cards": [{}, {}, {}]}), 8.2)
+
+        # Repeated number '20000' in intro is skipped when min_time=26.0, locking onto actual body mention at 72.0s!
+        cue_isa = {"kind": "list", "trigger_word": "ISA", "items": ["Maximize *ISA* allowance", "Before *March* deadline"]}
+        words_intro_trap = [
+            (4.0, 4.5, "20,000"),
+            (18.0, 18.4, "ISA"),
+            (72.0, 72.5, "ISA"),
+            (74.0, 74.5, "March"),
+        ]
+        t_guarded = cmp._find_spoken_time_for_editorial_cue(cue_isa, words_intro_trap, 0.2, min_time=26.0)
+        self.assertAlmostEqual(t_guarded, 72.2, places=2)
+
+        # Slot expansion pushes overlapping is_lipsync host cut cleanly and sets media_offset so mouth sync stays exact
+        entries_exp = [
+            {"start": 30.0, "video": "broll_1.mp4"},
+            {"start": 34.0, "kind": "host_studio", "is_lipsync": True, "video": "output/lipsync_clips/seg_003.mp4"},
+            {"start": 40.0, "video": "broll_2.mp4"},
+        ]
+        act_dur = cmp._expand_scene_slot_for_card(entries_exp, 0, 8.0, 90.0)
+        self.assertAlmostEqual(act_dur, 8.0, places=2)
+        self.assertAlmostEqual(entries_exp[1]["start"], 38.0, places=2)
+        self.assertAlmostEqual(entries_exp[1]["media_offset"], 4.0, places=2)
+
+        # Word-stream list card compresses late reveals so final bullet still gets >= 3.4s static reading hold
+        late_words = [
+            {"word": "alpha", "start": 0.5},
+            {"word": "beta", "start": 3.8},
+            {"word": "gamma", "start": 7.6},
+        ]
+        list_clip = torn_paper_list(
+            tag="KEY PLAN",
+            title="READABILITY CHECK",
+            items=["First *alpha* point", "Second *beta* point", "Third *gamma* point"],
+            timestamps=late_words,
+            duration=8.0,
+        )
+        # By t=4.6s (3.4s BEFORE end of 8.0s clip), all 3 items have completely finished animating and remain static!
+        f_hold_start = list_clip.get_frame(4.65)
+        f_hold_end = list_clip.get_frame(7.85)
+        self.assertLess(float(_np.abs(f_hold_end.astype(_np.int16) - f_hold_start.astype(_np.int16)).mean()), 0.05)
 
 
 if __name__ == "__main__":

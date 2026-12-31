@@ -560,6 +560,7 @@ def torn_paper_list(
     size: Tuple[int, int] = (1920, 1080),
     pip_clip: Any = None,
     tilt: float = -1.0,
+    min_hold_sec: float = 3.4,
 ):
     """Reveal numbered editorial points one by one with a left-to-right yellow highlighter wipe (#F7D117).
 
@@ -592,8 +593,20 @@ def torn_paper_list(
             clean_items.append(_split_highlight_segments(s))
 
     n_items = len(clean_items)
+    is_explicit_floats = bool(timestamps) and all(isinstance(x, (int, float)) for x in timestamps)
     trig_times = normalize_timestamps(timestamps, n_items, items=raw_strings)
-    total_dur = float(duration) if duration is not None else max(3.6, (trig_times[-1] if trig_times else 1.0) + 1.8)
+    total_dur = float(duration) if duration is not None else max(6.8, (trig_times[-1] if trig_times else 1.0) + 3.6)
+    # Ensure spoken word-stream timestamps never push the last bullet so late that viewers can't read the full list
+    if trig_times and not is_explicit_floats and total_dur >= 5.5:
+        max_last_t = max(0.85, total_dur - float(min_hold_sec) - 0.48)
+        if trig_times[-1] > max_last_t:
+            t0_first = min(0.32, trig_times[0])
+            span_old = max(0.01, trig_times[-1] - trig_times[0])
+            span_new = max(0.35, max_last_t - t0_first)
+            trig_times = [
+                round(t0_first + ((t_v - trig_times[0]) / span_old) * span_new, 3)
+                for t_v in trig_times
+            ]
 
     bg_arr = make_blueprint_grid_array(size=size, grid_px=48)
 
@@ -769,7 +782,7 @@ def counter_card(
     prefix: str = "",
     suffix: str = "",
     draw_circle: bool = True,
-    duration: float = 4.2,
+    duration: float = 6.4,
     subtitle: str = "",
     source: str = "",
     before_tag: Optional[str] = None,
@@ -827,7 +840,7 @@ def counter_card(
         left_card_rot = lcard
 
     roll_start = 0.25
-    roll_dur = min(1.55, total_dur * 0.44)
+    roll_dur = min(1.55, total_dur * 0.34)
     circle_start = roll_start + roll_dur * 0.88
     circle_dur = 0.62
 
@@ -992,14 +1005,26 @@ def pinned_timeline(
     fps: int = 25,
     size: Tuple[int, int] = (1920, 1080),
     pip_clip: Any = None,
+    min_hold_sec: float = 3.8,
 ):
     """Drop tilted cream torn-paper cards pinned with red dots and connect them sequentially with a curved red string."""
     w, h = int(size[0]), int(size[1])
     parsed = [_parse_timeline_card(c, i) for i, c in enumerate(cards)]
     n_cards = len(parsed)
     raw_labels = [f"{c['title']} {c['body']}".strip() for c in parsed]
-    trig_times = normalize_timestamps(timestamps, n_cards, items=raw_labels, default_start=0.25, default_step=1.15)
-    total_dur = float(duration) if duration is not None else max(3.8, (trig_times[-1] if trig_times else 1.0) + 1.8)
+    is_explicit_floats = bool(timestamps) and all(isinstance(x, (int, float)) for x in timestamps)
+    trig_times = normalize_timestamps(timestamps, n_cards, items=raw_labels, default_start=0.25, default_step=0.95)
+    total_dur = float(duration) if duration is not None else max(7.6, (trig_times[-1] if trig_times else 1.0) + 4.0)
+    if trig_times and not is_explicit_floats and total_dur >= 6.0:
+        max_last_t = max(0.95, total_dur - float(min_hold_sec) - 0.50)
+        if trig_times[-1] > max_last_t:
+            t0_first = min(0.30, trig_times[0])
+            span_old = max(0.01, trig_times[-1] - trig_times[0])
+            span_new = max(0.40, max_last_t - t0_first)
+            trig_times = [
+                round(t0_first + ((t_v - trig_times[0]) / span_old) * span_new, 3)
+                for t_v in trig_times
+            ]
 
     bg_arr = make_blueprint_grid_array(size=size, grid_px=48)
 

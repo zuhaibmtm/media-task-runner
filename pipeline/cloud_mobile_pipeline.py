@@ -3769,6 +3769,24 @@ def _tamil_card_fallback_tokens(cue: dict) -> tuple:
     return nums, kws
 
 
+def _compute_tamil_card_duration(style: str, cue: dict) -> float:
+    """Compute comfortable bilingual viewer reading duration (6.8s–8.8s) based on Tamil card density."""
+    if not isinstance(cue, dict):
+        return 7.2
+    if style == "tamil_bar_compare":
+        return 6.8
+    if style == "tamil_comparison_cards":
+        cards = cue.get("cards") if isinstance(cue.get("cards"), list) and cue.get("cards") else [cue]
+        return 8.0 if len(cards[:2]) >= 2 else 7.2
+    if style == "tamil_checklist_pills":
+        n_it = len([x for x in (cue.get("items") or []) if str(x).strip()][:4])
+        return 8.4 if n_it >= 4 else 7.8
+    if style == "tamil_document_stamp":
+        n_f = len([f for f in (cue.get("fields") or []) if isinstance(f, dict) and str(f.get("value") or "").strip()][:4])
+        return 8.8 if n_f >= 4 else 8.2
+    return 7.2
+
+
 def _find_synced_tamil_card_cue(
     aligned_words: list,
     speech_delay: float,
@@ -3776,11 +3794,12 @@ def _find_synced_tamil_card_cue(
     win_hi: float,
     used_indices: set,
     tamil_cues: list = None,
-    card_dur: float = 5.2,
+    card_dur: float = None,
 ) -> tuple:
     """Strictly match an unused Gemini tamil_card_cues item to its exact spoken word inside [win_lo, win_hi],
     with dynamic card-content fallback if polish/fact-check rewrote trigger_word."""
-    if not tamil_cues or not aligned_words or (win_hi - win_lo) < card_dur + 0.5:
+    min_req_dur = float(card_dur) if card_dur is not None else 6.8
+    if not tamil_cues or not aligned_words or (win_hi - win_lo) < min_req_dur + 0.5:
         return None
     all_spoken = [str(w or "").lower().strip(".,!?\"'()[]") for _, _, w in aligned_words]
     all_spoken_nums = {
@@ -3794,6 +3813,9 @@ def _find_synced_tamil_card_cue(
         style = str(cue.get("style") or "").strip()
         trig = str(cue.get("trigger_word") or "").strip().lower().strip(".,!?\"'()[]")
         if not trig or not _is_valid_tamil_card(style, cue):
+            continue
+        eff_dur = float(card_dur) if card_dur is not None else _compute_tamil_card_duration(style, cue)
+        if (win_hi - win_lo) < eff_dur + 0.5:
             continue
 
         # Anti-drift guard: if trigger_word is a generic non-numeric noun (e.g. 'படகு' / 'வருகை'),
@@ -3816,8 +3838,8 @@ def _find_synced_tamil_card_cue(
                 w_digits = re.sub(r"[^\d.]", "", w_clean).strip(".")
                 # Direct match on a specific spoken card figure inside this window
                 if spoken_specific_nums and w_digits in spoken_specific_nums:
-                    clamped_t = round(max(win_lo, min(win_hi - card_dur, wt - 0.12)), 2)
-                    return (clamped_t, style, dict(cue), ci, card_dur)
+                    clamped_t = round(max(win_lo, min(win_hi - eff_dur, wt - 0.12)), 2)
+                    return (clamped_t, style, dict(cue), ci, eff_dur)
                 if w_clean and (trig in w_clean or w_clean in trig):
                     if spoken_specific_nums and not trig_has_digit:
                         # Verify at least one of the card's specific figures is spoken nearby (+-22s)
@@ -3828,8 +3850,8 @@ def _find_synced_tamil_card_cue(
                         )
                         if not near_ok:
                             continue
-                    clamped_t = round(max(win_lo, min(win_hi - card_dur, wt - 0.12)), 2)
-                    return (clamped_t, style, dict(cue), ci, card_dur)
+                    clamped_t = round(max(win_lo, min(win_hi - eff_dur, wt - 0.12)), 2)
+                    return (clamped_t, style, dict(cue), ci, eff_dur)
 
         # Only fall back to the card's own numbers/keywords if trigger_word doesn't appear anywhere in the audio
         trig_exists_anywhere = any(w_c and (trig in w_c or w_c in trig) for w_c in all_spoken)
@@ -3843,8 +3865,8 @@ def _find_synced_tamil_card_cue(
                     if (w_num and w_num in fb_nums) or (
                         len(w_clean) >= 4 and any(kw in w_clean or w_clean in kw for kw in fb_kws)
                     ):
-                        clamped_t = round(max(win_lo, min(win_hi - card_dur, wt - 0.12)), 2)
-                        return (clamped_t, style, dict(cue), ci, card_dur)
+                        clamped_t = round(max(win_lo, min(win_hi - eff_dur, wt - 0.12)), 2)
+                        return (clamped_t, style, dict(cue), ci, eff_dur)
     return None
 
 
@@ -5437,13 +5459,24 @@ def _extract_editorial_card_cues_from_script(script_tamil: str, api_key: str) ->
     return []
 
 
-def _find_spoken_time_for_editorial_cue(cue: dict, aligned_words: list, speech_delay: float) -> float:
+def _find_spoken_time_for_editorial_cue(
+    cue: dict,
+    aligned_words: list,
+    speech_delay: float,
+    min_time: float = 0.0,
+) -> float:
     """Find the exact spoken timestamp (seconds) in `aligned_words` for an `editorial_card_cues` item."""
     if not aligned_words or not isinstance(cue, dict):
         return -1.0
     trig = str(cue.get("trigger_word") or "").strip().lower().strip(".,!?\"'()[]")
     trig_digits = re.sub(r"[^\d.]", "", trig).strip(".")
-    # Gather specific numbers on the cue as high-precision anchors
+    # Count digit frequencies across script so repeated headline numbers (e.g. '20,000') don't misfire in intro
+    num_freq: dict = {}
+    for _s0, _e0, w0 in aligned_words:
+        d0 = re.sub(r"[^\d.]", "", str(w0 or "")).strip(".")
+        if len(re.sub(r"[^\d]", "", d0)) >= 2:
+            num_freq[d0] = num_freq.get(d0, 0) + 1
+
     cue_nums = []
     for v in (cue.get("end_val"), cue.get("start_val"), cue.get("before_value"), cue.get("subtitle")):
         for rn in re.findall(r"\d[\d,]*(?:\.\d+)?", str(v or "")):
@@ -5452,19 +5485,367 @@ def _find_spoken_time_for_editorial_cue(cue: dict, aligned_words: list, speech_d
                 cue_nums.append(cn)
     for st, _en, w in aligned_words:
         wt = float(st) + speech_delay
+        if wt < min_time:
+            continue
         w_clean = str(w or "").lower().strip(".,!?\"'()[]")
         w_digits = re.sub(r"[^\d.]", "", w_clean).strip(".")
-        if trig_digits and len(trig_digits) >= 2 and w_digits == trig_digits:
+        if trig_digits and len(trig_digits) >= 2 and w_digits == trig_digits and num_freq.get(trig_digits, 1) <= 3:
             return wt
-        if trig and len(trig) >= 3 and w_clean and (trig in w_clean or w_clean in trig):
+        if trig and len(trig) >= 3 and not trig.isdigit() and w_clean and (trig in w_clean or w_clean in trig):
+            return wt
+    # Secondary match on distinctive English keywords inside list items / timeline titles
+    item_kws = []
+    for it_raw in list(cue.get("items") or []) + [
+        f"{c.get('title', '')} {c.get('body', '')}" for c in (cue.get("cards") or []) if isinstance(c, dict)
+    ]:
+        for kw_tok in re.findall(r"[A-Za-z]{4,}", str(it_raw or "")):
+            kl = kw_tok.lower()
+            if kl not in {"with", "from", "that", "this", "into", "over", "under", "year", "years", "rule", "rules", "plan"} and kl not in item_kws:
+                item_kws.append(kl)
+    for st, _en, w in aligned_words:
+        wt = float(st) + speech_delay
+        if wt < min_time:
+            continue
+        w_clean = re.sub(r"[^a-z]", "", str(w or "").lower())
+        if len(w_clean) >= 4 and w_clean in item_kws:
             return wt
     if cue_nums:
+        rare_nums = [n for n in cue_nums if num_freq.get(n, 1) <= 3] or cue_nums
         for st, _en, w in aligned_words:
             wt = float(st) + speech_delay
+            if wt < min_time:
+                continue
             w_digits = re.sub(r"[^\d.]", "", str(w or "")).strip(".")
-            if w_digits in cue_nums:
+            if w_digits in rare_nums:
                 return wt
     return -1.0
+
+
+def _compute_editorial_card_duration(kind: str, cue: dict = None, item_count: int = 3) -> float:
+    """Compute generous viewer reading duration (6.5s–9.0s) so every bullet/card has >= 3.6s post-reveal hold."""
+    if kind == "counter":
+        has_before = bool(isinstance(cue, dict) and str(cue.get("before_value") or "").strip())
+        return 7.2 if has_before else 6.5
+    if kind == "list":
+        n = len([x for x in ((cue or {}).get("items") or []) if str(x).strip()]) if isinstance(cue, dict) else item_count
+        if n <= 2:
+            return 7.4
+        if n == 3:
+            return 8.2
+        return 8.8
+    if kind == "timeline":
+        n = len([x for x in ((cue or {}).get("cards") or []) if x]) if isinstance(cue, dict) else item_count
+        return 9.0 if n >= 4 else 8.4
+    return 7.6
+
+
+def _expand_scene_slot_for_card(
+    scene_entries: list,
+    slot_idx: int,
+    target_dur: float,
+    total_dur: float,
+) -> float:
+    """Extend `scene_entries[slot_idx]` to `target_dur` seconds without breaking lip-sync audio alignment."""
+    if slot_idx < 0 or slot_idx >= len(scene_entries):
+        return target_dur
+    slot_st = float(scene_entries[slot_idx].get("start", 0.0))
+    max_end = max(slot_st + 3.8, float(total_dur) - 10.0)
+    desired_end = round(min(max_end, slot_st + float(target_dur)), 2)
+
+    k = slot_idx + 1
+    while k < len(scene_entries):
+        ent_k = scene_entries[k]
+        k_st = float(ent_k.get("start", total_dur))
+        if k_st >= desired_end - 0.05:
+            break
+        v_k = str(ent_k.get("video") or "").lower()
+        # Stop before another rendered motion card or bumper
+        if ent_k.get("kind") in ("news_bumper", "explainer_card") or "news_bumper" in v_k or "cloud_motion_clips" in v_k:
+            desired_end = round(max(slot_st + 3.8, k_st), 2)
+            break
+        k_end = float(scene_entries[k + 1].get("start", total_dur)) if (k + 1 < len(scene_entries)) else float(total_dur)
+        rem_after = k_end - desired_end
+        if rem_after < 1.6 and not ent_k.get("is_lipsync"):
+            # Swallow tiny non-lipsync micro-cut completely so the card holds undisturbed
+            scene_entries.pop(k)
+            continue
+        if rem_after < 0.8 and ent_k.get("is_lipsync"):
+            # Swallow completely covered lip-sync tail rather than leaving a 0.3s flash cut
+            scene_entries.pop(k)
+            continue
+        shift = round(desired_end - k_st, 3)
+        ent_k["start"] = round(desired_end, 2)
+        if ent_k.get("is_lipsync") and shift > 0.01:
+            ent_k["media_offset"] = round(float(ent_k.get("media_offset", 0.0) or 0.0) + shift, 3)
+        break
+
+    actual_end = float(scene_entries[slot_idx + 1].get("start", total_dur)) if (slot_idx + 1 < len(scene_entries)) else float(total_dur)
+    return round(max(3.8, actual_end - slot_st), 2)
+
+
+def _find_cold_open_bumper_split_point(
+    aligned_words: list,
+    tts_chunks: list,
+    voice_dur: float,
+) -> float:
+    """Locate the cleanest sentence-ending silence pause after the cold-open hook (6.0s–16.0s raw VO time)."""
+    if voice_dur < 24.0:
+        return -1.0
+    hi_bound = min(16.5, max(12.5, voice_dur * 0.36))
+    lo_bound = 5.8
+
+    best_t = -1.0
+    best_score = -1e9
+
+    if aligned_words and len(aligned_words) >= 6:
+        for i in range(len(aligned_words) - 1):
+            st_i, en_i, w_i = aligned_words[i]
+            st_nxt, _en_nxt, _w_nxt = aligned_words[i + 1]
+            en_f = float(en_i)
+            nxt_f = float(st_nxt)
+            if not (lo_bound <= en_f <= hi_bound):
+                continue
+            gap = max(0.0, nxt_f - en_f)
+            w_str = str(w_i or "").strip()
+            has_sent_end = w_str.endswith((".", "?", "!", "।"))
+            has_clause_end = w_str.endswith((",", ";", ":", "—", "–"))
+            # Require either an explicit sentence end or a genuine acoustic breath/pause (>= 0.16s)
+            if not has_sent_end and gap < 0.16:
+                continue
+            eff_gap = min(1.35, gap)
+            mid_t = 0.5 * (en_f + min(en_f + 1.4, nxt_f))
+            score = (eff_gap * 3.2) + (3.8 if has_sent_end else (0.5 if has_clause_end else 0.0)) - 0.14 * abs(mid_t - 10.0)
+            if score > best_score:
+                best_score = score
+                best_t = round(mid_t, 3)
+
+    if best_t < 0.0 and tts_chunks:
+        for ch in tts_chunks:
+            ch_end = float(ch.get("end", 0.0) or 0.0)
+            if lo_bound <= ch_end <= hi_bound:
+                cand_t = round(ch_end, 3)
+                sc = -abs(cand_t - 10.0)
+                if sc > best_score:
+                    best_score = sc
+                    best_t = cand_t
+
+    return best_t
+
+
+def _measure_bumper_duration(root_dir: str, default_dur: float = 3.0) -> tuple:
+    """Ensure `assets/news_bumper.mp4` exists and return `(bumper_rel, bumper_abs, bumper_dur)`."""
+    bumper_rel = "assets/news_bumper.mp4"
+    bumper_abs = os.path.join(root_dir, bumper_rel)
+    if not os.path.isfile(bumper_abs):
+        try:
+            if root_dir not in sys.path:
+                sys.path.insert(0, root_dir)
+            from src.make_bumper import render_news_bumper
+            render_news_bumper(output_path=bumper_abs, duration=default_dur, fps=25)
+        except Exception as _be:
+            print(f"Note: Could not auto-render {bumper_rel}: {_be}")
+    if not os.path.isfile(bumper_abs):
+        return bumper_rel, bumper_abs, 0.0
+    b_dur = default_dur
+    try:
+        from build_story_video import get_audio_duration
+        import imageio_ffmpeg
+        b_dur = round(float(get_audio_duration(imageio_ffmpeg.get_ffmpeg_exe(), bumper_abs)), 2)
+    except Exception:
+        try:
+            from moviepy import VideoFileClip
+            with VideoFileClip(bumper_abs) as _bvc:
+                if getattr(_bvc, "duration", 0.0):
+                    b_dur = round(float(_bvc.duration), 2)
+        except Exception:
+            b_dur = default_dur
+    return bumper_rel, bumper_abs, (b_dur if b_dur >= 1.5 else default_dur)
+
+
+def _splice_bumper_silence_into_voiceover(
+    mp3_path: str,
+    script_tamil: str,
+    aligned_words: list,
+    story_ass_path: str,
+    align_cache_path: str,
+    speech_delay: float,
+    voice_dur: float,
+    root_dir: str,
+    ffmpeg_bin: str,
+) -> dict:
+    """Pause the host's voiceover at the cold-open sentence boundary by splicing `bumper_dur` of silence,
+    shifting post-bumper word/chunk/ASS timestamps so `news_bumper.mp4` plays cleanly with its music."""
+    info = {
+        "spliced": False,
+        "bumper_rel": "assets/news_bumper.mp4",
+        "bumper_start": -1.0,
+        "bumper_dur": 0.0,
+        "voice_dur": voice_dur,
+        "aligned_words": aligned_words,
+    }
+    if not mp3_path or not os.path.isfile(mp3_path) or voice_dur < 24.0:
+        return info
+
+    bumper_rel, bumper_abs, bumper_dur = _measure_bumper_duration(root_dir)
+    if bumper_dur <= 0.0 or not os.path.isfile(bumper_abs):
+        return info
+
+    sha_path = mp3_path + ".sha256"
+    cur_sha = ""
+    if os.path.isfile(sha_path):
+        try:
+            with open(sha_path, encoding="utf-8") as _shf:
+                cur_sha = _shf.read().strip()
+        except Exception:
+            cur_sha = ""
+
+    meta_sidecar = mp3_path + ".bumper.json"
+    if os.path.isfile(meta_sidecar):
+        try:
+            with open(meta_sidecar, encoding="utf-8") as _msf:
+                prev = json.load(_msf)
+            if prev.get("spliced") and (not cur_sha or prev.get("script_sha256") == cur_sha):
+                info["spliced"] = True
+                info["bumper_rel"] = prev.get("bumper_rel", bumper_rel)
+                info["bumper_start"] = float(prev["bumper_start"])
+                info["bumper_dur"] = float(prev["bumper_dur"])
+                print(
+                    f"[✓] Reusing voice-paused news bumper slot at {info['bumper_start']:.2f}s "
+                    f"({info['bumper_dur']:.2f}s silence already spliced)"
+                )
+                return info
+        except Exception:
+            pass
+
+    chunks_path = mp3_path + ".chunks.json"
+    tts_chunks = _load_tts_chunks_or_default(script_tamil, voice_dur, chunks_path)
+    t_split_vo = _find_cold_open_bumper_split_point(aligned_words or [], tts_chunks, voice_dur)
+    if t_split_vo < 5.0:
+        return info
+
+    tmp_mp3 = mp3_path + ".bumper_tmp.mp3"
+    fade_st = max(0.0, t_split_vo - 0.018)
+    filt = (
+        f"[0:a]atrim=0:{t_split_vo:.3f},afade=t=out:st={fade_st:.3f}:d=0.018,asetpts=PTS-STARTPTS[a0];"
+        f"anullsrc=r=24000:cl=mono,atrim=0:{bumper_dur:.3f},asetpts=PTS-STARTPTS[asil];"
+        f"[0:a]atrim=start={t_split_vo:.3f},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.018[a1];"
+        f"[a0][asil][a1]concat=n=3:v=0:a=1[aout]"
+    )
+    try:
+        subprocess.run(
+            [
+                ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+                "-i", mp3_path,
+                "-filter_complex", filt,
+                "-map", "[aout]",
+                "-c:a", "libmp3lame", "-b:a", "192k",
+                tmp_mp3,
+            ],
+            check=True,
+        )
+        os.replace(tmp_mp3, mp3_path)
+    except Exception as _sp_err:
+        print(f"Note: Voiceover bumper silence splice skipped ({_sp_err})")
+        if os.path.exists(tmp_mp3):
+            try:
+                os.remove(tmp_mp3)
+            except OSError:
+                pass
+        return info
+
+    new_voice_dur = round(voice_dur + bumper_dur, 3)
+    shifted_words = []
+    for st_w, en_w, txt_w in (aligned_words or []):
+        st_f, en_f = float(st_w), float(en_w)
+        if st_f >= t_split_vo - 0.02:
+            shifted_words.append([round(st_f + bumper_dur, 3), round(en_f + bumper_dur, 3), txt_w])
+        else:
+            shifted_words.append([round(min(st_f, t_split_vo), 3), round(min(en_f, t_split_vo), 3), txt_w])
+
+    if os.path.isfile(chunks_path):
+        try:
+            with open(chunks_path, encoding="utf-8") as _chf:
+                raw_ch = json.load(_chf)
+            if isinstance(raw_ch, list):
+                for ch in raw_ch:
+                    if isinstance(ch, dict):
+                        cs = float(ch.get("start", 0.0) or 0.0)
+                        ce = float(ch.get("end", 0.0) or 0.0)
+                        if cs >= t_split_vo - 0.02:
+                            ch["start"] = round(cs + bumper_dur, 3)
+                            ch["end"] = round(ce + bumper_dur, 3)
+                        elif ce > t_split_vo:
+                            ch["end"] = round(ce + bumper_dur, 3)
+                with open(chunks_path, "w", encoding="utf-8") as cf:
+                    json.dump(raw_ch, cf, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    t_bumper_abs = round(t_split_vo + speech_delay, 2)
+    if shifted_words and story_ass_path:
+        try:
+            ass_font = "Nirmala UI" if sys.platform == "win32" else "Noto Sans Tamil UI"
+            ass_header = (
+                "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
+                "[V4+ Styles]\n"
+                "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                f"Style: YouTubeSub,{ass_font},54,&H00FFFFFF,&H0000E6FF,&H00080C16,&H90000000,-1,0,0,0,100,100,0,0,1,5.0,2.0,2,80,80,60,1\n\n"
+                "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            )
+            dlg = _aligned_words_to_ass_dialogues(
+                shifted_words,
+                style_name="YouTubeSub",
+                max_words_per_group=6,
+                max_chars_per_group=52,
+                lead_in_sec=0.05,
+                min_words_per_group=3,
+                min_group_sec=0.9,
+            )
+            if speech_delay > 0.005:
+                dlg = _shift_ass_dialogue_lines(dlg, speech_delay)
+            with open(story_ass_path, "w", encoding="utf-8") as af:
+                af.write(ass_header + "\n".join(dlg) + "\n")
+            _suppress_ass_subtitles_in_window(story_ass_path, t_bumper_abs, t_bumper_abs + bumper_dur)
+        except Exception as _ass_err:
+            print(f"Note: ASS regenerate after bumper splice note ({_ass_err})")
+
+    if shifted_words and align_cache_path:
+        try:
+            import hashlib as _hl_b
+            new_sig = _hl_b.sha256(f"{script_tamil}|{new_voice_dur:.2f}|{speech_delay:.2f}".encode("utf-8")).hexdigest()[:16]
+            with open(align_cache_path, "w", encoding="utf-8") as acf:
+                json.dump({"hash": new_sig, "words": shifted_words}, acf, ensure_ascii=False)
+        except Exception:
+            pass
+
+    sidecar_payload = {
+        "spliced": True,
+        "script_sha256": cur_sha,
+        "split_vo_sec": t_split_vo,
+        "bumper_rel": bumper_rel,
+        "bumper_start": t_bumper_abs,
+        "bumper_dur": bumper_dur,
+    }
+    try:
+        with open(meta_sidecar, "w", encoding="utf-8") as sf:
+            json.dump(sidecar_payload, sf, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+    print(
+        f"[✓] Paused host voiceover at {t_bumper_abs:.2f}s and spliced {bumper_dur:.2f}s silence for news_bumper.mp4 music"
+    )
+    info.update(
+        {
+            "spliced": True,
+            "bumper_rel": bumper_rel,
+            "bumper_start": t_bumper_abs,
+            "bumper_dur": bumper_dur,
+            "voice_dur": new_voice_dur,
+            "aligned_words": shifted_words,
+        }
+    )
+    return info
 
 
 def _suppress_ass_subtitles_in_window(ass_path: str, win_start: float, win_end: float) -> int:
@@ -5565,53 +5946,65 @@ def _apply_editorial_cards_and_bumper(
         print(f"Note: Editorial cards/bumper pass skipped ({_imp_err})")
         return stats
 
-    # 1) Insert 3.0s newsroom intro bumper right at the first story B-roll transition after the cold-open hook
+    # 1) Insert newsroom intro bumper (if not already inserted upstream with a voiceover pause!)
+    existing_bumper = next(
+        (e for e in scene_entries if e.get("kind") == "news_bumper" or "news_bumper" in str(e.get("video") or "")),
+        None,
+    )
     bumper_rel = "assets/news_bumper.mp4"
     bumper_abs = os.path.join(root_dir, bumper_rel)
-    if not os.path.isfile(bumper_abs):
-        try:
-            render_news_bumper(output_path=bumper_abs, duration=3.0, fps=25)
-        except Exception as _be:
-            print(f"Note: Could not auto-render {bumper_rel}: {_be}")
+    if existing_bumper is not None:
+        stats["bumper_inserted"] = True
+        stats["bumper_start"] = round(float(existing_bumper.get("start", 0.0)), 2)
+    else:
+        if not os.path.isfile(bumper_abs):
+            try:
+                render_news_bumper(output_path=bumper_abs, duration=3.0, fps=25)
+            except Exception as _be:
+                print(f"Note: Could not auto-render {bumper_rel}: {_be}")
 
-    if os.path.isfile(bumper_abs):
-        bumper_dur = 3.0
-        try:
-            with VideoFileClip(bumper_abs) as _bvc:
-                if getattr(_bvc, "duration", 0.0) and float(_bvc.duration) >= 1.5:
-                    bumper_dur = round(float(_bvc.duration), 2)
-        except Exception:
+        if os.path.isfile(bumper_abs):
             bumper_dur = 3.0
-        for idx_b, ent in enumerate(scene_entries):
-            if ent.get("is_host"):
-                continue
-            st_b = float(ent.get("start", 0.0))
-            nxt_b = float(scene_entries[idx_b + 1]["start"]) if idx_b + 1 < len(scene_entries) else float(total_dur)
-            if st_b >= 6.0 and (nxt_b - st_b) >= bumper_dur + 2.2:
-                scene_entries[idx_b]["start"] = round(st_b + bumper_dur, 2)
-                scene_entries.insert(
-                    idx_b,
-                    {
-                        "start": round(st_b, 2),
-                        "video": bumper_rel,
-                        "crop_mode": "wide",
-                        "show_stamp": False,
-                    },
-                )
-                stats["bumper_inserted"] = True
-                stats["bumper_start"] = round(st_b, 2)
-                if story_ass_path:
-                    _suppress_ass_subtitles_in_window(story_ass_path, st_b, st_b + bumper_dur)
-                print(f"[✓] Inserted {bumper_dur:.2f}s newsroom intro bumper at {st_b:.2f}s -> {bumper_rel}")
-                break
+            try:
+                with VideoFileClip(bumper_abs) as _bvc:
+                    if getattr(_bvc, "duration", 0.0) and float(_bvc.duration) >= 1.5:
+                        bumper_dur = round(float(_bvc.duration), 2)
+            except Exception:
+                bumper_dur = 3.0
+            for idx_b, ent in enumerate(scene_entries):
+                if ent.get("is_host"):
+                    continue
+                st_b = float(ent.get("start", 0.0))
+                nxt_b = float(scene_entries[idx_b + 1]["start"]) if idx_b + 1 < len(scene_entries) else float(total_dur)
+                if st_b >= 6.0 and (nxt_b - st_b) >= bumper_dur + 2.2:
+                    scene_entries[idx_b]["start"] = round(st_b + bumper_dur, 2)
+                    scene_entries.insert(
+                        idx_b,
+                        {
+                            "start": round(st_b, 2),
+                            "kind": "news_bumper",
+                            "video": bumper_rel,
+                            "crop_mode": "wide",
+                            "show_stamp": False,
+                        },
+                    )
+                    stats["bumper_inserted"] = True
+                    stats["bumper_start"] = round(st_b, 2)
+                    if story_ass_path:
+                        _suppress_ass_subtitles_in_window(story_ass_path, st_b, st_b + bumper_dur)
+                    print(f"[✓] Inserted {bumper_dur:.2f}s newsroom intro bumper at {st_b:.2f}s -> {bumper_rel}")
+                    break
 
-    # 2) Collect all eligible B-roll slots (prefer repeated B-roll, also allow non-stamped B-roll >= 3.8s for exact spoken sync)
+    # 2) Collect all eligible B-roll slots (avoid early opening hook; expand slot to full reading budget when rendered)
+    min_card_st = 26.0 if total_dur >= 120.0 else 18.0
+    if stats["bumper_start"] > 0:
+        min_card_st = max(min_card_st, stats["bumper_start"] + 10.0)
     seen_vids = set()
     all_broll_slots = []
     repeated_broll_slots = []
     for idx_e, ent in enumerate(scene_entries):
         v_rel = str(ent.get("video") or "")
-        if ent.get("is_host") or not v_rel:
+        if ent.get("is_host") or ent.get("kind") == "host_studio" or not v_rel:
             continue
         if "cloud_motion_clips" in v_rel or "news_bumper" in v_rel or "lipsync_clips" in v_rel:
             continue
@@ -5620,11 +6013,11 @@ def _apply_editorial_cards_and_bumper(
         dur_e = nxt_e - st_e
         is_rep = v_rel in seen_vids
         seen_vids.add(v_rel)
-        if dur_e >= 3.8 and 18.0 <= st_e <= total_dur - 22.0:
-            slot_tup = (idx_e, st_e, min(5.5, dur_e), is_rep)
+        if dur_e >= 3.2 and min_card_st <= st_e <= total_dur - 18.0:
+            slot_tup = (idx_e, st_e, dur_e, is_rep)
             all_broll_slots.append(slot_tup)
-            if is_rep and dur_e >= 4.0:
-                repeated_broll_slots.append((idx_e, st_e, min(5.5, dur_e)))
+            if is_rep and dur_e >= 3.6:
+                repeated_broll_slots.append((idx_e, st_e, dur_e))
 
     if not all_broll_slots:
         return stats
@@ -5639,24 +6032,30 @@ def _apply_editorial_cards_and_bumper(
             script_tamil, os.environ.get("GEMINI_API_KEY", "").strip()
         )
 
-    # Pair cues with their closest spoken B-roll slot (or fall back to evenly spaced repeated B-roll slots)
+    # Pair cues with their closest spoken B-roll slot (with >=14s spacing between cards so viewers aren't rushed)
     planned_renders = []  # list of (slot_idx, slot_st, slot_dur, cue_or_none, fallback_slot_num)
     used_slot_indices = set()
+    chosen_starts = []
     if ed_cues:
         for cue in ed_cues[:4]:
-            t_spoken = _find_spoken_time_for_editorial_cue(cue, aligned_story_words or [], speech_delay)
-            avail = [s for s in all_broll_slots if s[0] not in used_slot_indices]
+            t_spoken = _find_spoken_time_for_editorial_cue(
+                cue, aligned_story_words or [], speech_delay, min_time=min_card_st
+            )
+            avail = [
+                s for s in all_broll_slots
+                if s[0] not in used_slot_indices and all(abs(s[1] - cs) >= 14.0 for cs in chosen_starts)
+            ]
             if not avail:
                 break
             if t_spoken >= 0.0:
-                # Prefer closest slot within +-26s (slight bonus for repeated B-roll slots to reduce repetition too)
                 best_s = min(avail, key=lambda s: abs(s[1] - t_spoken) - (2.5 if s[3] else 0.0))
-                if abs(best_s[1] - t_spoken) > 32.0:
+                if abs(best_s[1] - t_spoken) > 34.0:
                     continue
             else:
                 rep_avail = [s for s in avail if s[3]] or avail
                 best_s = rep_avail[0]
             used_slot_indices.add(best_s[0])
+            chosen_starts.append(best_s[1])
             planned_renders.append((best_s[0], best_s[1], best_s[2], cue, len(planned_renders)))
     else:
         if not repeated_broll_slots:
@@ -5671,6 +6070,8 @@ def _apply_editorial_cards_and_bumper(
 
     if not planned_renders:
         return stats
+    # Render and expand in reverse slot order so extending a card slot never shifts earlier planned slot indices
+    planned_renders.sort(key=lambda r: r[0], reverse=True)
 
     # Locate a live presenter clip (prefer MuseTalk lip-synced segment, else studio host video) for pip_circle
     presenter_vid_abs = None
@@ -5718,16 +6119,25 @@ def _apply_editorial_cards_and_bumper(
                     p_cand = os.path.join(root_dir, "pipeline", "assets", "studio_host", poster_name)
                     if os.path.isfile(p_cand):
                         p_arr = _np.asarray(Image.open(p_cand).convert("RGB"))
-                        host_clip_for_pip = _make_video_clip(lambda _t, _a=p_arr: _a, duration=6.0, fps=25)
+                        host_clip_for_pip = _make_video_clip(lambda _t, _a=p_arr: _a, duration=10.0, fps=25)
                         break
 
-        for card_slot_num, (slot_idx, slot_st, slot_dur, cue_obj, fb_num) in enumerate(planned_renders):
+        for card_slot_num, (slot_idx, slot_st, raw_slot_dur, cue_obj, fb_num) in enumerate(planned_renders):
+            c_kind_hint = (
+                str(cue_obj.get("kind") or "").strip()
+                if cue_obj is not None
+                else ("counter" if fb_num == 0 else ("timeline" if fb_num == 2 else "list"))
+            )
+            desired_card_dur = _compute_editorial_card_duration(c_kind_hint, cue_obj)
+            slot_dur = _expand_scene_slot_for_card(scene_entries, slot_idx, desired_card_dur, total_dur)
+
+            # Compress item reveal window into the first ~44% of `slot_dur` so viewers get >= 3.8s static reading hold!
+            reveal_budget = max(1.6, min(3.2, slot_dur * 0.42))
             local_fw = [
                 {"word": str(w), "start": round(float(wst) + speech_delay - slot_st, 3)}
                 for wst, _wen, w in (aligned_story_words or [])
-                if slot_st <= (float(wst) + speech_delay) <= (slot_st + slot_dur - 0.4)
+                if slot_st <= (float(wst) + speech_delay) <= (slot_st + reveal_budget)
             ]
-            # Pick the actual MuseTalk lip-sync clip closest to slot_st if available so lip movement matches nearby pacing!
             slot_host_clip = host_clip_for_pip
             pip_badge = pip_circle(slot_host_clip, size=246, border_color="#F7D117") if slot_host_clip is not None else None
             clip_obj = None
@@ -5767,17 +6177,19 @@ def _apply_editorial_cards_and_bumper(
                     except Exception:
                         clip_obj = None
                 elif c_kind == "list":
-                    c_items = [_clean_editorial_ascii(x, 54) for x in (cue_obj.get("items") or []) if _clean_editorial_ascii(x, 54)]
+                    c_items = [_clean_editorial_ascii(x, 44) for x in (cue_obj.get("items") or []) if _clean_editorial_ascii(x, 44)]
                     if len(c_items) >= 2:
                         c_title = _clean_editorial_ascii(cue_obj.get("title") or "", 34)
                         if not c_title or re.search(r"[\u0B80-\u0BFF]", str(cue_obj.get("title") or "")):
                             c_title = _safe_english_section_title(meta_payload, scenes_meta, card_slot_num)
-                        n_it = min(4, len(c_items))
-                        def_ts = [round(0.22 + i * ((slot_dur - 1.2) / max(1, n_it)), 2) for i in range(n_it)]
+                        # Cap at 3 crisp bullets so viewers can comfortably read all points alongside Tamil narration
+                        use_items = c_items[:3]
+                        n_it = len(use_items)
+                        def_ts = [round(0.22 + i * (reveal_budget / max(1, n_it)), 2) for i in range(n_it)]
                         clip_obj = torn_paper_list(
                             tag=c_tag,
                             title=c_title,
-                            items=c_items[:4],
+                            items=use_items,
                             timestamps=local_fw if len(local_fw) >= n_it else def_ts,
                             duration=slot_dur,
                             source=c_src or None,
@@ -5791,11 +6203,11 @@ def _apply_editorial_cards_and_bumper(
                     for ti, tc in enumerate(raw_tcards[:4]):
                         ttag = _clean_editorial_ascii(tc.get("tag") or f"STEP {ti + 1}", 16) or f"STEP {ti + 1}"
                         ttit = _clean_editorial_ascii(tc.get("title") or "", 24)
-                        tbod = _clean_editorial_ascii(tc.get("body") or "", 54)
+                        tbod = _clean_editorial_ascii(tc.get("body") or "", 46)
                         if ttit:
                             tl_clean.append({"tag": ttag, "title": ttit, "body": tbod})
                     if len(tl_clean) >= 2:
-                        def_ts = [round(0.20 + i * ((slot_dur - 1.3) / max(1, len(tl_clean))), 2) for i in range(len(tl_clean))]
+                        def_ts = [round(0.20 + i * (reveal_budget / max(1, len(tl_clean))), 2) for i in range(len(tl_clean))]
                         clip_obj = pinned_timeline(
                             cards=tl_clean,
                             timestamps=def_ts,
@@ -5867,7 +6279,7 @@ def _apply_editorial_cards_and_bumper(
                         tag="KEY BREAKDOWN",
                         title=_safe_english_section_title(meta_payload, scenes_meta, fb_num),
                         items=list_items[:3],
-                        timestamps=local_fw if len(local_fw) >= 3 else [0.25, slot_dur * 0.34, slot_dur * 0.62],
+                        timestamps=local_fw if len(local_fw) >= 3 else [0.22, round(reveal_budget * 0.48, 2), round(reveal_budget * 0.88, 2)],
                         duration=slot_dur,
                         fps=25,
                         pip_clip=pip_badge,
@@ -5883,11 +6295,11 @@ def _apply_editorial_cards_and_bumper(
                     tl_cards.append({
                         "tag": p_tag,
                         "title": p_title,
-                        "body": _clean_editorial_ascii(fc_body, 52),
+                        "body": _clean_editorial_ascii(fc_body, 46),
                     })
                 clip_obj = pinned_timeline(
                     cards=tl_cards,
-                    timestamps=[0.20, slot_dur * 0.33, slot_dur * 0.60],
+                    timestamps=[0.20, round(reveal_budget * 0.48, 2), round(reveal_budget * 0.88, 2)],
                     duration=slot_dur,
                     tag="STORY TIMELINE",
                     fps=25,
@@ -5910,10 +6322,11 @@ def _apply_editorial_cards_and_bumper(
                     )
                     if os.path.isfile(ed_abs) and os.path.getsize(ed_abs) > 5000:
                         scene_entries[slot_idx]["video"] = ed_rel
+                        scene_entries[slot_idx]["kind"] = "explainer_card"
                         scene_entries[slot_idx]["crop_mode"] = "wide"
                         stats["cards_rendered"] += 1
                         stats["rendered_files"].append(ed_rel)
-                        print(f"[✓] Placed spoken-synced Editorial '{ed_tag}' card at {slot_st:.1f}s (slot #{slot_idx}) -> {ed_rel}")
+                        print(f"[✓] Placed spoken-synced Editorial '{ed_tag}' card ({slot_dur:.1f}s) at {slot_st:.1f}s (slot #{slot_idx}) -> {ed_rel}")
                 finally:
                     try:
                         clip_obj.close()
@@ -6181,6 +6594,28 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
             )
             print(f"[✓] Refined raw cue timestamps from acoustic alignment: intro-sub={intro_sub_time:.1f}s, mid-sub={mid_sub_time:.1f}s")
 
+        # Pause host voiceover cleanly at the cold-open sentence boundary so news_bumper.mp4 plays with its own music!
+        bumper_splice = _splice_bumper_silence_into_voiceover(
+            mp3_path=mp3_path,
+            script_tamil=script_tamil,
+            aligned_words=aligned_story_words or [],
+            story_ass_path=story_ass_path,
+            align_cache_path=align_cache_path,
+            speech_delay=speech_delay,
+            voice_dur=voice_dur,
+            root_dir=ROOT,
+            ffmpeg_bin=ffmpeg_bin,
+        )
+        if bumper_splice.get("spliced"):
+            voice_dur = float(bumper_splice["voice_dur"])
+            aligned_story_words = bumper_splice["aligned_words"]
+            _b_split_vo = float(bumper_splice["bumper_start"]) - speech_delay
+            _b_dur = float(bumper_splice["bumper_dur"])
+            if intro_sub_time >= _b_split_vo:
+                intro_sub_time += _b_dur
+            if mid_sub_time >= _b_split_vo:
+                mid_sub_time += _b_dur
+
         # Shift timeline duration and subscribe callout timestamps by +speech_delay
         total_dur = voice_dur + speech_delay
         if intro_sub_time >= 0:
@@ -6314,7 +6749,13 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 if "டீகோட்" in str(_w or "") or "செய்வோம்" in str(_w or ""):
                     intro_spoken_end = float(_et) + speech_delay + 0.35
                     break
-        intro_end = round(min(18.0, max(disc_end + 8.0, intro_spoken_end)), 2)
+        _b_active = bool(bumper_splice.get("spliced") and float(bumper_splice.get("bumper_start", -1.0)) > 0.0)
+        _b_st_abs = float(bumper_splice["bumper_start"]) if _b_active else -1.0
+        _b_dur_abs = float(bumper_splice["bumper_dur"]) if _b_active else 0.0
+        _b_en_abs = round(_b_st_abs + _b_dur_abs, 2) if _b_active else -1.0
+        _max_intro_cap = 24.5 if _b_active else 18.0
+        _min_intro_floor = (_b_en_abs + (5.2 if lipsync_mode else 3.4)) if _b_active else (disc_end + 8.0)
+        intro_end = round(min(_max_intro_cap, max(_min_intro_floor, intro_spoken_end)), 2)
 
         outro_total = 8.0
         outro_start = max(intro_end + 12.0, total_dur - outro_total)
@@ -6394,30 +6835,50 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 return f"£{m_pnd.group(1)}"
             return fallback_callout
 
-        # Cold Open (disc_end .. intro_end): 5.5s relaxed takes when lipsync_mode=True, 2.5s quick cuts for Masked Host
+        # Cold Open -> Voice-Paused News Bumper (with stinger music) -> Host Resumes Speaking!
         _intro_step = 5.5 if lipsync_mode else 2.5
         _intro_guard = 1.5 if lipsync_mode else 0.6
-        cur_intro_t = disc_end
         intro_cut_idx = 0
         host_beat_counter = 0
         seen_behind_texts = set()
-        while cur_intro_t < intro_end - _intro_guard:
-            cam_i = available_cams[host_beat_counter % len(available_cams)]
-            hg_i = _extract_strict_spoken_behind_text(
-                aligned_story_words or [], speech_delay, cur_intro_t, min(intro_end, cur_intro_t + _intro_step), seen_behind_texts
-            )
-            scene_entries.append(
-                _make_host_entry(
-                    cur_intro_t,
-                    cam_num=cam_i,
-                    crop_mode="studio_wide" if (intro_cut_idx % 2 == 0) else "studio_closeup",
-                    in_this_video=itv_tag if (intro_cut_idx == 0) else "",
-                    host_graphic=hg_i,
+
+        def _append_host_beats_in_window(win_a: float, win_b: float):
+            nonlocal intro_cut_idx, host_beat_counter
+            cur_t_h = round(win_a, 2)
+            while cur_t_h < win_b - _intro_guard or cur_t_h == round(win_a, 2):
+                if cur_t_h >= win_b - 0.35:
+                    break
+                cam_i = available_cams[host_beat_counter % len(available_cams)]
+                hg_i = _extract_strict_spoken_behind_text(
+                    aligned_story_words or [], speech_delay, cur_t_h, min(win_b, cur_t_h + _intro_step), seen_behind_texts
                 )
+                scene_entries.append(
+                    _make_host_entry(
+                        cur_t_h,
+                        cam_num=cam_i,
+                        crop_mode="studio_wide" if (intro_cut_idx % 2 == 0) else "studio_closeup",
+                        in_this_video=itv_tag if (intro_cut_idx == 0) else "",
+                        host_graphic=hg_i,
+                    )
+                )
+                host_beat_counter += 1
+                cur_t_h = round(cur_t_h + _intro_step, 2)
+                intro_cut_idx += 1
+
+        if _b_active:
+            _append_host_beats_in_window(disc_end, _b_st_abs)
+            scene_entries.append(
+                {
+                    "start": round(_b_st_abs, 2),
+                    "kind": "news_bumper",
+                    "video": bumper_splice["bumper_rel"],
+                    "crop_mode": "wide",
+                    "show_stamp": False,
+                }
             )
-            host_beat_counter += 1
-            cur_intro_t = round(cur_intro_t + _intro_step, 2)
-            intro_cut_idx += 1
+            _append_host_beats_in_window(_b_en_abs, intro_end)
+        else:
+            _append_host_beats_in_window(disc_end, intro_end)
 
         motion_clips_dir = os.path.join(OUT_DIR, "cloud_motion_clips")
         broll_dir = os.path.join(OUT_DIR, "cloud_broll_photos")
@@ -6482,7 +6943,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                         slot_end - 2.0,
                         used_tamil_card_idxs,
                         tamil_cues=tamil_card_cues_meta,
-                        card_dur=5.2,
+                        card_dur=None,
                     )
                     if render_hyperframes_clip
                     else None
@@ -6567,7 +7028,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                             slot_end - 2.5,
                             used_tamil_card_idxs,
                             tamil_cues=tamil_card_cues_meta,
-                            card_dur=5.2,
+                            card_dur=None,
                         )
                         cue2_dur = 3.8
                         if tc2 is not None:
@@ -7017,6 +7478,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
                 mp3_path,
                 mp3_path + ".chunks.json",
                 mp3_path + ".sha256",
+                mp3_path + ".bumper.json",
                 srt_path,
                 align_cache_path,
                 story_ass_path,
@@ -7063,7 +7525,7 @@ def run_render_stage(issue_number: int, render_only: bool = False, target: str =
         if "00:00" not in base_desc and "0:00" not in base_desc:
             ch_lines = ["\n\n📌 முக்கிய பகுதிகள் (Chapters):"]
             ch_lines.append("00:00 - INTRO • THE ONE TECHIE TAMIL")
-            for idx_s, sc_raw in enumerate(raw_scenes):
+            for idx_s, sc_raw in enumerate(raw_scenes[:n_scenes]):
                 ch_sec = sc_starts[idx_s] if idx_s < len(sc_starts) else int(round((total_dur / (n_scenes + 1)) * (idx_s + 1)))
                 mm, ss = divmod(max(5, ch_sec), 60)
                 stamp_clean = sc_raw.get("stamp", f"Part {idx_s+1}").replace("•", "-")

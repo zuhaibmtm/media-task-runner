@@ -285,6 +285,7 @@ def studio_host_frame(
     seg_dur: float = 4.0,
     host_cam: int = 1,
     is_lipsync: bool = False,
+    media_offset: float = 0.0,
 ) -> Image.Image:
     """Render Studio Host (linear 1:1 playback when lip-synced, ping-pong looped otherwise) with behind-host graphics."""
     n = len(frames)
@@ -293,8 +294,8 @@ def studio_host_frame(
         idx = 0
         base = frames[0]
     elif is_lipsync:
-        # Strict 1:1 linear playback so generated mouth movements match master voiceover timing
-        idx = min(n - 1, max(0, int(round(elapsed * fps))))
+        # Strict 1:1 linear playback (+ optional media_offset when trimmed after an extended card) matching master voiceover
+        idx = min(n - 1, max(0, int(round((elapsed + float(media_offset or 0.0)) * fps))))
         base = frames[idx]
     else:
         # Offset phase by 37 frames on close-up cuts so camera switches land on a fresh natural expression
@@ -357,12 +358,20 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
     """Dispatch frame generation across Disclaimer Video, Masked Host Studio, and Story Video."""
     kind = scene_cfg.get("kind", "scene_video")
 
-    if kind in ("disclaimer", "disclaimer_video"):
+    if kind in ("disclaimer", "disclaimer_video", "news_bumper"):
         if scene_media["type"] == "video" and scene_media["frames"]:
             frames = scene_media["frames"]
             idx = min(len(frames) - 1, max(0, int(elapsed * fps)))
             return frames[idx].copy()
         return render_disclaimer_frame(elapsed, w, h)
+
+    v_rel_low = str(scene_cfg.get("video") or "").replace("\\", "/").lower()
+    if "news_bumper" in v_rel_low or "cloud_motion_clips" in v_rel_low or kind == "explainer_card":
+        if scene_media["type"] == "video" and scene_media["frames"]:
+            frames = scene_media["frames"]
+            # 1:1 pixel-exact linear playback (no sinusoidal speed warp, no reverse ping-pong, no 1.045x zoom blur)
+            idx = min(len(frames) - 1, max(0, int(round(elapsed * fps))))
+            return frames[idx].copy()
 
     if kind == "host_studio":
         if scene_media["type"] == "video" and scene_media["frames"]:
@@ -380,6 +389,7 @@ def get_scene_frame(scene_media, scene_cfg, prog, elapsed, global_t, seg_dur, in
                 seg_dur=seg_dur,
                 host_cam=int(scene_cfg.get("host_cam", 1)),
                 is_lipsync=bool(scene_cfg.get("is_lipsync", False)),
+                media_offset=float(scene_cfg.get("media_offset", 0.0) or 0.0),
             )
         return camera_frame(scene_media["img"], "zoom_in", prog, w, h, crop_mode="wide")
 
@@ -792,7 +802,14 @@ def _build_scene_context(scenes, meta_for_info, ffmpeg_exe, w, h, load_first_bg_
         seg_start = float(s.get("start", 0.0))
         next_start = float(scenes[idx_s + 1].get("start", seg_start + 12.0)) if (idx_s + 1 < len(scenes)) else (seg_start + 12.0)
         seg_span = max(2.0, next_start - seg_start)
-        req_frames = max(216, int(math.ceil(seg_span * FPS)) + 24) if (kind == "host_studio" and s.get("is_lipsync")) else 216
+        v_hint_low = str(s.get("video") or "").replace("\\", "/").lower()
+        is_linear_clip = (
+            (kind == "host_studio" and s.get("is_lipsync"))
+            or kind in ("news_bumper", "explainer_card")
+            or "news_bumper" in v_hint_low
+            or "cloud_motion_clips" in v_hint_low
+        )
+        req_frames = max(216, int(math.ceil((seg_span + float(s.get("media_offset", 0.0) or 0.0)) * FPS)) + 24) if is_linear_clip else 216
 
         mpath = ""
         if kind in ("disclaimer", "disclaimer_video"):
@@ -808,6 +825,11 @@ def _build_scene_context(scenes, meta_for_info, ffmpeg_exe, w, h, load_first_bg_
             vpath = _resolve_media_path(s.get("video") or def_v)
             mpath = _resolve_media_path(s.get("matte") or def_m)
             ipath = _resolve_media_path(s.get("image") or def_i)
+        elif kind == "news_bumper" or "news_bumper" in v_hint_low:
+            vpath = _resolve_media_path(s.get("video", ""))
+            ipath = ""
+            if vpath and os.path.exists(vpath) and has_audio_stream(ffmpeg_exe, vpath):
+                disclaimer_audio_sources.append((seg_start, vpath, round(seg_span, 3)))
         else:
             vpath = _resolve_media_path(s.get("video", ""))
             ipath = _resolve_media_path(s.get("image", ""))
@@ -979,16 +1001,19 @@ def _render_frame_range(
             _get_media_for_scene(s_idx), cur_cfg, prog, elapsed, t, seg_dur, info_ctx, w, h, FPS
         )
 
-        # Smooth 0.32s crossfade across major scene changes (instant hard cut between wide/closeup host cameras!)
-        if s_idx > 0 and elapsed < 0.32:
-            prev_cfg = scenes[s_idx - 1]
-            prev_kind = prev_cfg.get("kind", "scene_video")
+        # Smooth 0.32s crossfade across major scene changes (0.16s crisp transition into/out of news_bumper; instant cut between host cams)
+        is_cur_bumper = cur_kind == "news_bumper" or "news_bumper" in str(cur_cfg.get("video") or "").lower()
+        prev_cfg = scenes[s_idx - 1] if s_idx > 0 else {}
+        prev_kind = prev_cfg.get("kind", "scene_video") if s_idx > 0 else ""
+        is_prev_bumper = s_idx > 0 and (prev_kind == "news_bumper" or "news_bumper" in str(prev_cfg.get("video") or "").lower())
+        xfade_dur = 0.16 if (is_cur_bumper or is_prev_bumper) else 0.32
+        if s_idx > 0 and elapsed < xfade_dur:
             if not (prev_kind == "host_studio" and cur_kind == "host_studio"):
                 prev_dur = max(0.1, starts[s_idx] - starts[s_idx - 1])
                 prev_frame = get_scene_frame(
                     _get_media_for_scene(s_idx - 1), prev_cfg, 1.0, prev_dur, t, prev_dur, info_ctx, w, h, FPS
                 )
-                frame = Image.blend(prev_frame, frame, elapsed / 0.32)
+                frame = Image.blend(prev_frame, frame, elapsed / xfade_dur)
 
         in_bumper = False
         if bumper_frames and bumper_times:
@@ -1006,8 +1031,9 @@ def _render_frame_range(
                     in_bumper = True
                     break
 
-        if not in_bumper and cur_kind not in ("disclaimer", "disclaimer_video"):
-            if cur_kind in ("scene_video", "host_studio", "documentary_card"):
+        if not in_bumper and not is_cur_bumper and cur_kind not in ("disclaimer", "disclaimer_video", "news_bumper"):
+            is_motion_card = "cloud_motion_clips" in str(cur_cfg.get("video") or "").lower() or cur_kind == "explainer_card"
+            if cur_kind in ("scene_video", "host_studio", "documentary_card") and not is_motion_card:
                 frame = apply_bottom_scrim_rgb(frame, w, h, scrim_mask, dark_bar)
             frame = draw_overlays_rgb(
                 frame, cur_cfg, t, total_dur, channel, elapsed, w, h, mid_sub_t=mid_sub_time, info_ctx=info_ctx
@@ -1123,25 +1149,44 @@ def _build_ffmpeg_mix_cmd(
     mix_labels = ["[v]"]
     next_idx = 2
 
+    # Collect any news_bumper windows so background loop music ducks cleanly while bumper music plays
+    bumper_duck_windows = []
+    for _da_item in disclaimer_audio_sources:
+        if len(_da_item) >= 3 and _da_item[2] and float(_da_item[2]) > 0.2:
+            _bs = max(0.0, float(_da_item[0]) - 0.12)
+            _be = float(_da_item[0]) + float(_da_item[2]) + 0.15
+            bumper_duck_windows.append((_bs, _be))
+
     if has_music:
         cmd.extend(["-stream_loop", "-1", "-i", args.music])
         dip_at = float(getattr(args, "bgm_dip_at", -1.0) or -1.0)
+        duck_terms = []
         if dip_at >= 10.0:
             d0, d1 = max(5.0, dip_at - 1.2), dip_at
-            m_vol_expr = f"volume='if(between(t,{d0:.2f},{d1:.2f}),{args.music_vol * 0.08:.4f},{args.music_vol})':eval=frame"
+            duck_terms.append(f"between(t,{d0:.2f},{d1:.2f})")
+        for bw0, bw1 in bumper_duck_windows:
+            duck_terms.append(f"between(t,{bw0:.2f},{bw1:.2f})")
+        if duck_terms:
+            cond_expr = "+".join(duck_terms)
+            m_vol_expr = f"volume='if(gt({cond_expr},0),{args.music_vol * 0.06:.4f},{args.music_vol})':eval=frame"
             filter_parts.append(f"[{next_idx}:a]{m_vol_expr}[m]")
         else:
             filter_parts.append(f"[{next_idx}:a]volume={args.music_vol}[m]")
         mix_labels.append("[m]")
         next_idx += 1
 
-    for di, (d_st, d_vpath) in enumerate(disclaimer_audio_sources):
+    for di, da_item in enumerate(disclaimer_audio_sources):
+        d_st = float(da_item[0])
+        d_vpath = da_item[1]
+        d_dur = float(da_item[2]) if len(da_item) >= 3 else 0.0
         cmd.extend(["-i", d_vpath])
         d_ms = max(0, int(round(d_st * 1000)))
+        vol_da = 0.92 if d_dur > 0.2 else 0.85
+        fade_chain = f",atrim=0:{d_dur:.3f},afade=t=out:st={max(0.1, d_dur - 0.20):.3f}:d=0.18" if d_dur > 0.4 else ""
         if d_ms > 0:
-            filter_parts.append(f"[{next_idx}:a]volume=0.85,adelay={d_ms}|{d_ms}[da{di}]")
+            filter_parts.append(f"[{next_idx}:a]volume={vol_da:.2f}{fade_chain},adelay={d_ms}|{d_ms}[da{di}]")
         else:
-            filter_parts.append(f"[{next_idx}:a]volume=0.85[da{di}]")
+            filter_parts.append(f"[{next_idx}:a]volume={vol_da:.2f}{fade_chain}[da{di}]")
         mix_labels.append(f"[da{di}]")
         next_idx += 1
 
@@ -1176,6 +1221,15 @@ def _build_ffmpeg_mix_cmd(
             sc_c = scenes[ci]
             cur_k = sc_c.get("kind", "scene_video")
             cur_vid = sc_c.get("video", "")
+            prev_sc = scenes[ci - 1]
+            if (
+                cur_k == "news_bumper"
+                or "news_bumper" in str(cur_vid).lower()
+                or prev_sc.get("kind") == "news_bumper"
+                or "news_bumper" in str(prev_sc.get("video", "")).lower()
+            ):
+                # news_bumper.mp4 has its own built-in whoosh & orchestral stinger; skip overlapping generic SFX
+                continue
             is_chapter_switch = bool(sc_c.get("stamp")) or (cur_k == "scene_video" and cur_vid and cur_vid != last_main_vid)
             is_hyperframe = ("cloud_motion_clips" in str(cur_vid))
             if cur_k == "scene_video" and cur_vid and not is_hyperframe:

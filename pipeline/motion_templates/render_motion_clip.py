@@ -1650,7 +1650,7 @@ def _build_tamil_checklist_pills_html(cfg: dict, dur: float, w: int = 1920, h: i
             f'</div>'
         )
     sub_el = f"<p>{subtitle}</p>" if subtitle else ""
-    step_s = max(0.35, min(0.65, (dur - 1.4) / max(1, len(pills_html))))
+    step_s = max(0.32, min(0.52, min(2.2, dur * 0.34) / max(1, len(pills_html))))
 
     scene = f"""<template>
   <style>
@@ -1703,8 +1703,8 @@ def _build_tamil_document_stamp_html(cfg: dict, dur: float, w: int = 1920, h: in
         v = html.escape(_lbl(f.get("value") or "", 36))
         rows_html.append(f'<div class="row" id="dr{idx}"><div class="k">{k}</div><div class="v">{v}</div></div>')
     sub_el = f"<p>{subtitle}</p>" if subtitle else ""
-    step_s = max(0.32, min(0.55, (dur - 1.8) / max(1, len(rows_html))))
-    stamp_at = max(1.1, min(dur - 1.2, 0.52 + len(rows_html) * step_s + 0.25))
+    step_s = max(0.28, min(0.44, min(1.8, dur * 0.28) / max(1, len(rows_html))))
+    stamp_at = max(1.05, min(dur - 1.2, 0.52 + len(rows_html) * step_s + 0.22))
 
     scene = f"""<template>
   <style>
