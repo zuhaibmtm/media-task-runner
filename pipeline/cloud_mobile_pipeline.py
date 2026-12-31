@@ -7407,8 +7407,12 @@ def run_upload_stage(issue_number: int):
             "--thumb", thumb_path,
             "--comment", pinned_comment,
         ]
-        up = subprocess.run(up_cmd, cwd=ROOT, capture_output=True, text=True, check=True)
-        print(up.stdout)
+        try:
+            up = subprocess.run(up_cmd, cwd=ROOT, capture_output=True, text=True, check=True)
+            print(up.stdout)
+        except subprocess.CalledProcessError as e:
+            print(f"[!] YouTube full video upload failed (exit {e.returncode}):\nSTDOUT:\n{e.stdout}\nSTDERR:\n{e.stderr}", file=sys.stderr)
+            raise
 
         m_vid = re.search(r"Video ID:\s*([A-Za-z0-9_-]+)", up.stdout)
         vid = m_vid.group(1) if m_vid else ""
